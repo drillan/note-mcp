@@ -303,16 +303,11 @@ async def upload_body_image(
             )
 
     # Build multipart form data with S3 required fields
-    # Order matters for S3 - policy fields first, then file
+    # Order matters for S3 - send all fields returned by presigned_post as-is
+    # (note.com may include additional fields like x-amz-security-token when
+    # using temporary STS credentials; forwarding everything avoids AccessDenied)
     files_data: dict[str, tuple[None, str] | tuple[str, bytes, str]] = {
-        "key": (None, str(post_fields["key"])),
-        "acl": (None, str(post_fields.get("acl", ""))),
-        "Expires": (None, str(post_fields.get("Expires", ""))),
-        "policy": (None, str(post_fields["policy"])),
-        "x-amz-credential": (None, str(post_fields["x-amz-credential"])),
-        "x-amz-algorithm": (None, str(post_fields["x-amz-algorithm"])),
-        "x-amz-date": (None, str(post_fields["x-amz-date"])),
-        "x-amz-signature": (None, str(post_fields["x-amz-signature"])),
+        field_name: (None, str(field_value)) for field_name, field_value in post_fields.items()
     }
 
     # Determine content type
