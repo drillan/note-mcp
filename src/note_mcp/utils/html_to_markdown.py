@@ -313,6 +313,9 @@ def _convert_list(html_content: str, ordered: bool = False, indent_level: int = 
             text = _OL_PATTERN.sub("", text)
             text = text.strip()
 
+        # Preserve supported inline elements before removing residual HTML tags.
+        text = _convert_inline_elements(text)
+
         # Clean up any remaining HTML tags from text
         text = re.sub(r"<[^>]+>", "", text).strip()
 
