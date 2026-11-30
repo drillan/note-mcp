@@ -39,6 +39,7 @@ _session_manager = SessionManager()
 
 
 @mcp.tool()
+@handle_api_error
 async def note_login(
     timeout: Annotated[int, "ログインのタイムアウト時間（秒）。デフォルトは300秒。"] = 300,
 ) -> str:
@@ -58,6 +59,7 @@ async def note_login(
 
 
 @mcp.tool()
+@handle_api_error
 async def note_check_auth() -> str:
     """現在の認証状態を確認します。
 
@@ -71,7 +73,7 @@ async def note_check_auth() -> str:
 
     session = _session_manager.load()
     if session is None:
-        return "セッションの読み込みに失敗しました。note_loginで再ログインしてください。"
+        return "未認証です。note_loginを使用してログインしてください。"
 
     if session.is_expired():
         return "セッションの有効期限が切れています。note_loginで再ログインしてください。"
@@ -80,6 +82,7 @@ async def note_check_auth() -> str:
 
 
 @mcp.tool()
+@handle_api_error
 async def note_logout() -> str:
     """note.comからログアウトします。
 
@@ -93,7 +96,10 @@ async def note_logout() -> str:
 
 
 @mcp.tool()
+@handle_api_error
+@require_session
 async def note_set_username(
+    session: Session,
     username: Annotated[str, "note.comのユーザー名（URLに表示される名前、例: your_username）"],
 ) -> str:
     """ユーザー名を手動で設定します。
@@ -108,15 +114,6 @@ async def note_set_username(
     Returns:
         設定結果のメッセージ
     """
-    from note_mcp.models import Session
-
-    if not _session_manager.has_session():
-        return "セッションが存在しません。先にnote_loginを実行してください。"
-
-    session = _session_manager.load()
-    if session is None:
-        return "セッションの読み込みに失敗しました。note_loginで再ログインしてください。"
-
     # Validate username format
     import re
 
@@ -137,7 +134,10 @@ async def note_set_username(
 
 
 @mcp.tool()
+@handle_api_error
+@require_session
 async def note_create_draft(
+    session: Session,
     title: Annotated[str, "記事のタイトル"],
     body: Annotated[str, "記事の本文（Markdown形式）"],
     tags: Annotated[list[str] | None, "記事のタグ（#なしでも可）"] = None,
@@ -155,27 +155,23 @@ async def note_create_draft(
     Returns:
         作成結果のメッセージ（記事IDを含む）
     """
-    session = _session_manager.load()
-    if session is None or session.is_expired():
-        return "セッションが無効です。note_loginでログインしてください。"
-
     article_input = ArticleInput(
         title=title,
         body=body,
         tags=tags or [],
     )
 
-    try:
-        article = await create_draft(session, article_input)
-    except NoteAPIError as e:
-        return f"記事作成に失敗しました: {e}"
+    article = await create_draft(session, article_input)
 
     tag_info = f"、タグ: {', '.join(article.tags)}" if article.tags else ""
     return f"下書きを作成しました。ID: {article.id}、キー: {article.key}{tag_info}"
 
 
 @mcp.tool()
+@handle_api_error
+@require_session
 async def note_get_article(
+    session: Session,
     article_id: Annotated[str, "取得する記事のID"],
 ) -> str:
     """記事の内容を取得します。
@@ -194,14 +190,7 @@ async def note_get_article(
     Returns:
         記事の内容（タイトル、本文、ステータス）
     """
-    session = _session_manager.load()
-    if session is None or session.is_expired():
-        return "セッションが無効です。note_loginでログインしてください。"
-
-    try:
-        article = await get_article(session, article_id)
-    except NoteAPIError as e:
-        return f"記事の取得に失敗しました: {e}"
+    article = await get_article(session, article_id)
 
     tag_info = f"\nタグ: {', '.join(article.tags)}" if article.tags else ""
 
@@ -215,7 +204,10 @@ async def note_get_article(
 
 
 @mcp.tool()
+@handle_api_error
+@require_session
 async def note_update_article(
+    session: Session,
     article_id: Annotated[str, "更新する記事のID"],
     title: Annotated[str, "新しいタイトル"],
     body: Annotated[str, "新しい本文（Markdown形式）"],
@@ -235,28 +227,21 @@ async def note_update_article(
     Returns:
         更新結果のメッセージ
     """
-    session = _session_manager.load()
-    if session is None or session.is_expired():
-        return "セッションが無効です。note_loginでログインしてください。"
-
     article_input = ArticleInput(
         title=title,
         body=body,
         tags=tags or [],
     )
 
-    try:
-        article = await update_article(session, article_id, article_input)
-    except NoteAPIError as e:
-        return f"記事更新に失敗しました: {e}"
+    article = await update_article(session, article_id, article_input)
 
     tag_info = f"、タグ: {', '.join(article.tags)}" if article.tags else ""
     return f"記事を更新しました。ID: {article.id}{tag_info}"
 
 
 @mcp.tool()
-@require_session
 @handle_api_error
+@require_session
 async def note_upload_eyecatch(
     session: Session,
     file_path: Annotated[str, "アップロードする画像ファイルのパス"],
@@ -282,8 +267,8 @@ async def note_upload_eyecatch(
 
 
 @mcp.tool()
-@require_session
 @handle_api_error
+@require_session
 async def note_upload_body_image(
     session: Session,
     file_path: Annotated[str, "アップロードする画像ファイルのパス"],
@@ -314,7 +299,10 @@ async def note_upload_body_image(
 
 
 @mcp.tool()
+@handle_api_error
+@require_session
 async def note_insert_body_image(
+    session: Session,
     file_path: Annotated[str, "挿入する画像ファイルのパス"],
     article_id: Annotated[str, "画像を挿入する記事のID（数値またはキー形式）"],
     caption: Annotated[str | None, "画像のキャプション（オプション）"] = None,
@@ -335,34 +323,27 @@ async def note_insert_body_image(
     Returns:
         挿入結果のメッセージ
     """
-    session = _session_manager.load()
-    if session is None or session.is_expired():
-        return "セッションが無効です。note_loginでログインしてください。"
+    result = await insert_image_via_api(
+        session=session,
+        article_id=article_id,
+        file_path=file_path,
+        caption=caption,
+    )
 
-    try:
-        result = await insert_image_via_api(
-            session=session,
-            article_id=article_id,
-            file_path=file_path,
-            caption=caption,
-        )
-
-        # insert_image_via_api always returns {"success": True} on success
-        # or raises NoteAPIError on failure, so we can assume success here
-        caption_info = f"、キャプション: {result['caption']}" if result.get("caption") else ""
-        fallback_info = "（フォールバック使用）" if result.get("fallback_used") else ""
-        return (
-            f"画像を挿入しました。{fallback_info}\n"
-            f"記事ID: {result['article_id']}、キー: {result['article_key']}{caption_info}\n"
-            f"画像URL: {result['image_url']}"
-        )
-    except NoteAPIError as e:
-        return f"エラー: {e}"
+    # insert_image_via_api always returns {"success": True} on success
+    # or raises NoteAPIError on failure, so we can assume success here
+    caption_info = f"、キャプション: {result['caption']}" if result.get("caption") else ""
+    fallback_info = "（フォールバック使用）" if result.get("fallback_used") else ""
+    return (
+        f"画像を挿入しました。{fallback_info}\n"
+        f"記事ID: {result['article_id']}、キー: {result['article_key']}{caption_info}\n"
+        f"画像URL: {result['image_url']}"
+    )
 
 
 @mcp.tool()
-@require_session
 @handle_api_error
+@require_session
 async def note_show_preview(
     session: Session,
     article_key: Annotated[str, "プレビューする記事のキー（例: n1234567890ab）"],
@@ -384,8 +365,8 @@ async def note_show_preview(
 
 
 @mcp.tool()
-@require_session
 @handle_api_error
+@require_session
 async def note_get_preview_html(
     session: Session,
     article_key: Annotated[str, "取得する記事のキー（例: n1234567890ab）"],
@@ -406,7 +387,10 @@ async def note_get_preview_html(
 
 
 @mcp.tool()
+@handle_api_error
+@require_session
 async def note_publish_article(
+    session: Session,
     article_id: Annotated[str | None, "公開する下書き記事のID（新規作成時は省略）"] = None,
     file_path: Annotated[str | None, "タグを取得するMarkdownファイルのパス"] = None,
     title: Annotated[str | None, "記事タイトル（新規作成時は必須）"] = None,
@@ -434,46 +418,42 @@ async def note_publish_article(
     """
     from pathlib import Path
 
-    session = _session_manager.load()
-    if session is None or session.is_expired():
-        return "セッションが無効です。note_loginでログインしてください。"
-
     # Determine whether to publish existing or create new
-    try:
-        if article_id is not None:
-            # Publish existing draft
-            publish_tags = tags
+    if article_id is not None:
+        # Publish existing draft
+        publish_tags = tags
 
-            # Issue #258: If tags not specified but file_path is, get tags from file
-            if publish_tags is None and file_path is not None:
-                try:
-                    parsed = parse_markdown_file(Path(file_path))
-                    publish_tags = parsed.tags if parsed.tags else []
-                except FileNotFoundError:
-                    return f"ファイルが見つかりません: {file_path}"
-                except ValueError as e:
-                    return f"ファイル解析エラー: {e}"
+        # Issue #258: If tags not specified but file_path is, get tags from file
+        if publish_tags is None and file_path is not None:
+            try:
+                parsed = parse_markdown_file(Path(file_path))
+                publish_tags = parsed.tags if parsed.tags else []
+            except FileNotFoundError:
+                return f"ファイルが見つかりません: {file_path}"
+            except ValueError as e:
+                return f"ファイル解析エラー: {e}"
 
-            article = await publish_article(session, article_id=article_id, tags=publish_tags)
-        elif title is not None and body is not None:
-            # Create and publish new article (file_path is ignored for new articles)
-            article_input = ArticleInput(
-                title=title,
-                body=body,
-                tags=tags or [],
-            )
-            article = await publish_article(session, article_input=article_input)
-        else:
-            return "article_idまたは（titleとbody）のいずれかを指定してください。"
-    except NoteAPIError as e:
-        return f"記事公開に失敗しました: {e}"
+        article = await publish_article(session, article_id=article_id, tags=publish_tags)
+    elif title is not None and body is not None:
+        # Create and publish new article (file_path is ignored for new articles)
+        article_input = ArticleInput(
+            title=title,
+            body=body,
+            tags=tags or [],
+        )
+        article = await publish_article(session, article_input=article_input)
+    else:
+        return "article_idまたは（titleとbody）のいずれかを指定してください。"
 
     url_info = f"、URL: {article.url}" if article.url else ""
     return f"記事を公開しました。ID: {article.id}{url_info}"
 
 
 @mcp.tool()
+@handle_api_error
+@require_session
 async def note_list_articles(
+    session: Session,
     status: Annotated[str | None, "フィルタするステータス（draft/published/all）"] = None,
     page: Annotated[int, "ページ番号（1から開始）"] = 1,
     limit: Annotated[int, "1ページあたりの記事数（最大10）"] = 10,
@@ -490,10 +470,6 @@ async def note_list_articles(
     Returns:
         記事一覧の情報
     """
-    session = _session_manager.load()
-    if session is None or session.is_expired():
-        return "セッションが無効です。note_loginでログインしてください。"
-
     # Convert status string to ArticleStatus enum
     status_filter: ArticleStatus | None = None
     if status is not None and status != "all":
@@ -502,10 +478,7 @@ async def note_list_articles(
         except ValueError:
             return f"無効なステータスです: {status}。draft/published/allのいずれかを指定してください。"
 
-    try:
-        result = await list_articles(session, status=status_filter, page=page, limit=limit)
-    except NoteAPIError as e:
-        return f"記事一覧の取得に失敗しました: {e}"
+    result = await list_articles(session, status=status_filter, page=page, limit=limit)
 
     if not result.articles:
         return "記事が見つかりませんでした。"
@@ -523,7 +496,10 @@ async def note_list_articles(
 
 
 @mcp.tool()
+@handle_api_error
+@require_session
 async def note_create_from_file(
+    session: Session,
     file_path: Annotated[str, "Markdownファイルのパス"],
     upload_images: Annotated[bool, "ローカル画像をアップロードするかどうか"] = True,
 ) -> str:
@@ -555,10 +531,6 @@ async def note_create_from_file(
     Returns:
         作成結果のメッセージ（記事IDを含む）
     """
-    session = _session_manager.load()
-    if session is None:
-        return "ログインが必要です。note_loginを実行してください。"
-
     from pathlib import Path
 
     try:
@@ -574,89 +546,88 @@ async def note_create_from_file(
         tags=parsed.tags,
     )
 
-    try:
-        article = await create_draft(session, article_input)
+    article = await create_draft(session, article_input)
 
-        uploaded_count = 0
-        failed_images: list[str] = []
+    uploaded_count = 0
+    failed_images: list[str] = []
 
-        # Upload images via API and replace local paths with URLs
-        updated_body = parsed.body
-        if upload_images and parsed.local_images:
-            for img in parsed.local_images:
-                if img.absolute_path.exists():
-                    try:
-                        upload_result = await upload_body_image(
-                            session,
-                            str(img.absolute_path),
-                            article.id,
-                        )
-                        updated_body = replace_local_image_path(
-                            updated_body,
-                            img.markdown_path,
-                            upload_result.url,
-                        )
-                        uploaded_count += 1
-                    except NoteAPIError as e:
-                        failed_images.append(f"{img.markdown_path}: {e}")
-                else:
-                    failed_images.append(f"{img.markdown_path}: ファイルが見つかりません")
-
-        # Update article with image URLs
-        if uploaded_count > 0:
-            updated_input = ArticleInput(
-                title=parsed.title,
-                body=updated_body,
-                tags=parsed.tags,
-            )
-            await update_article(session, article.key, updated_input)
-
-        # Upload eyecatch image if specified
-        eyecatch_uploaded = False
-        eyecatch_error: str | None = None
-        if upload_images and parsed.eyecatch:
-            if parsed.eyecatch.exists():
+    # Upload images via API and replace local paths with URLs
+    updated_body = parsed.body
+    if upload_images and parsed.local_images:
+        for img in parsed.local_images:
+            if img.absolute_path.exists():
                 try:
-                    await upload_eyecatch_image(
+                    upload_result = await upload_body_image(
                         session,
-                        str(parsed.eyecatch),
+                        str(img.absolute_path),
                         article.id,
                     )
-                    eyecatch_uploaded = True
+                    updated_body = replace_local_image_path(
+                        updated_body,
+                        img.markdown_path,
+                        upload_result.url,
+                    )
+                    uploaded_count += 1
                 except NoteAPIError as e:
-                    eyecatch_error = f"{parsed.eyecatch.name}: {e}"
+                    failed_images.append(f"{img.markdown_path}: {e}")
             else:
-                eyecatch_error = f"ファイルが見つかりません: {parsed.eyecatch}"
+                failed_images.append(f"{img.markdown_path}: ファイルが見つかりません")
 
-        result_lines = [
-            "✅ 下書きを作成しました",
-            f"   タイトル: {article.title}",
-            f"   記事ID: {article.id}",
-            f"   記事キー: {article.key}",
-        ]
+    # Update article with image URLs
+    if uploaded_count > 0:
+        updated_input = ArticleInput(
+            title=parsed.title,
+            body=updated_body,
+            tags=parsed.tags,
+        )
+        await update_article(session, article.key, updated_input)
 
-        if uploaded_count > 0:
-            result_lines.append(f"   アップロードした画像: {uploaded_count}件")
+    # Upload eyecatch image if specified
+    eyecatch_uploaded = False
+    eyecatch_error: str | None = None
+    if upload_images and parsed.eyecatch:
+        if parsed.eyecatch.exists():
+            try:
+                await upload_eyecatch_image(
+                    session,
+                    str(parsed.eyecatch),
+                    article.id,
+                )
+                eyecatch_uploaded = True
+            except NoteAPIError as e:
+                eyecatch_error = f"{parsed.eyecatch.name}: {e}"
+        else:
+            eyecatch_error = f"ファイルが見つかりません: {parsed.eyecatch}"
 
-        if eyecatch_uploaded:
-            result_lines.append("   アイキャッチ画像: アップロード完了")
+    result_lines = [
+        "✅ 下書きを作成しました",
+        f"   タイトル: {article.title}",
+        f"   記事ID: {article.id}",
+        f"   記事キー: {article.key}",
+    ]
 
-        if failed_images:
-            result_lines.append(f"   ⚠️ 画像アップロード失敗: {len(failed_images)}件")
-            for msg in failed_images:
-                result_lines.append(f"      - {msg}")
+    if uploaded_count > 0:
+        result_lines.append(f"   アップロードした画像: {uploaded_count}件")
 
-        if eyecatch_error:
-            result_lines.append(f"   ⚠️ アイキャッチ画像アップロード失敗: {eyecatch_error}")
+    if eyecatch_uploaded:
+        result_lines.append("   アイキャッチ画像: アップロード完了")
 
-        return "\n".join(result_lines)
+    if failed_images:
+        result_lines.append(f"   ⚠️ 画像アップロード失敗: {len(failed_images)}件")
+        for msg in failed_images:
+            result_lines.append(f"      - {msg}")
 
-    except NoteAPIError as e:
-        return f"記事作成エラー: {e}"
+    if eyecatch_error:
+        result_lines.append(f"   ⚠️ アイキャッチ画像アップロード失敗: {eyecatch_error}")
+
+    return "\n".join(result_lines)
 
 
 @mcp.tool()
+@handle_api_error
+@require_session
 async def note_delete_draft(
+    session: Session,
     article_key: Annotated[str, "削除する記事のキー（例: n1234567890ab）"],
     confirm: Annotated[bool, "削除を実行する場合はTrue、確認のみの場合はFalse"] = False,
 ) -> str:
@@ -677,35 +648,30 @@ async def note_delete_draft(
     Returns:
         削除結果または確認メッセージ
     """
-    session = _session_manager.load()
-    if session is None or session.is_expired():
-        return "セッションが無効です。note_loginでログインしてください。"
+    result = await delete_draft(session, article_key, confirm=confirm)
 
-    try:
-        result = await delete_draft(session, article_key, confirm=confirm)
+    # Check result type and format response
+    from note_mcp.models import DeletePreview, DeleteResult
 
-        # Check result type and format response
-        from note_mcp.models import DeletePreview, DeleteResult
+    if isinstance(result, DeletePreview):
+        return (
+            f"削除対象の記事:\n"
+            f"  タイトル: {result.article_title}\n"
+            f"  キー: {result.article_key}\n"
+            f"  ステータス: {result.status.value}\n\n"
+            f"{result.message}"
+        )
+    elif isinstance(result, DeleteResult):
+        return result.message
 
-        if isinstance(result, DeletePreview):
-            return (
-                f"削除対象の記事:\n"
-                f"  タイトル: {result.article_title}\n"
-                f"  キー: {result.article_key}\n"
-                f"  ステータス: {result.status.value}\n\n"
-                f"{result.message}"
-            )
-        elif isinstance(result, DeleteResult):
-            return result.message
-
-        return str(result)
-
-    except NoteAPIError as e:
-        return f"削除に失敗しました: {e.message}"
+    return str(result)
 
 
 @mcp.tool()
+@handle_api_error
+@require_session
 async def note_delete_all_drafts(
+    session: Session,
     confirm: Annotated[bool, "削除を実行する場合はTrue、確認のみの場合はFalse"] = False,
 ) -> str:
     """すべての下書き記事を一括削除します。
@@ -725,55 +691,47 @@ async def note_delete_all_drafts(
     Returns:
         削除結果または確認メッセージ
     """
-    session = _session_manager.load()
-    if session is None or session.is_expired():
-        return "セッションが無効です。note_loginでログインしてください。"
+    result = await delete_all_drafts(session, confirm=confirm)
 
-    try:
-        result = await delete_all_drafts(session, confirm=confirm)
+    # Check result type and format response
+    from note_mcp.models import BulkDeletePreview, BulkDeleteResult
 
-        # Check result type and format response
-        from note_mcp.models import BulkDeletePreview, BulkDeleteResult
+    if isinstance(result, BulkDeletePreview):
+        if result.total_count == 0:
+            return result.message
 
-        if isinstance(result, BulkDeletePreview):
-            if result.total_count == 0:
-                return result.message
+        lines = [f"削除対象の下書き記事（{result.total_count}件）:"]
+        for article in result.articles:
+            lines.append(f"  - {article.title} (キー: {article.article_key})")
+        # Show remaining count if there are more articles than displayed
+        displayed_count = len(result.articles)
+        remaining_count = result.total_count - displayed_count
+        if remaining_count > 0:
+            lines.append(f"  ... 他 {remaining_count}件")
+        lines.append("")
+        lines.append(result.message)
+        return "\n".join(lines)
 
-            lines = [f"削除対象の下書き記事（{result.total_count}件）:"]
-            for article in result.articles:
-                lines.append(f"  - {article.title} (キー: {article.article_key})")
-            # Show remaining count if there are more articles than displayed
-            displayed_count = len(result.articles)
-            remaining_count = result.total_count - displayed_count
-            if remaining_count > 0:
-                lines.append(f"  ... 他 {remaining_count}件")
+    elif isinstance(result, BulkDeleteResult):
+        if result.total_count == 0:
+            return result.message
+
+        lines = [result.message]
+        if result.deleted_articles:
             lines.append("")
-            lines.append(result.message)
-            return "\n".join(lines)
+            lines.append("削除成功:")
+            for article in result.deleted_articles:
+                lines.append(f"  - {article.title}")
 
-        elif isinstance(result, BulkDeleteResult):
-            if result.total_count == 0:
-                return result.message
+        if result.failed_articles:
+            lines.append("")
+            lines.append("削除失敗:")
+            for failed in result.failed_articles:
+                lines.append(f"  - {failed.title}: {failed.error}")
 
-            lines = [result.message]
-            if result.deleted_articles:
-                lines.append("")
-                lines.append("削除成功:")
-                for article in result.deleted_articles:
-                    lines.append(f"  - {article.title}")
+        return "\n".join(lines)
 
-            if result.failed_articles:
-                lines.append("")
-                lines.append("削除失敗:")
-                for failed in result.failed_articles:
-                    lines.append(f"  - {failed.title}: {failed.error}")
-
-            return "\n".join(lines)
-
-        return str(result)
-
-    except NoteAPIError as e:
-        return f"一括削除に失敗しました: {e.message}"
+    return str(result)
 
 
 # Register investigator tools if in investigator mode

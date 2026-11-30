@@ -247,6 +247,13 @@ class TestErrorCode:
         assert ErrorCode.UPLOAD_FAILED.value == "upload_failed"
         assert ErrorCode.INVALID_INPUT.value == "invalid_input"
 
+    def test_session_corrupted_code(self) -> None:
+        """壊れたセッションを表すコードがあり、NoteAPIError に渡せる."""
+        error = NoteAPIError(code=ErrorCode.SESSION_CORRUPTED, message="broken")
+
+        assert ErrorCode.SESSION_CORRUPTED.value == "session_corrupted"
+        assert error.code is ErrorCode.SESSION_CORRUPTED
+
 
 class TestNoteAPIError:
     """Tests for NoteAPIError exception."""

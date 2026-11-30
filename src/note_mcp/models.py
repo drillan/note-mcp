@@ -211,6 +211,7 @@ class ErrorCode(str, Enum):
     API_ERROR = "api_error"
     UPLOAD_FAILED = "upload_failed"
     INVALID_INPUT = "invalid_input"
+    SESSION_CORRUPTED = "session_corrupted"
 
 
 class NoteAPIError(Exception):
