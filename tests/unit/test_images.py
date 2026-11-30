@@ -592,3 +592,88 @@ class TestUploadBodyImageArticle6Compliance:
             assert exc_info.value.code == ErrorCode.API_ERROR
             # Empty post dict is caught early by "if not post_fields" check
             assert "presigned URL" in exc_info.value.message
+
+
+class TestUploadBodyImageForwardsAllPostFields:
+    """S3 presigned POST must receive every field from the presigned response (Issue #267)."""
+
+    @pytest.mark.asyncio
+    async def test_upload_body_image_forwards_all_post_fields_in_order_with_file_last(self, tmp_path: Path) -> None:
+        """All post fields (including x-amz-security-token) are sent in received order, file last."""
+        session = create_mock_session()
+        file_path = tmp_path / "test.png"
+        file_path.write_bytes(b"\x89PNG" + b"x" * 100)
+
+        post_fields = {
+            "key": "img_789012",
+            "acl": "public-read",
+            "Expires": "2024-12-31T23:59:59Z",
+            "policy": "base64policy",
+            "x-amz-credential": "AKIAIOSFODNN7EXAMPLE",
+            "x-amz-algorithm": "AWS4-HMAC-SHA256",
+            "x-amz-date": "20241220T000000Z",
+            "x-amz-security-token": "session-token-123",
+            "x-amz-signature": "signature123",
+        }
+        presigned_response = {
+            "data": {
+                "action": "https://s3.amazonaws.com/note-images",
+                "url": "https://assets.note.com/images/img_789012.png",
+                "post": post_fields,
+            }
+        }
+
+        mock_s3_response = AsyncMock()
+        mock_s3_response.is_success = True
+        mock_s3_response.status_code = 204
+
+        with (
+            patch("note_mcp.api.images.NoteAPIClient") as mock_client_class,
+            patch("httpx.AsyncClient") as mock_httpx_class,
+        ):
+            mock_client = AsyncMock()
+            mock_client_class.return_value = mock_client
+            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+            mock_client.__aexit__ = AsyncMock()
+            mock_client.post = AsyncMock(return_value=presigned_response)
+
+            mock_http_client = AsyncMock()
+            mock_httpx_class.return_value = mock_http_client
+            mock_http_client.__aenter__ = AsyncMock(return_value=mock_http_client)
+            mock_http_client.__aexit__ = AsyncMock()
+            mock_http_client.post = AsyncMock(return_value=mock_s3_response)
+
+            await upload_body_image(session, str(file_path), note_id="12345")
+
+            sent_files = mock_http_client.post.call_args[1]["files"]
+            assert list(sent_files.keys()) == [*post_fields.keys(), "file"]
+            for name, value in post_fields.items():
+                assert sent_files[name] == (None, value)
+            assert sent_files["file"][0] == "test.png"
+
+
+class TestUploadEyecatchImageApiErrorMessage:
+    """Eyecatch upload surfaces note.com's error.message when the response has no url."""
+
+    @pytest.mark.asyncio
+    async def test_upload_eyecatch_image_includes_api_error_message(self, tmp_path: Path) -> None:
+        """API error.message appears in the raised NoteAPIError message."""
+        session = create_mock_session()
+        file_path = tmp_path / "test.jpg"
+        file_path.write_bytes(b"\xff\xd8\xff" + b"x" * 100)
+
+        api_message = "見出し画像は1280:670の縦横比の画像を設定してください"
+        mock_response = {"error": {"code": "invalid", "message": api_message}}
+
+        with patch("note_mcp.api.images.NoteAPIClient") as mock_client_class:
+            mock_client = AsyncMock()
+            mock_client_class.return_value = mock_client
+            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+            mock_client.__aexit__ = AsyncMock()
+            mock_client.post = AsyncMock(return_value=mock_response)
+
+            with pytest.raises(NoteAPIError) as exc_info:
+                await upload_eyecatch_image(session, str(file_path), note_id="12345")
+
+            assert exc_info.value.code == ErrorCode.API_ERROR
+            assert api_message in exc_info.value.message

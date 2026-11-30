@@ -191,9 +191,13 @@ async def _upload_image_internal(
 
     image_url = image_data.get("url")
     if not image_url:
+        message = "Image upload failed: API response missing required field 'url'"
+        api_error = response.get("error")
+        if isinstance(api_error, dict) and api_error.get("message"):
+            message = f"{message} (API error: {api_error['message']})"
         raise NoteAPIError(
             code=ErrorCode.API_ERROR,
-            message="Image upload failed: API response missing required field 'url'",
+            message=message,
             details={"response": response},
         )
 
@@ -302,17 +306,11 @@ async def upload_body_image(
                 details={"response": response, "missing_field": field},
             )
 
-    # Build multipart form data with S3 required fields
-    # Order matters for S3 - policy fields first, then file
+    # Forward every presigned field as received: the signed policy may require
+    # fields beyond the fixed set (e.g. x-amz-security-token for STS credentials).
+    # A hardcoded field list caused 403 when such a field was omitted (Issue #267).
     files_data: dict[str, tuple[None, str] | tuple[str, bytes, str]] = {
-        "key": (None, str(post_fields["key"])),
-        "acl": (None, str(post_fields.get("acl", ""))),
-        "Expires": (None, str(post_fields.get("Expires", ""))),
-        "policy": (None, str(post_fields["policy"])),
-        "x-amz-credential": (None, str(post_fields["x-amz-credential"])),
-        "x-amz-algorithm": (None, str(post_fields["x-amz-algorithm"])),
-        "x-amz-date": (None, str(post_fields["x-amz-date"])),
-        "x-amz-signature": (None, str(post_fields["x-amz-signature"])),
+        field_name: (None, str(field_value)) for field_name, field_value in post_fields.items()
     }
 
     # Determine content type
