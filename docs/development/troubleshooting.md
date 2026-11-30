@@ -115,7 +115,7 @@ export NOTE_MCP_HEADLESS=false
 
 **症状**:
 ```
-記事の取得に失敗しました: 404 Not Found
+エラー [article_not_found]: Resource not found.
 ```
 
 **原因**:

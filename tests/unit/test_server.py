@@ -1,5 +1,6 @@
 """Unit tests for server module functions."""
 
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -53,7 +54,7 @@ class TestNoteListArticles:
         )
 
         with (
-            patch("note_mcp.server._session_manager") as mock_session_manager,
+            patch("note_mcp.decorators._session_manager") as mock_session_manager,
             patch("note_mcp.server.list_articles", new_callable=AsyncMock) as mock_list,
         ):
             mock_session.is_expired.return_value = False
@@ -98,6 +99,7 @@ class TestNoteCreateFromFile:
 
         # Mock objects
         mock_session = MagicMock()
+        mock_session.is_expired.return_value = False
         mock_article = Article(
             id="123456789",  # Numeric ID
             key="n1234567890ab",  # Key format (different from ID)
@@ -125,7 +127,7 @@ class TestNoteCreateFromFile:
         )
 
         with (
-            patch("note_mcp.server._session_manager") as mock_session_manager,
+            patch("note_mcp.decorators._session_manager") as mock_session_manager,
             patch("note_mcp.server.parse_markdown_file") as mock_parse,
             patch("note_mcp.server.create_draft", new_callable=AsyncMock) as mock_create,
             patch("note_mcp.server.upload_body_image", new_callable=AsyncMock) as mock_upload,
@@ -174,6 +176,7 @@ class TestNoteCreateFromFile:
         md_file.write_text("# Test\n\nNo images here.")
 
         mock_session = MagicMock()
+        mock_session.is_expired.return_value = False
         mock_article = Article(
             id="123456789",
             key="n1234567890ab",
@@ -189,7 +192,7 @@ class TestNoteCreateFromFile:
         )
 
         with (
-            patch("note_mcp.server._session_manager") as mock_session_manager,
+            patch("note_mcp.decorators._session_manager") as mock_session_manager,
             patch("note_mcp.server.parse_markdown_file") as mock_parse,
             patch("note_mcp.server.create_draft", new_callable=AsyncMock) as mock_create,
             patch("note_mcp.server.update_article", new_callable=AsyncMock) as mock_update,
@@ -226,6 +229,7 @@ class TestNoteCreateFromFile:
         eyecatch_image.write_bytes(b"fake png data")
 
         mock_session = MagicMock()
+        mock_session.is_expired.return_value = False
         mock_article = Article(
             id="123456789",
             key="n1234567890ab",
@@ -249,7 +253,7 @@ class TestNoteCreateFromFile:
         )
 
         with (
-            patch("note_mcp.server._session_manager") as mock_session_manager,
+            patch("note_mcp.decorators._session_manager") as mock_session_manager,
             patch("note_mcp.server.parse_markdown_file") as mock_parse,
             patch("note_mcp.server.create_draft", new_callable=AsyncMock) as mock_create,
             patch("note_mcp.server.upload_eyecatch_image", new_callable=AsyncMock) as mock_upload_eyecatch,
@@ -287,6 +291,7 @@ class TestNoteCreateFromFile:
         eyecatch_image.write_bytes(b"fake png data")
 
         mock_session = MagicMock()
+        mock_session.is_expired.return_value = False
         mock_article = Article(
             id="123456789",
             key="n1234567890ab",
@@ -303,7 +308,7 @@ class TestNoteCreateFromFile:
         )
 
         with (
-            patch("note_mcp.server._session_manager") as mock_session_manager,
+            patch("note_mcp.decorators._session_manager") as mock_session_manager,
             patch("note_mcp.server.parse_markdown_file") as mock_parse,
             patch("note_mcp.server.create_draft", new_callable=AsyncMock) as mock_create,
             patch("note_mcp.server.upload_eyecatch_image", new_callable=AsyncMock) as mock_upload_eyecatch,
@@ -337,6 +342,7 @@ class TestNoteCreateFromFile:
         missing_eyecatch = tmp_path / "missing.png"
 
         mock_session = MagicMock()
+        mock_session.is_expired.return_value = False
         mock_article = Article(
             id="123456789",
             key="n1234567890ab",
@@ -353,7 +359,7 @@ class TestNoteCreateFromFile:
         )
 
         with (
-            patch("note_mcp.server._session_manager") as mock_session_manager,
+            patch("note_mcp.decorators._session_manager") as mock_session_manager,
             patch("note_mcp.server.parse_markdown_file") as mock_parse,
             patch("note_mcp.server.create_draft", new_callable=AsyncMock) as mock_create,
             patch("note_mcp.server.upload_eyecatch_image", new_callable=AsyncMock) as mock_upload_eyecatch,
@@ -388,6 +394,7 @@ class TestNoteCreateFromFile:
         eyecatch_image.write_bytes(b"fake png data")
 
         mock_session = MagicMock()
+        mock_session.is_expired.return_value = False
         mock_article = Article(
             id="123456789",
             key="n1234567890ab",
@@ -404,7 +411,7 @@ class TestNoteCreateFromFile:
         )
 
         with (
-            patch("note_mcp.server._session_manager") as mock_session_manager,
+            patch("note_mcp.decorators._session_manager") as mock_session_manager,
             patch("note_mcp.server.parse_markdown_file") as mock_parse,
             patch("note_mcp.server.create_draft", new_callable=AsyncMock) as mock_create,
             patch("note_mcp.server.upload_eyecatch_image", new_callable=AsyncMock) as mock_upload_eyecatch,
@@ -452,7 +459,7 @@ class TestNotePublishArticle:
         )
 
         with (
-            patch("note_mcp.server._session_manager") as mock_session_manager,
+            patch("note_mcp.decorators._session_manager") as mock_session_manager,
             patch("note_mcp.server.publish_article", new_callable=AsyncMock) as mock_publish,
         ):
             mock_session.is_expired.return_value = False
@@ -494,7 +501,7 @@ class TestNotePublishArticle:
         )
 
         with (
-            patch("note_mcp.server._session_manager") as mock_session_manager,
+            patch("note_mcp.decorators._session_manager") as mock_session_manager,
             patch("note_mcp.server.publish_article", new_callable=AsyncMock) as mock_publish,
             patch("note_mcp.server.parse_markdown_file") as mock_parse,
         ):
@@ -543,7 +550,7 @@ class TestNotePublishArticle:
         )
 
         with (
-            patch("note_mcp.server._session_manager") as mock_session_manager,
+            patch("note_mcp.decorators._session_manager") as mock_session_manager,
             patch("note_mcp.server.publish_article", new_callable=AsyncMock) as mock_publish,
         ):
             mock_session.is_expired.return_value = False
@@ -573,7 +580,7 @@ class TestNotePublishArticle:
         mock_session = MagicMock()
 
         with (
-            patch("note_mcp.server._session_manager") as mock_session_manager,
+            patch("note_mcp.decorators._session_manager") as mock_session_manager,
             patch("note_mcp.server.publish_article", new_callable=AsyncMock) as mock_publish,
         ):
             mock_session.is_expired.return_value = False
@@ -612,7 +619,7 @@ class TestNotePublishArticle:
         )
 
         with (
-            patch("note_mcp.server._session_manager") as mock_session_manager,
+            patch("note_mcp.decorators._session_manager") as mock_session_manager,
             patch("note_mcp.server.publish_article", new_callable=AsyncMock) as mock_publish,
             patch("note_mcp.server.parse_markdown_file") as mock_parse,
         ):
@@ -654,7 +661,7 @@ class TestNotePublishArticle:
         mock_session = MagicMock()
 
         with (
-            patch("note_mcp.server._session_manager") as mock_session_manager,
+            patch("note_mcp.decorators._session_manager") as mock_session_manager,
             patch("note_mcp.server.publish_article", new_callable=AsyncMock) as mock_publish,
         ):
             mock_session.is_expired.return_value = False
@@ -702,12 +709,12 @@ class TestNoteCreateFromFileImageCaption:
         )
 
         with (
-            patch("note_mcp.server._session_manager") as mock_session_manager,
+            patch("note_mcp.decorators._session_manager") as mock_session_manager,
             patch("note_mcp.server.create_draft", new_callable=AsyncMock) as mock_create,
             patch("note_mcp.server.upload_body_image", new_callable=AsyncMock) as mock_upload,
             patch("note_mcp.server.update_article", new_callable=AsyncMock) as mock_update,
         ):
-            mock_session_manager.load.return_value = MagicMock()
+            mock_session_manager.load.return_value = MagicMock(**{"is_expired.return_value": False})
             mock_create.return_value = mock_article
             mock_upload.return_value = mock_upload_result
 
@@ -721,3 +728,150 @@ class TestNoteCreateFromFileImageCaption:
             assert f'![説明]({uploaded_url} "キャプション")' in updated_body
             assert "<figcaption>キャプション</figcaption>" in markdown_to_html(updated_body)
             assert "アップロードした画像: 1件" in result
+
+
+# --- Issue #281: MCP ツールのセッション確認とエラー処理の統一 ---
+
+_SESSION_INVALID = "セッションが無効です。note_loginでログインしてください。"
+
+# (ツール名, server モジュールで差し替える API 関数, 呼び出しの引数)
+_SESSION_TOOLS_WITH_API: list[tuple[str, str, dict[str, object]]] = [
+    ("note_create_draft", "create_draft", {"title": "t", "body": "b"}),
+    ("note_get_article", "get_article", {"article_id": "n1234567890ab"}),
+    ("note_update_article", "update_article", {"article_id": "n1234567890ab", "title": "t", "body": "b"}),
+    ("note_upload_eyecatch", "upload_eyecatch_image", {"file_path": "/tmp/x.png", "note_id": "1"}),
+    ("note_upload_body_image", "upload_body_image", {"file_path": "/tmp/x.png", "note_id": "1"}),
+    ("note_insert_body_image", "insert_image_via_api", {"file_path": "/tmp/x.png", "article_id": "1"}),
+    ("note_show_preview", "show_preview", {"article_key": "n1234567890ab"}),
+    ("note_get_preview_html", "get_preview_html", {"article_key": "n1234567890ab"}),
+    ("note_publish_article", "publish_article", {"article_id": "n1234567890ab"}),
+    ("note_list_articles", "list_articles", {}),
+    ("note_delete_draft", "delete_draft", {"article_key": "n1234567890ab"}),
+    ("note_delete_all_drafts", "delete_all_drafts", {}),
+]
+
+_SESSION_TOOL_NAMES = [name for name, _, _ in _SESSION_TOOLS_WITH_API] + [
+    "note_set_username",
+    "note_create_from_file",
+]
+
+
+def _tool_fn(name: str) -> Callable[..., Awaitable[str]]:
+    import note_mcp.server as server
+
+    fn: Callable[..., Awaitable[str]] = getattr(server, name).fn
+    return fn
+
+
+def _session_tool_kwargs(name: str, tmp_path: Path) -> dict[str, object]:
+    if name == "note_set_username":
+        return {"username": "valid_name"}
+    if name == "note_create_from_file":
+        md = tmp_path / "a.md"
+        md.write_text("# タイトル\n\n本文\n", encoding="utf-8")
+        return {"file_path": str(md)}
+    return next(kwargs for n, _, kwargs in _SESSION_TOOLS_WITH_API if n == name)
+
+
+def _valid_session() -> MagicMock:
+    session = MagicMock()
+    session.is_expired.return_value = False
+    return session
+
+
+class TestUniformSessionHandling:
+    """セッションを使う 14 ツールが、同じ仕組みでセッションを確認する."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("name", _SESSION_TOOL_NAMES)
+    async def test_no_session_returns_common_message(self, name: str, tmp_path: Path) -> None:
+        with patch("note_mcp.decorators._session_manager") as manager:
+            manager.load.return_value = None
+            result = await _tool_fn(name)(**_session_tool_kwargs(name, tmp_path))
+
+        assert result == _SESSION_INVALID
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("name", _SESSION_TOOL_NAMES)
+    async def test_expired_session_returns_common_message(self, name: str, tmp_path: Path) -> None:
+        expired = MagicMock()
+        expired.is_expired.return_value = True
+        with patch("note_mcp.decorators._session_manager") as manager:
+            manager.load.return_value = expired
+            result = await _tool_fn(name)(**_session_tool_kwargs(name, tmp_path))
+
+        assert result == _SESSION_INVALID
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("name", _SESSION_TOOL_NAMES)
+    async def test_corrupted_session_is_formatted(self, name: str, tmp_path: Path) -> None:
+        """load() の SESSION_CORRUPTED を handle_api_error が捕まえる（デコレーターの順序）."""
+        error = NoteAPIError(code=ErrorCode.SESSION_CORRUPTED, message="壊れています: /x/session.json")
+        with patch("note_mcp.decorators._session_manager") as manager:
+            manager.load.side_effect = error
+            result = await _tool_fn(name)(**_session_tool_kwargs(name, tmp_path))
+
+        assert result == "エラー [session_corrupted]: 壊れています: /x/session.json"
+
+
+class TestUniformApiErrorHandling:
+    """API 層の NoteAPIError を、すべてのツールが同じ形式で返す."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("name", "api_name", "kwargs"), _SESSION_TOOLS_WITH_API)
+    async def test_api_error_is_formatted(self, name: str, api_name: str, kwargs: dict[str, object]) -> None:
+        error = NoteAPIError(code=ErrorCode.API_ERROR, message="note.com のエラー")
+        with (
+            patch("note_mcp.decorators._session_manager") as manager,
+            patch(f"note_mcp.server.{api_name}", new_callable=AsyncMock) as api,
+        ):
+            manager.load.return_value = _valid_session()
+            api.side_effect = error
+            result = await _tool_fn(name)(**kwargs)
+
+        assert result == "エラー [api_error]: note.com のエラー"
+
+    @pytest.mark.asyncio
+    async def test_create_from_file_draft_error_is_formatted(self, tmp_path: Path) -> None:
+        error = NoteAPIError(code=ErrorCode.API_ERROR, message="note.com のエラー")
+        with (
+            patch("note_mcp.decorators._session_manager") as manager,
+            patch("note_mcp.server.create_draft", new_callable=AsyncMock) as api,
+        ):
+            manager.load.return_value = _valid_session()
+            api.side_effect = error
+            result = await _tool_fn("note_create_from_file")(**_session_tool_kwargs("note_create_from_file", tmp_path))
+
+        assert result == "エラー [api_error]: note.com のエラー"
+
+
+class TestSessionlessToolsErrorHandling:
+    """note_login・note_check_auth・note_logout も NoteAPIError を共通の形式で返す."""
+
+    @pytest.mark.asyncio
+    async def test_login_corrupted_session(self) -> None:
+        error = NoteAPIError(code=ErrorCode.SESSION_CORRUPTED, message="壊れています")
+        with patch("note_mcp.server.login_with_browser", new_callable=AsyncMock) as login:
+            login.side_effect = error
+            result = await _tool_fn("note_login")()
+
+        assert result == "エラー [session_corrupted]: 壊れています"
+
+    @pytest.mark.asyncio
+    async def test_check_auth_corrupted_session(self) -> None:
+        error = NoteAPIError(code=ErrorCode.SESSION_CORRUPTED, message="壊れています")
+        with patch("note_mcp.server._session_manager") as manager:
+            manager.has_session.return_value = True
+            manager.load.side_effect = error
+            result = await _tool_fn("note_check_auth")()
+
+        assert result == "エラー [session_corrupted]: 壊れています"
+
+    @pytest.mark.asyncio
+    async def test_logout_error(self) -> None:
+        error = NoteAPIError(code=ErrorCode.SESSION_CORRUPTED, message="消せません")
+        with patch("note_mcp.server._session_manager") as manager:
+            manager.clear.side_effect = error
+            result = await _tool_fn("note_logout")()
+
+        assert result == "エラー [session_corrupted]: 消せません"
