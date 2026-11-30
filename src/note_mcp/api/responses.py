@@ -1,0 +1,381 @@
+"""Contract for note.com JSON API responses.
+
+Every response body is validated here before the API layer reads it, so a
+change on note.com's side fails at the boundary with the operation name and
+the path of the field that changed (spec FR-001 to FR-006). Field names and
+types follow responses recorded from the dev account on 2026-11-30
+(tests/fixtures/note_responses/).
+
+Common rules:
+    - Unknown fields are ignored, so note.com may add fields freely.
+    - Required fields have no default. Required strings must be non-empty.
+    - Numeric IDs are declared as int (Pydantic v2 does not coerce int to str)
+      and converted to str when building user-facing models.
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+
+from note_mcp.models import Article, ArticleStatus, ErrorCode, NoteAPIError
+
+# Fields the S3 presigned POST cannot work without (the policy may require more).
+REQUIRED_PRESIGNED_FIELDS: tuple[str, ...] = (
+    "key",
+    "policy",
+    "x-amz-credential",
+    "x-amz-algorithm",
+    "x-amz-date",
+    "x-amz-signature",
+)
+
+
+class _Contract(BaseModel):
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+
+def extract_note_error(body: object) -> str | None:
+    """Return the message of a note.com error body, or None if body is not one.
+
+    note.com reports errors as {"error": {"code": ..., "message": ...}} (also
+    with HTTP 200) and sometimes as {"error": "message"}.
+
+    Args:
+        body: Decoded JSON body of any shape.
+
+    Returns:
+        The non-empty error message, or None.
+    """
+    if not isinstance(body, dict):
+        return None
+    error = body.get("error")
+    if isinstance(error, str) and error:
+        return error
+    if isinstance(error, dict):
+        message = error.get("message")
+        if isinstance(message, str) and message:
+            return message
+    return None
+
+
+def raise_for_note_error(body: object, operation: str) -> None:
+    """Raise if a successful (HTTP 2xx) body is a note.com error.
+
+    Used directly for endpoints whose success body is not read (deletion).
+
+    Args:
+        body: Decoded JSON body.
+        operation: What was being done, shown in the error.
+
+    Raises:
+        NoteAPIError: API_ERROR with note.com's message.
+    """
+    note_error = extract_note_error(body)
+    if note_error is not None:
+        raise NoteAPIError(
+            code=ErrorCode.API_ERROR,
+            message=f"{operation}に失敗しました: {note_error}",
+            details={"operation": operation, "response": body},
+        )
+
+
+def parse_response[M: BaseModel](model: type[M], body: object, operation: str) -> M:
+    """Validate a successful (HTTP 2xx) note.com response body.
+
+    Args:
+        model: Response model for the endpoint.
+        body: Decoded JSON body.
+        operation: What was being done, shown in the error (e.g. "記事の取得").
+
+    Returns:
+        The validated model instance.
+
+    Raises:
+        NoteAPIError: API_ERROR if the body is a note.com error, or if it does
+            not match the model. The message names the operation and the paths
+            of the fields that failed.
+    """
+    raise_for_note_error(body, operation)
+    try:
+        return model.model_validate(body)
+    except ValidationError as e:
+        problems = [(".".join(str(part) for part in err["loc"]), err["msg"]) for err in e.errors()]
+        fields = [path for path, _ in problems]
+        summary = "; ".join(f"{path or '(本文)'}: {msg}" for path, msg in problems)
+        raise NoteAPIError(
+            code=ErrorCode.API_ERROR,
+            message=f"{operation}の応答が想定と違います（note.com の仕様が変わった可能性があります）: {summary}",
+            details={"operation": operation, "fields": fields, "response": body},
+        ) from e
+
+
+# --- Articles ---------------------------------------------------------------
+
+
+class HashtagName(_Contract):
+    name: str | None = None
+
+
+class HashtagEntry(_Contract):
+    hashtag: HashtagName | None = None
+
+
+def _tag_names(hashtags: list[HashtagEntry]) -> list[str]:
+    # A hashtag without a name carries no tag; skipping it loses nothing.
+    return [entry.hashtag.name for entry in hashtags if entry.hashtag and entry.hashtag.name]
+
+
+class NoteDraft(_Contract):
+    """Unsaved draft content inside an article (`note_draft` / `noteDraft`)."""
+
+    name: str | None = None
+    body: str | None = None
+
+
+class NoteDetail(_Contract):
+    """GET /v3/notes/{key} (also POST /v3/notes)."""
+
+    id: int
+    key: str = Field(min_length=1)
+    status: ArticleStatus
+    name: str | None = None
+    body: str | None = None
+    hashtags: list[HashtagEntry] = []
+    created_at: str | None = None
+    publish_at: str | None = None
+    note_url: str | None = None
+    note_draft: NoteDraft | None = None
+
+    def title(self) -> str:
+        """Return the title, taking the draft's title when the article has none."""
+        if self.name:
+            return self.name
+        if self.note_draft and self.note_draft.name:
+            return self.note_draft.name
+        return ""
+
+    def draft_body(self) -> str:
+        """Return the draft body, or the article body when there is no draft body.
+
+        `body` can be a sanitized copy for drafts, so the draft's body wins.
+        """
+        if self.note_draft and self.note_draft.body:
+            return self.note_draft.body
+        return self.body or ""
+
+    def to_article(self) -> Article:
+        return Article(
+            id=str(self.id),
+            key=self.key,
+            title=self.title(),
+            body=self.body or "",
+            status=self.status,
+            tags=_tag_names(self.hashtags),
+            created_at=self.created_at,
+            published_at=self.publish_at,
+            url=self.note_url,
+        )
+
+
+class NoteDetailResponse(_Contract):
+    data: NoteDetail
+
+
+class CreateNote(_Contract):
+    """POST /v1/text_notes."""
+
+    id: int
+    key: str = Field(min_length=1)
+    name: str | None = None
+    # note.com returns "" for a newly created draft (FR-005); absent or null
+    # means the same. Any other state would not be a new draft.
+    status: Literal["draft", ""] | None = None
+    # Not in the recorded response; read when present, as before
+    hashtags: list[HashtagEntry] = []
+
+    def to_article(self) -> Article:
+        return Article(
+            id=str(self.id),
+            key=self.key,
+            title=self.name or "",
+            body="",
+            status=ArticleStatus.DRAFT,
+            tags=_tag_names(self.hashtags),
+        )
+
+
+class CreateNoteResponse(_Contract):
+    data: CreateNote
+
+
+class DraftSave(_Contract):
+    """POST /v1/text_notes/draft_save (Issue #155: only the save result)."""
+
+    result: bool
+
+
+class DraftSaveResponse(_Contract):
+    data: DraftSave
+
+
+class PublishUpdate(_Contract):
+    """PUT /v1/text_notes/{id}. Not recorded: publishing would publish on the dev account."""
+
+    result: bool | None = None
+
+
+class PublishUpdateResponse(_Contract):
+    data: PublishUpdate
+
+
+class NoteListItem(_Contract):
+    """One element of GET /v2/note_list/contents (camelCase field names)."""
+
+    id: int
+    key: str = Field(min_length=1)
+    status: ArticleStatus
+    name: str | None = None
+    body: str | None = None
+    hashtags: list[HashtagEntry] = []
+    created_at: str | None = Field(default=None, alias="createdAt")
+    publish_at: str | None = Field(default=None, alias="publishAt")
+    note_draft: NoteDraft | None = Field(default=None, alias="noteDraft")
+
+    def title(self) -> str:
+        """Return the title, taking the draft's title when the article has none."""
+        if self.name:
+            return self.name
+        if self.note_draft and self.note_draft.name:
+            return self.note_draft.name
+        return ""
+
+    def to_article(self) -> Article:
+        return Article(
+            id=str(self.id),
+            key=self.key,
+            title=self.title(),
+            body=self.body or "",
+            status=self.status,
+            tags=_tag_names(self.hashtags),
+            created_at=self.created_at,
+            published_at=self.publish_at,
+        )
+
+
+class NoteList(_Contract):
+    notes: list[NoteListItem]
+    total_count: int = Field(alias="totalCount")
+    is_last_page: bool = Field(alias="isLastPage")
+
+
+class NoteListResponse(_Contract):
+    data: NoteList
+
+
+class AccessToken(_Contract):
+    """POST /v2/notes/{key}/access_tokens."""
+
+    preview_access_token: str = Field(min_length=1)
+
+
+class AccessTokenResponse(_Contract):
+    data: AccessToken
+
+
+# --- Images -----------------------------------------------------------------
+
+
+class EyecatchUpload(_Contract):
+    """POST /v1/image_upload/note_eyecatch. Only `url` is returned in practice."""
+
+    url: str = Field(min_length=1)
+    key: str | None = None
+
+
+class EyecatchUploadResponse(_Contract):
+    data: EyecatchUpload
+
+
+class PresignedPost(_Contract):
+    """POST /v3/images/upload/presigned_post."""
+
+    action: str = Field(min_length=1)
+    url: str = Field(min_length=1)
+    # Kept as a plain dict so every field is forwarded in the order received.
+    # Declaring the fields would drop unknown ones such as
+    # x-amz-security-token, which caused the S3 403 in Issue #267.
+    post: dict[str, str]
+
+    @field_validator("post")
+    @classmethod
+    def _has_required_fields(cls, post: dict[str, str]) -> dict[str, str]:
+        missing = [name for name in REQUIRED_PRESIGNED_FIELDS if not post.get(name)]
+        if missing:
+            raise ValueError(f"missing S3 field(s): {', '.join(missing)}")
+        return post
+
+
+class PresignedPostResponse(_Contract):
+    data: PresignedPost
+
+
+# --- Embeds -----------------------------------------------------------------
+
+
+class EmbedContent(_Contract):
+    key: str = Field(min_length=1)
+    html_for_embed: str = Field(min_length=1)
+
+
+class NoteEmbed(_Contract):
+    """POST /v1/embed (note.com articles)."""
+
+    embedded_content: EmbedContent
+
+
+class NoteEmbedResponse(_Contract):
+    data: NoteEmbed
+
+
+class ExternalEmbedResponse(_Contract):
+    """GET /v2/embed_by_external_api (YouTube and other services)."""
+
+    data: EmbedContent
+
+
+# --- User -------------------------------------------------------------------
+
+
+class CurrentUser(_Contract):
+    """GET /api/v1/current_user (v2 also returns the e-mail address)."""
+
+    id: int
+    urlname: str = Field(min_length=1)
+
+
+class CurrentUserResponse(_Contract):
+    data: CurrentUser
+
+
+__all__ = [
+    "REQUIRED_PRESIGNED_FIELDS",
+    "AccessTokenResponse",
+    "CreateNoteResponse",
+    "CurrentUser",
+    "CurrentUserResponse",
+    "DraftSaveResponse",
+    "ExternalEmbedResponse",
+    "EyecatchUploadResponse",
+    "NoteDetail",
+    "NoteDetailResponse",
+    "NoteEmbedResponse",
+    "NoteListItem",
+    "NoteListResponse",
+    "PresignedPostResponse",
+    "PublishUpdateResponse",
+    "extract_note_error",
+    "parse_response",
+    "raise_for_note_error",
+]

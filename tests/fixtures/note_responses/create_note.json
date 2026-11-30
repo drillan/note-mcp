@@ -1,0 +1,19 @@
+{
+ "data": {
+  "id": 194309928,
+  "key": "n65f7c5929080",
+  "type": "TextNote",
+  "name": "record-responses",
+  "body": null,
+  "description": null,
+  "user_id": 13235279,
+  "status": "",
+  "price": 0,
+  "publish_at": null,
+  "created_at": "2026-11-30T22:40:13.000+09:00",
+  "slug": "slug-n65f7c5929080",
+  "can_publish": true,
+  "can_update": true,
+  "can_read": true
+ }
+}

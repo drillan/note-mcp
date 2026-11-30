@@ -13,6 +13,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from note_mcp.api.client import NoteAPIClient
+from note_mcp.api.responses import (
+    EyecatchUploadResponse,
+    NoteDetailResponse,
+    PresignedPostResponse,
+    parse_response,
+)
 from note_mcp.models import ErrorCode, Image, ImageType, NoteAPIError, Session
 
 if TYPE_CHECKING:
@@ -53,18 +59,7 @@ async def _resolve_numeric_note_id(session: Session, note_id: str) -> str:
     async with NoteAPIClient(session) as client:
         response = await client.get(f"/v3/notes/{note_id}")
 
-    # Extract numeric ID from response
-    data = response.get("data", {})
-    numeric_id = data.get("id")
-
-    if not numeric_id:
-        raise NoteAPIError(
-            code=ErrorCode.API_ERROR,
-            message=f"Failed to resolve note ID: {note_id}",
-            details={"note_id": note_id, "response": response},
-        )
-
-    return str(numeric_id)
+    return str(parse_response(NoteDetailResponse, response, "記事の取得").data.id)
 
 
 # Allowed image file extensions
@@ -181,29 +176,13 @@ async def _upload_image_internal(
     async with NoteAPIClient(session) as client:
         response = await client.post(endpoint, files=files, data=data)
 
-    # Parse response - Article 6: validate required fields, no fallback
-    image_data = response.get("data", {})
-
-    # Note: The eyecatch upload endpoint (/v1/image_upload/note_eyecatch) returns
-    # only 'url' in the response, not 'key'. This is expected behavior based on
-    # API testing - body images (via presigned_post) return 'key', eyecatch does not.
-    image_key = image_data.get("key")
-
-    image_url = image_data.get("url")
-    if not image_url:
-        message = "Image upload failed: API response missing required field 'url'"
-        api_error = response.get("error")
-        if isinstance(api_error, dict) and api_error.get("message"):
-            message = f"{message} (API error: {api_error['message']})"
-        raise NoteAPIError(
-            code=ErrorCode.API_ERROR,
-            message=message,
-            details={"response": response},
-        )
+    # The eyecatch endpoint returns only 'url'; note.com errors such as a wrong
+    # aspect ratio come back with HTTP 200 and are raised by parse_response (#271)
+    uploaded = parse_response(EyecatchUploadResponse, response, "アイキャッチ画像のアップロード").data
 
     return Image(
-        key=str(image_key) if image_key else None,
-        url=str(image_url),
+        key=uploaded.key,
+        url=uploaded.url,
         original_path=file_path,
         size_bytes=file_size,
         uploaded_at=int(time.time()),
@@ -273,44 +252,21 @@ async def upload_body_image(
             data={"filename": path.name},
         )
 
-    presigned_data = response.get("data", {})
-    s3_url = presigned_data.get("action")
-    image_url = presigned_data.get("url")
-    post_fields = presigned_data.get("post", {})
-
-    if not s3_url or not image_url or not post_fields:
-        raise NoteAPIError(
-            code=ErrorCode.API_ERROR,
-            message="Failed to get presigned URL for image upload",
-            details={"response": response},
-        )
+    # PresignedPostResponse checks the required S3 fields and keeps every field in order
+    presigned = parse_response(PresignedPostResponse, response, "画像のアップロード先の取得").data
+    s3_url = presigned.action
+    image_url = presigned.url
+    post_fields = presigned.post
 
     # Step 2: Upload file directly to S3
     with open(file_path, "rb") as f:
         file_content = f.read()
 
-    # Article 6: Validate required S3 presigned POST fields
-    required_s3_fields = [
-        "key",
-        "policy",
-        "x-amz-credential",
-        "x-amz-algorithm",
-        "x-amz-date",
-        "x-amz-signature",
-    ]
-    for field in required_s3_fields:
-        if not post_fields.get(field):
-            raise NoteAPIError(
-                code=ErrorCode.API_ERROR,
-                message=f"Presigned POST missing required S3 field: {field}",
-                details={"response": response, "missing_field": field},
-            )
-
     # Forward every presigned field as received: the signed policy may require
     # fields beyond the fixed set (e.g. x-amz-security-token for STS credentials).
     # A hardcoded field list caused 403 when such a field was omitted (Issue #267).
     files_data: dict[str, tuple[None, str] | tuple[str, bytes, str]] = {
-        field_name: (None, str(field_value)) for field_name, field_value in post_fields.items()
+        field_name: (None, field_value) for field_name, field_value in post_fields.items()
     }
 
     # Determine content type
@@ -329,9 +285,9 @@ async def upload_body_image(
                 details={"status": s3_response.status_code, "response": s3_response.text},
             )
 
-    # key is validated above in required_s3_fields check
+    # key is one of REQUIRED_PRESIGNED_FIELDS, checked by PresignedPostResponse
     return Image(
-        key=str(post_fields["key"]),
+        key=post_fields["key"],
         url=image_url,
         original_path=file_path,
         size_bytes=file_size,

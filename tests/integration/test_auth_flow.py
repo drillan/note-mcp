@@ -9,12 +9,17 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from note_mcp.api.responses import CurrentUser
 from note_mcp.auth.browser import extract_session_cookies, login_with_browser
 from note_mcp.auth.session import SessionManager
 from note_mcp.models import Session
 
 if TYPE_CHECKING:
     pass
+
+
+# What GET /api/v1/current_user returns after login (CurrentUserResponse.data)
+_TEST_USER = CurrentUser(id=123456, urlname="testuser")
 
 
 class TestLoginFlow:
@@ -43,12 +48,15 @@ class TestLoginFlow:
                 ]
             )
             mock_page.context.add_cookies = AsyncMock()
-            mock_page.evaluate = AsyncMock(return_value={"id": "", "urlname": "testuser"})
+            mock_page.evaluate = AsyncMock(return_value=None)
 
             mock_manager.close = AsyncMock()
             mock_manager.get_page = AsyncMock(return_value=mock_page)
 
-            with patch("note_mcp.auth.browser.SessionManager") as mock_session_manager_class:
+            with (
+                patch("note_mcp.auth.browser.SessionManager") as mock_session_manager_class,
+                patch("note_mcp.auth.browser.get_current_user", AsyncMock(return_value=_TEST_USER)),
+            ):
                 mock_session_manager = MagicMock()
                 mock_session_manager.load.return_value = None  # No saved session
                 mock_session_manager_class.return_value = mock_session_manager
@@ -83,7 +91,7 @@ class TestLoginFlow:
                 ]
             )
             mock_page.context.add_cookies = AsyncMock()
-            mock_page.evaluate = AsyncMock(return_value={"id": "", "urlname": "testuser"})
+            mock_page.evaluate = AsyncMock(return_value=None)
 
             async def track_close() -> None:
                 call_order.append("close")
@@ -95,7 +103,10 @@ class TestLoginFlow:
             mock_manager.close = AsyncMock(side_effect=track_close)
             mock_manager.get_page = AsyncMock(side_effect=track_get_page)
 
-            with patch("note_mcp.auth.browser.SessionManager") as mock_session_manager_class:
+            with (
+                patch("note_mcp.auth.browser.SessionManager") as mock_session_manager_class,
+                patch("note_mcp.auth.browser.get_current_user", AsyncMock(return_value=_TEST_USER)),
+            ):
                 mock_session_manager = MagicMock()
                 mock_session_manager.load.return_value = None
                 mock_session_manager_class.return_value = mock_session_manager
@@ -135,14 +146,14 @@ class TestLoginFlow:
 
                 # Mock API response for user info
                 with patch("note_mcp.auth.browser.get_current_user") as mock_get_user:
-                    mock_get_user.return_value = {"id": "user123", "urlname": "testuser"}
+                    mock_get_user.return_value = _TEST_USER
 
                     session = await login_with_browser(timeout=60)
 
                     assert session is not None
                     assert session.cookies["note_gql_auth_token"] == "token123"
                     assert session.cookies["_note_session_v5"] == "session456"
-                    assert session.user_id == "user123"
+                    assert session.user_id == str(_TEST_USER.id)
                     assert session.username == "testuser"
 
     @pytest.mark.asyncio
@@ -173,7 +184,7 @@ class TestLoginFlow:
                 mock_session_manager_class.return_value = mock_session_manager
 
                 with patch("note_mcp.auth.browser.get_current_user") as mock_get_user:
-                    mock_get_user.return_value = {"id": "user123", "urlname": "testuser"}
+                    mock_get_user.return_value = _TEST_USER
 
                     await login_with_browser(timeout=60)
 

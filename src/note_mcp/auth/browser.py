@@ -9,11 +9,13 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING, Any
 
+import httpx
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
+from note_mcp.api.responses import CurrentUser, CurrentUserResponse, extract_note_error, parse_response
 from note_mcp.auth.session import SessionManager
 from note_mcp.browser.manager import BrowserManager
-from note_mcp.models import LoginError, Session
+from note_mcp.models import ErrorCode, LoginError, NoteAPIError, Session
 
 if TYPE_CHECKING:
     from playwright.async_api import Page
@@ -23,6 +25,8 @@ if TYPE_CHECKING:
 NOTE_LOGIN_URL = "https://note.com/login"
 NOTE_HOME_URL = "https://note.com/"
 NOTE_ACCOUNT_SETTINGS_URL = "https://note.com/settings/account"
+NOTE_CURRENT_USER_URL = "https://note.com/api/v1/current_user"
+_OP_CURRENT_USER = "ユーザー情報の取得"
 
 # Required cookie names (note_gql_auth_token is optional, set on-demand by note.com)
 REQUIRED_COOKIES = ["_note_session_v5"]
@@ -74,158 +78,52 @@ def extract_session_cookies(cookies: list[dict[str, Any]]) -> dict[str, str]:
     return result
 
 
-async def get_user_from_browser(page: Any) -> dict[str, Any]:
-    """Get user info from browser page using JavaScript.
+async def get_current_user(cookies: dict[str, str], xsrf_token: str | None = None) -> CurrentUser:
+    """Get the logged-in user from GET /api/v1/current_user.
 
-    Extracts user information from note.com's account settings page.
-    Uses the profile link element to extract the username.
-
-    Args:
-        page: Playwright page object (should be on /settings/account page)
-
-    Returns:
-        User info dictionary with 'id' and 'urlname' fields
-
-    Raises:
-        ValueError: If user info cannot be retrieved
-    """
-    import logging
-
-    logger = logging.getLogger(__name__)
-
-    # Try to get user info from note.com's account settings page
-    user_info = await page.evaluate("""
-        () => {
-            // Method 1: Best method - find <a href="/settings/account/note_id"> and get <p> inside
-            // Structure: <a href="/settings/account/note_id"><div><h3>note ID</h3><p>USERNAME</p></div></a>
-            const noteIdLink = document.querySelector('a[href="/settings/account/note_id"]');
-            if (noteIdLink) {
-                const pElement = noteIdLink.querySelector('p');
-                if (pElement) {
-                    const username = (pElement.textContent || '').trim();
-                    if (username && /^[a-zA-Z0-9_-]+$/.test(username)) {
-                        return { id: '', urlname: username };
-                    }
-                }
-            }
-
-            // Method 2: Try __NEXT_DATA__ (Next.js server-side props)
-            if (window.__NEXT_DATA__ && window.__NEXT_DATA__.props) {
-                const pageProps = window.__NEXT_DATA__.props.pageProps;
-                if (pageProps && pageProps.currentUser) {
-                    return {
-                        id: String(pageProps.currentUser.id || ''),
-                        urlname: pageProps.currentUser.urlname || ''
-                    };
-                }
-            }
-
-            // Method 3: Search localStorage for user info
-            for (let i = 0; i < localStorage.length; i++) {
-                const key = localStorage.key(i);
-                if (key) {
-                    try {
-                        const value = localStorage.getItem(key);
-                        const data = JSON.parse(value);
-                        const search = (obj, depth = 0) => {
-                            if (depth > 5 || !obj || typeof obj !== 'object') return null;
-                            if (obj.urlname && typeof obj.urlname === 'string') {
-                                return obj.urlname;
-                            }
-                            for (const v of Object.values(obj)) {
-                                const result = search(v, depth + 1);
-                                if (result) return result;
-                            }
-                            return null;
-                        };
-                        const urlname = search(data);
-                        if (urlname) {
-                            return { id: '', urlname: urlname };
-                        }
-                    } catch (e) {
-                        // Skip non-JSON values
-                    }
-                }
-            }
-
-            // Return empty if no username found
-            return { id: '', urlname: '' };
-        }
-    """)
-
-    logger.debug(f"Browser user info result: {user_info}")
-
-    if user_info and (user_info.get("id") or user_info.get("urlname")):
-        return {
-            "id": str(user_info.get("id", "")),
-            "urlname": user_info.get("urlname", ""),
-        }
-
-    raise ValueError("Could not retrieve user info from browser")
-
-
-async def get_current_user(cookies: dict[str, str], xsrf_token: str | None = None) -> dict[str, Any]:
-    """Get current user info from note.com API.
+    The only source of the user. The statistics and v2 "self" endpoints used
+    before no longer return it (measured 2026-11-30), and v2/current_user also
+    returns the e-mail address.
 
     Args:
         cookies: Session cookies for authentication
         xsrf_token: XSRF token for CSRF protection
 
     Returns:
-        User info dictionary with 'id' and 'urlname' fields
+        The user's numeric id and urlname
 
     Raises:
-        ValueError: If user info cannot be retrieved
+        NoteAPIError: If the request fails or the response lacks id or urlname
     """
-    import httpx
+    headers: dict[str, str] = {
+        "Cookie": "; ".join(f"{k}={v}" for k, v in cookies.items()),
+        "Accept": "application/json",
+    }
+    if xsrf_token:
+        headers["X-XSRF-TOKEN"] = xsrf_token
 
     async with httpx.AsyncClient() as client:
-        # Build cookie header
-        cookie_header = "; ".join(f"{k}={v}" for k, v in cookies.items())
+        response = await client.get(NOTE_CURRENT_USER_URL, headers=headers)
 
-        # Build headers with XSRF token if available
-        headers: dict[str, str] = {
-            "Cookie": cookie_header,
-            "Accept": "application/json",
-        }
-        if xsrf_token:
-            headers["X-XSRF-TOKEN"] = xsrf_token
+    try:
+        body: object = response.json()
+    except ValueError as e:
+        raise NoteAPIError(
+            code=ErrorCode.API_ERROR,
+            message=f"{_OP_CURRENT_USER}の応答が JSON ではありません（HTTP {response.status_code}）",
+            details={"status_code": response.status_code},
+        ) from e
 
-        response = await client.get(
-            "https://note.com/api/v1/stats/pv",
-            headers=headers,
+    if not response.is_success:
+        note_error = extract_note_error(body)
+        suffix = f": {note_error}" if note_error else ""
+        raise NoteAPIError(
+            code=ErrorCode.API_ERROR,
+            message=f"{_OP_CURRENT_USER}に失敗しました（HTTP {response.status_code}）{suffix}",
+            details={"status_code": response.status_code, "response": body},
         )
 
-        if response.status_code != 200:
-            raise ValueError(f"Failed to get user info: HTTP {response.status_code}")
-
-        data = response.json()
-
-        # Extract user info from response
-        # The stats/pv endpoint includes user info
-        user_data = data.get("data", {})
-        user_id = user_data.get("user_id") or user_data.get("id")
-        urlname = user_data.get("urlname") or user_data.get("username")
-
-        if not user_id or not urlname:
-            # Try alternative endpoint
-            response = await client.get(
-                "https://note.com/api/v2/self",
-                headers=headers,
-            )
-
-            if response.status_code != 200:
-                raise ValueError(f"Failed to get user info: HTTP {response.status_code}")
-
-            data = response.json()
-            user_data = data.get("data", {})
-            user_id = user_data.get("id", "")
-            urlname = user_data.get("urlname", "")
-
-        if not user_id:
-            raise ValueError("Could not retrieve user ID")
-
-        return {"id": str(user_id), "urlname": urlname or ""}
+    return parse_response(CurrentUserResponse, body, _OP_CURRENT_USER).data
 
 
 async def _check_login_obstacles(page: Page) -> None:
@@ -431,11 +329,10 @@ async def login_with_browser(
                 timeout=timeout * 1000,  # Convert to milliseconds
             )
             logger.info("Login detected!")
-        except Exception as e:
+        except PlaywrightTimeout as e:
             raise TimeoutError(f"Login not completed within {timeout} seconds") from e
 
     # Navigate to account settings page to ensure all cookies are set
-    # and to extract user info from the profile link
     logger.info(f"Navigating to account settings to extract user info: {NOTE_ACCOUNT_SETTINGS_URL}")
     await page.goto(NOTE_ACCOUNT_SETTINGS_URL, wait_until="domcontentloaded")
     # Wait a bit for cookies to be set
@@ -466,97 +363,11 @@ async def login_with_browser(
             xsrf_token = cookie.get("value")
             break
 
-    # Get user info - try multiple methods
-    user_id = ""
-    username = ""
-
-    # Method 1: Try to get from browser page first (most reliable)
-    try:
-        user_info = await get_user_from_browser(page)
-        user_id = user_info["id"]
-        username = user_info["urlname"]
-        logger.info(f"User info from browser: {username} (ID: {user_id})")
-    except ValueError as e:
-        logger.debug(f"Browser method failed: {e}")
-
-    # Method 2: Click on profile avatar/link and extract username from URL
-    if not username:
-        try:
-            logger.info("Trying to get username by clicking on profile link...")
-
-            # Try to find and click the profile avatar/link in header
-            # This usually appears as an image link that navigates to /{username}
-            clicked = await page.evaluate("""
-                () => {
-                    // Look for profile avatar in header (usually an img wrapped in an anchor)
-                    const headerAvatars = document.querySelectorAll('header a img, header button img');
-                    for (const img of headerAvatars) {
-                        const link = img.closest('a');
-                        if (link) {
-                            const href = link.getAttribute('href');
-                            // Check if it looks like a profile link
-                            if (href && href.match(/^\\/[a-zA-Z0-9_-]+$/)) {
-                                link.click();
-                                return href;
-                            }
-                        }
-                    }
-
-                    // Try clicking on any link in header that matches username pattern
-                    const headerLinks = document.querySelectorAll('header a[href^="/"]');
-                    const systemPaths = ['login', 'signup', 'search', 'notifications',
-                        'settings', 'premium', 'contests', 'hashtag', 'sitesettings',
-                        'explore', 'ranking', 'magazine', 'api', 'n', 'm', 'note'];
-                    for (const link of headerLinks) {
-                        const href = link.getAttribute('href');
-                        if (href) {
-                            const match = href.match(/^\\/([a-zA-Z0-9_-]+)$/);
-                            if (match && !systemPaths.includes(match[1].toLowerCase())) {
-                                link.click();
-                                return href;
-                            }
-                        }
-                    }
-
-                    return null;
-                }
-            """)
-
-            if clicked:
-                logger.info(f"Clicked on profile link: {clicked}")
-                # Wait for navigation
-                await asyncio.sleep(1)
-
-                # Extract username from current URL
-                current_url = page.url
-                logger.info(f"Current URL after navigation: {current_url}")
-
-                # Parse URL to get username: https://note.com/{username}
-                import re
-
-                match = re.match(r"https://note\.com/([a-zA-Z0-9_-]+)", current_url)
-                if match:
-                    username = match.group(1)
-                    user_id = username
-                    logger.info(f"Extracted username from URL: {username}")
-        except Exception as e:
-            logger.warning(f"Profile navigation method failed: {e}")
-
-    # Method 3: Fallback to API if browser method failed
-    if not username:
-        try:
-            user_info = await get_current_user(cookies, xsrf_token=xsrf_token)
-            user_id = user_info["id"]
-            username = user_info["urlname"]
-            logger.info(f"User info from API: {username} (ID: {user_id})")
-        except ValueError as e:
-            # Article 6: No placeholder values allowed
-            # All three methods failed to retrieve user info
-            raise ValueError(
-                "Failed to retrieve user information after successful login. "
-                "All methods (noteInitData, profile URL, API) failed. "
-                f"Last error: {e}"
-            ) from e
+    # Article 6: a single source for the user; a failure stops the login
+    user = await get_current_user(cookies, xsrf_token=xsrf_token)
+    user_id = str(user.id)
+    username = user.urlname
+    logger.info(f"User info from API: {username} (ID: {user_id})")
 
     # Create session
     session = Session(

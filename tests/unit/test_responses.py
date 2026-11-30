@@ -1,0 +1,371 @@
+"""Tests for the note.com response contract (api/responses.py).
+
+Fixtures in tests/fixtures/note_responses/ were recorded from the dev account
+on 2026-11-30, with tokens and signatures replaced by "REDACTED".
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from pydantic import BaseModel
+
+from note_mcp.api.responses import (
+    AccessTokenResponse,
+    CreateNoteResponse,
+    CurrentUserResponse,
+    DraftSaveResponse,
+    ExternalEmbedResponse,
+    EyecatchUploadResponse,
+    NoteDetailResponse,
+    NoteEmbedResponse,
+    NoteListResponse,
+    PresignedPostResponse,
+    PublishUpdateResponse,
+    extract_note_error,
+    parse_response,
+    raise_for_note_error,
+)
+from note_mcp.models import ArticleStatus, ErrorCode, NoteAPIError
+
+FIXTURES = Path(__file__).parent.parent / "fixtures" / "note_responses"
+OPERATION = "テスト用の操作"
+
+
+def _fixture(name: str) -> dict[str, Any]:
+    body: dict[str, Any] = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+    return body
+
+
+def _without(body: dict[str, Any], path: tuple[str | int, ...]) -> dict[str, Any]:
+    """Return a deep copy of body with the item at path removed."""
+    result = copy.deepcopy(body)
+    target: Any = result
+    for part in path[:-1]:
+        target = target[part]
+    del target[path[-1]]
+    return result
+
+
+def _with(body: dict[str, Any], path: tuple[str | int, ...], value: object) -> dict[str, Any]:
+    """Return a deep copy of body with the item at path replaced."""
+    result = copy.deepcopy(body)
+    target: Any = result
+    for part in path[:-1]:
+        target = target[part]
+    target[path[-1]] = value
+    return result
+
+
+class TestExtractNoteError:
+    def test_returns_message_from_error_object(self) -> None:
+        assert extract_note_error({"error": {"code": "not_found", "message": "ユーザーが見つかりません"}}) == (
+            "ユーザーが見つかりません"
+        )
+
+    def test_returns_error_string(self) -> None:
+        # Recorded from GET /api/v1/stats/pv without a filter (HTTP 400)
+        assert extract_note_error({"error": "filter is missing"}) == "filter is missing"
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            {"data": {"id": 1}},
+            {"error": {"code": "x"}},
+            {"error": {"message": ""}},
+            {"error": {"message": 1}},
+            {"error": ""},
+            {"error": None},
+            "not a dict",
+            None,
+            [{"error": {"message": "in a list"}}],
+        ],
+    )
+    def test_returns_none_without_usable_message(self, body: object) -> None:
+        assert extract_note_error(body) is None
+
+
+class TestParseResponse:
+    def test_error_wrapper_raises_with_message_and_operation(self) -> None:
+        body = _fixture("current_user_unauthenticated.json")
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            parse_response(CurrentUserResponse, body, OPERATION)
+
+        assert exc_info.value.code == ErrorCode.API_ERROR
+        assert "ユーザーが見つかりません" in exc_info.value.message
+        assert OPERATION in exc_info.value.message
+
+    def test_missing_field_names_operation_and_path(self) -> None:
+        body = _without(_fixture("note_detail.json"), ("data", "id"))
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            parse_response(NoteDetailResponse, body, OPERATION)
+
+        assert exc_info.value.code == ErrorCode.API_ERROR
+        assert OPERATION in exc_info.value.message
+        assert "data.id" in exc_info.value.message
+        assert exc_info.value.details["operation"] == OPERATION
+        assert exc_info.value.details["fields"] == ["data.id"]
+        assert exc_info.value.details["response"] == body
+
+    def test_missing_data_wrapper_is_reported(self) -> None:
+        with pytest.raises(NoteAPIError) as exc_info:
+            parse_response(DraftSaveResponse, {}, OPERATION)
+
+        assert exc_info.value.details["fields"] == ["data"]
+
+    def test_empty_required_string_is_rejected(self) -> None:
+        body = _with(_fixture("note_detail.json"), ("data", "key"), "")
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            parse_response(NoteDetailResponse, body, OPERATION)
+
+        assert "data.key" in exc_info.value.message
+
+    def test_unknown_fields_are_ignored(self) -> None:
+        body = _with(_fixture("draft_save.json"), ("data", "field_added_by_note_com"), {"a": 1})
+
+        result = parse_response(DraftSaveResponse, body, OPERATION)
+
+        assert result.data.result is True
+
+    def test_non_object_body_is_rejected(self) -> None:
+        with pytest.raises(NoteAPIError) as exc_info:
+            parse_response(DraftSaveResponse, ["unexpected"], OPERATION)
+
+        assert OPERATION in exc_info.value.message
+
+
+class TestRaiseForNoteError:
+    def test_recorded_delete_body_passes(self) -> None:
+        raise_for_note_error(_fixture("delete_note.json"), OPERATION)
+
+    def test_error_body_raises(self) -> None:
+        with pytest.raises(NoteAPIError) as exc_info:
+            raise_for_note_error({"error": {"message": "削除できません"}}, OPERATION)
+
+        assert "削除できません" in exc_info.value.message
+        assert OPERATION in exc_info.value.message
+
+
+# (model, fixture, path of a required item)
+_REQUIRED_ITEMS: list[tuple[type[BaseModel], str, tuple[str | int, ...]]] = [
+    (NoteDetailResponse, "note_detail.json", ("data", "id")),
+    (NoteDetailResponse, "note_detail.json", ("data", "key")),
+    (NoteDetailResponse, "note_detail.json", ("data", "status")),
+    (CreateNoteResponse, "create_note.json", ("data", "id")),
+    (CreateNoteResponse, "create_note.json", ("data", "key")),
+    (DraftSaveResponse, "draft_save.json", ("data", "result")),
+    (NoteListResponse, "note_list.json", ("data", "notes")),
+    (NoteListResponse, "note_list.json", ("data", "totalCount")),
+    (NoteListResponse, "note_list.json", ("data", "isLastPage")),
+    (NoteListResponse, "note_list.json", ("data", "notes", 0, "id")),
+    (NoteListResponse, "note_list.json", ("data", "notes", 0, "key")),
+    (NoteListResponse, "note_list.json", ("data", "notes", 0, "status")),
+    (AccessTokenResponse, "access_token.json", ("data", "preview_access_token")),
+    (EyecatchUploadResponse, "eyecatch_upload.json", ("data", "url")),
+    (PresignedPostResponse, "presigned_post.json", ("data", "action")),
+    (PresignedPostResponse, "presigned_post.json", ("data", "url")),
+    (PresignedPostResponse, "presigned_post.json", ("data", "post")),
+    (NoteEmbedResponse, "note_embed.json", ("data", "embedded_content", "key")),
+    (NoteEmbedResponse, "note_embed.json", ("data", "embedded_content", "html_for_embed")),
+    (ExternalEmbedResponse, "external_embed.json", ("data", "key")),
+    (ExternalEmbedResponse, "external_embed.json", ("data", "html_for_embed")),
+    (CurrentUserResponse, "current_user.json", ("data", "id")),
+    (CurrentUserResponse, "current_user.json", ("data", "urlname")),
+]
+
+
+class TestRecordedResponses:
+    @pytest.mark.parametrize(
+        ("model", "fixture"),
+        list(dict.fromkeys((model, fixture) for model, fixture, _ in _REQUIRED_ITEMS)),
+    )
+    def test_recorded_response_is_valid(self, model: type[BaseModel], fixture: str) -> None:
+        parse_response(model, _fixture(fixture), OPERATION)
+
+    @pytest.mark.parametrize(("model", "fixture", "path"), _REQUIRED_ITEMS)
+    def test_missing_required_item_names_its_path(
+        self, model: type[BaseModel], fixture: str, path: tuple[str | int, ...]
+    ) -> None:
+        body = _without(_fixture(fixture), path)
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            parse_response(model, body, OPERATION)
+
+        expected = ".".join(str(part) for part in path)
+        assert OPERATION in exc_info.value.message
+        assert expected in exc_info.value.message
+
+
+class TestCreateNoteStatus:
+    @pytest.mark.parametrize("status", ["", None, "draft"])
+    def test_empty_or_draft_status_means_draft(self, status: str | None) -> None:
+        body = _with(_fixture("create_note.json"), ("data", "status"), status)
+
+        result = parse_response(CreateNoteResponse, body, OPERATION)
+
+        assert result.data.to_article().status == ArticleStatus.DRAFT
+
+    def test_absent_status_means_draft(self) -> None:
+        body = _without(_fixture("create_note.json"), ("data", "status"))
+
+        result = parse_response(CreateNoteResponse, body, OPERATION)
+
+        assert result.data.to_article().status == ArticleStatus.DRAFT
+
+    def test_recorded_create_response_has_empty_status(self) -> None:
+        # note.com returns status "" for a new draft (FR-005)
+        assert _fixture("create_note.json")["data"]["status"] == ""
+
+    def test_other_status_is_rejected(self) -> None:
+        body = _with(_fixture("create_note.json"), ("data", "status"), "published")
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            parse_response(CreateNoteResponse, body, OPERATION)
+
+        assert "data.status" in exc_info.value.message
+
+    def test_to_article_uses_ids_from_response(self) -> None:
+        body = _fixture("create_note.json")
+
+        article = parse_response(CreateNoteResponse, body, OPERATION).data.to_article()
+
+        assert article.id == str(body["data"]["id"])
+        assert article.key == body["data"]["key"]
+        assert article.title == body["data"]["name"]
+        assert article.body == ""
+
+
+class TestPresignedPost:
+    def test_post_fields_keep_order_and_unknown_fields(self) -> None:
+        body = _fixture("presigned_post.json")
+
+        result = parse_response(PresignedPostResponse, body, OPERATION)
+
+        assert list(result.data.post) == list(body["data"]["post"])
+        assert "x-amz-security-token" in result.data.post
+
+    @pytest.mark.parametrize(
+        "field",
+        ["key", "policy", "x-amz-credential", "x-amz-algorithm", "x-amz-date", "x-amz-signature"],
+    )
+    def test_missing_s3_field_is_named(self, field: str) -> None:
+        body = _without(_fixture("presigned_post.json"), ("data", "post", field))
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            parse_response(PresignedPostResponse, body, OPERATION)
+
+        assert field in exc_info.value.message
+        assert "data.post" in exc_info.value.message
+
+
+class TestPublishUpdate:
+    def test_result_is_optional(self) -> None:
+        result = parse_response(PublishUpdateResponse, {"data": {}}, OPERATION)
+
+        assert result.data.result is None
+
+    def test_result_false_is_kept(self) -> None:
+        result = parse_response(PublishUpdateResponse, {"data": {"result": False}}, OPERATION)
+
+        assert result.data.result is False
+
+
+class TestNoteDetailToArticle:
+    def _detail(self, **data: object) -> dict[str, Any]:
+        base: dict[str, object] = {"id": 123, "key": "n123abc", "status": "draft"}
+        base.update(data)
+        return {"data": base}
+
+    def _article(self, **data: object) -> Any:
+        return parse_response(NoteDetailResponse, self._detail(**data), OPERATION).data.to_article()
+
+    def test_recorded_detail(self) -> None:
+        body = _fixture("note_detail.json")
+
+        article = parse_response(NoteDetailResponse, body, OPERATION).data.to_article()
+
+        assert article.id == str(body["data"]["id"])
+        assert article.key == body["data"]["key"]
+        assert article.status == ArticleStatus.DRAFT
+        assert article.title == body["data"]["name"]
+        assert article.url == body["data"]["note_url"]
+        assert article.created_at == body["data"]["created_at"]
+
+    def test_tags_from_hashtags(self) -> None:
+        article = self._article(hashtags=[{"hashtag": {"name": "python"}}, {"hashtag": {"name": "programming"}}])
+
+        assert article.tags == ["python", "programming"]
+
+    def test_hashtag_without_name_is_skipped(self) -> None:
+        article = self._article(
+            hashtags=[{"hashtag": {"name": "valid"}}, {"hashtag": {}}, {"hashtag": {"name": ""}}, {}]
+        )
+
+        assert article.tags == ["valid"]
+
+    def test_title_from_note_draft(self) -> None:
+        article = self._article(note_draft={"name": "Draft Title", "body": "<p>x</p>"})
+
+        assert article.title == "Draft Title"
+
+    def test_empty_body_is_valid(self) -> None:
+        assert self._article(body="").body == ""
+
+    def test_deleted_status(self) -> None:
+        # Issue #209: note.com returns status "deleted" instead of 404
+        assert self._article(status="deleted").status == ArticleStatus.DELETED
+
+    def test_unknown_status_is_rejected(self) -> None:
+        with pytest.raises(NoteAPIError) as exc_info:
+            parse_response(NoteDetailResponse, self._detail(status="archived"), OPERATION)
+
+        assert "data.status" in exc_info.value.message
+
+    def test_draft_body_prefers_note_draft(self) -> None:
+        detail = parse_response(
+            NoteDetailResponse,
+            self._detail(body="<p>sanitized</p>", note_draft={"name": "t", "body": "<h2>full</h2>"}),
+            OPERATION,
+        ).data
+
+        assert detail.draft_body() == "<h2>full</h2>"
+
+    def test_draft_body_without_note_draft_uses_body(self) -> None:
+        detail = parse_response(NoteDetailResponse, self._detail(body="<p>b</p>"), OPERATION).data
+
+        assert detail.draft_body() == "<p>b</p>"
+
+
+class TestNoteListToArticle:
+    def test_recorded_list(self) -> None:
+        body = _fixture("note_list.json")
+
+        result = parse_response(NoteListResponse, body, OPERATION).data
+
+        assert result.total_count == body["data"]["totalCount"]
+        assert result.is_last_page is body["data"]["isLastPage"]
+        first = body["data"]["notes"][0]
+        article = result.notes[0].to_article()
+        assert article.id == str(first["id"])
+        assert article.key == first["key"]
+        assert article.created_at == first["createdAt"]
+
+    def test_title_from_note_draft_when_name_is_empty(self) -> None:
+        body = {
+            "data": {
+                "notes": [{"id": 1, "key": "n1", "status": "draft", "name": "", "noteDraft": {"name": "Draft"}}],
+                "totalCount": 1,
+                "isLastPage": True,
+            }
+        }
+
+        article = parse_response(NoteListResponse, body, OPERATION).data.notes[0].to_article()
+
+        assert article.title == "Draft"

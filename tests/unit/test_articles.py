@@ -1,5 +1,6 @@
 """Unit tests for article operations."""
 
+import logging
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
@@ -70,7 +71,7 @@ class TestParseArticleResponse:
             _parse_article_response(response)
 
         assert exc_info.value.code == ErrorCode.API_ERROR
-        assert "missing 'data' key" in exc_info.value.message
+        assert exc_info.value.details["fields"] == ["data"]
 
     def test_parses_published_article(self) -> None:
         """_parse_article_response should correctly parse published article status."""
@@ -590,7 +591,7 @@ class TestCreateDraftSaveParser:
             parser(response)
 
         assert exc_info.value.code == ErrorCode.API_ERROR
-        assert "update failed" in exc_info.value.message
+        assert "data.result" in exc_info.value.message
 
 
 class TestParseCreateResponse:
@@ -606,11 +607,11 @@ class TestParseCreateResponse:
             }
         }
 
-        article_id, article_key, article_data = _parse_create_response(response)
+        created = _parse_create_response(response)
 
-        assert article_id == "123456789"
-        assert article_key == "n1234567890ab"
-        assert article_data["name"] == "Test Article"
+        assert created.id == 123456789
+        assert created.key == "n1234567890ab"
+        assert created.name == "Test Article"
 
     def test_raises_when_id_missing(self) -> None:
         """_parse_create_response should raise NoteAPIError when id is missing."""
@@ -625,7 +626,7 @@ class TestParseCreateResponse:
             _parse_create_response(response)
 
         assert exc_info.value.code == ErrorCode.API_ERROR
-        assert "no article ID" in exc_info.value.message
+        assert "data.id" in exc_info.value.message
 
     def test_raises_when_key_missing(self) -> None:
         """_parse_create_response should raise NoteAPIError when key is missing."""
@@ -640,7 +641,7 @@ class TestParseCreateResponse:
             _parse_create_response(response)
 
         assert exc_info.value.code == ErrorCode.API_ERROR
-        assert "no article key" in exc_info.value.message
+        assert "data.key" in exc_info.value.message
 
     def test_raises_when_data_empty(self) -> None:
         """_parse_create_response should raise NoteAPIError when data is empty."""
@@ -657,7 +658,7 @@ class TestDeleteAllDraftsArticle6Compliance:
 
     Article 6 requires:
     - No implicit fallback to default values for required fields
-    - Missing id/key should skip the note with warning, not use empty string
+    - Missing id/key stops the whole operation (tests/unit/test_delete_all_drafts.py)
     """
 
     @pytest.fixture
@@ -671,80 +672,20 @@ class TestDeleteAllDraftsArticle6Compliance:
         )
 
     @pytest.mark.asyncio
-    async def test_skips_notes_with_missing_id(self, mock_session: Session) -> None:
-        """Notes with missing 'id' field should be skipped, not use empty string."""
-        # First page response with a note missing 'id'
-        page1_response = {
-            "data": {
-                "notes": [
-                    {"id": "123", "key": "n123abc", "name": "Valid Note"},
-                    {"key": "nnoID", "name": "Note Without ID"},  # Missing id
-                ]
-            }
-        }
-        # Empty second page to stop pagination
-        page2_response: dict[str, Any] = {"data": {"notes": []}}
-
-        with patch("note_mcp.api.articles.NoteAPIClient") as mock_client_class:
-            mock_client = AsyncMock()
-            mock_client_class.return_value = mock_client
-            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-            mock_client.__aexit__ = AsyncMock(return_value=None)
-            mock_client.get = AsyncMock(side_effect=[page1_response, page2_response])
-
-            # Preview mode (confirm=False)
-            result = await delete_all_drafts(mock_session, confirm=False)
-
-            # Only the valid note should be included
-            assert result.total_count == 1
-            assert isinstance(result, BulkDeletePreview)
-            assert len(result.articles) == 1
-            assert result.articles[0].article_id == "123"
-
-    @pytest.mark.asyncio
-    async def test_skips_notes_with_missing_key(self, mock_session: Session) -> None:
-        """Notes with missing 'key' field should be skipped, not use empty string."""
-        # First page response with a note missing 'key'
-        page1_response = {
-            "data": {
-                "notes": [
-                    {"id": "456", "key": "n456def", "name": "Valid Note"},
-                    {"id": "789", "name": "Note Without Key"},  # Missing key
-                ]
-            }
-        }
-        # Empty second page to stop pagination
-        page2_response: dict[str, Any] = {"data": {"notes": []}}
-
-        with patch("note_mcp.api.articles.NoteAPIClient") as mock_client_class:
-            mock_client = AsyncMock()
-            mock_client_class.return_value = mock_client
-            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-            mock_client.__aexit__ = AsyncMock(return_value=None)
-            mock_client.get = AsyncMock(side_effect=[page1_response, page2_response])
-
-            # Preview mode (confirm=False)
-            result = await delete_all_drafts(mock_session, confirm=False)
-
-            # Only the valid note should be included
-            assert result.total_count == 1
-            assert isinstance(result, BulkDeletePreview)
-            assert len(result.articles) == 1
-            assert result.articles[0].article_id == "456"
-
-    @pytest.mark.asyncio
     async def test_accepts_notes_with_missing_title(self, mock_session: Session) -> None:
         """Notes with missing 'name' (title) should be accepted with empty title."""
         # Title is optional for display purposes
         page1_response = {
             "data": {
                 "notes": [
-                    {"id": "111", "key": "n111aaa", "name": "Has Title"},
-                    {"id": "222", "key": "n222bbb"},  # Missing name - OK, it's display-only
-                ]
+                    {"id": "111", "key": "n111aaa", "name": "Has Title", "status": "draft"},
+                    {"id": "222", "key": "n222bbb", "status": "draft"},  # Missing name - OK, it's display-only
+                ],
+                "totalCount": 2,
+                "isLastPage": False,
             }
         }
-        page2_response: dict[str, Any] = {"data": {"notes": []}}
+        page2_response: dict[str, Any] = {"data": {"notes": [], "totalCount": 2, "isLastPage": True}}
 
         with patch("note_mcp.api.articles.NoteAPIClient") as mock_client_class:
             mock_client = AsyncMock()
@@ -760,3 +701,53 @@ class TestDeleteAllDraftsArticle6Compliance:
             assert isinstance(result, BulkDeletePreview)
             assert result.articles[0].title == "Has Title"
             assert result.articles[1].title == ""
+
+
+class TestCreateDraftResponses:
+    """create_draft reads both responses through the contract (FR-005)."""
+
+    @staticmethod
+    def _session() -> Session:
+        return Session(
+            cookies={"note_gql_auth_token": "test_token", "XSRF-TOKEN": "test_xsrf"},
+            user_id="test_user",
+            username="testuser",
+            created_at=1700000000,
+        )
+
+    async def _create(self, create_body: dict[str, Any], save_body: dict[str, Any]) -> Article:
+        from note_mcp.api.articles import create_draft
+        from note_mcp.api.embeds import EmbedResolution
+
+        with (
+            patch("note_mcp.api.articles.NoteAPIClient") as mock_client_cls,
+            patch(
+                "note_mcp.api.articles.resolve_embed_keys",
+                AsyncMock(return_value=EmbedResolution(html="<p>本文</p>", failed_urls=[])),
+            ),
+        ):
+            mock_client = AsyncMock()
+            mock_client.__aenter__.return_value = mock_client
+            mock_client.__aexit__.return_value = None
+            mock_client.post.side_effect = [create_body, save_body]
+            mock_client_cls.return_value = mock_client
+            return await create_draft(self._session(), ArticleInput(title="タイトル", body="本文"))
+
+    @pytest.mark.asyncio
+    async def test_empty_status_is_draft_without_warning(self, caplog: pytest.LogCaptureFixture) -> None:
+        create_body = {"data": {"id": 1, "key": "n1234567890ab", "name": "タイトル", "status": ""}}
+
+        with caplog.at_level(logging.WARNING, logger="note_mcp"):
+            article = await self._create(create_body, {"data": {"result": True}})
+
+        assert article.status == ArticleStatus.DRAFT
+        assert [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING] == []
+
+    @pytest.mark.asyncio
+    async def test_draft_save_without_result_raises(self) -> None:
+        create_body = {"data": {"id": 1, "key": "n1234567890ab", "name": "タイトル", "status": ""}}
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            await self._create(create_body, {"data": {}})
+
+        assert "data.result" in exc_info.value.message

@@ -249,3 +249,58 @@ class TestNoteAPIClientNoSession:
                 result = await client.get("/public-endpoint")
 
         assert result == {"data": {"public": True}}
+
+
+def _real_response(status: int, content: bytes, content_type: str = "application/json") -> httpx.Response:
+    return httpx.Response(status, content=content, headers={"Content-Type": content_type})
+
+
+class TestNoteAPIClientErrorBody:
+    """HTTP 4xx/5xx bodies carrying {"error": ...} pass their message on (FR-004)."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("status", [400, 403, 404, 422, 500])
+    async def test_error_object_message_is_included(self, status: int) -> None:
+        body = '{"error": {"code": "invalid", "message": "画像の縦横比が正しくありません"}}'.encode()
+        with patch.object(httpx.AsyncClient, "get", return_value=_real_response(status, body)):
+            async with NoteAPIClient(create_mock_session()) as client:
+                with pytest.raises(NoteAPIError) as exc_info:
+                    await client.get("/test-endpoint")
+
+        assert "画像の縦横比が正しくありません" in exc_info.value.message
+        assert exc_info.value.details["status_code"] == status
+
+    @pytest.mark.asyncio
+    async def test_error_string_is_included(self) -> None:
+        # Recorded from GET /api/v1/stats/pv without a filter
+        response = _real_response(400, b'{"error": "filter is missing"}')
+        with patch.object(httpx.AsyncClient, "get", return_value=response):
+            async with NoteAPIClient(create_mock_session()) as client:
+                with pytest.raises(NoteAPIError) as exc_info:
+                    await client.get("/test-endpoint")
+
+        assert "filter is missing" in exc_info.value.message
+
+    @pytest.mark.asyncio
+    async def test_non_json_error_body_keeps_status_code_error(self) -> None:
+        html = b"<!DOCTYPE html><title>not found</title>"
+        with patch.object(httpx.AsyncClient, "get", return_value=_real_response(404, html, "text/html")):
+            async with NoteAPIClient(create_mock_session()) as client:
+                with pytest.raises(NoteAPIError) as exc_info:
+                    await client.get("/test-endpoint")
+
+        assert exc_info.value.code == ErrorCode.ARTICLE_NOT_FOUND
+
+
+class TestNoteAPIClientNonJsonSuccess:
+    @pytest.mark.asyncio
+    async def test_non_json_success_body_raises_note_api_error(self) -> None:
+        html = b"<!DOCTYPE html><title>note</title>"
+        with patch.object(httpx.AsyncClient, "get", return_value=_real_response(200, html, "text/html")):
+            async with NoteAPIClient(create_mock_session()) as client:
+                with pytest.raises(NoteAPIError) as exc_info:
+                    await client.get("/test-endpoint")
+
+        assert exc_info.value.code == ErrorCode.API_ERROR
+        assert "/test-endpoint" in exc_info.value.message
+        assert str(exc_info.value.details["response"]).startswith("<!DOCTYPE html>")

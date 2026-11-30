@@ -55,7 +55,7 @@ class TestUpdateArticleIdResolution:
         # Issue #155: draft_save returns {result, ...}, not full article data
         mock_response: dict[str, Any] = {
             "data": {
-                "result": "saved",
+                "result": True,
                 "note_days_count": 1,
                 "updated_at": 1234567890,
             }
@@ -103,7 +103,7 @@ class TestUpdateArticleIdResolution:
         # Issue #155: draft_save returns {result, ...}, not full article data
         mock_post_response: dict[str, Any] = {
             "data": {
-                "result": "saved",
+                "result": True,
                 "note_days_count": 1,
                 "updated_at": 1234567890,
             }
@@ -164,7 +164,7 @@ class TestUpdateArticleIdResolution:
         # Issue #155: draft_save returns {result, ...}, not full article data
         mock_post_response: dict[str, Any] = {
             "data": {
-                "result": "saved",
+                "result": True,
                 "note_days_count": 1,
                 "updated_at": 1234567890,
             }
@@ -227,7 +227,7 @@ class TestUpdateArticleIdResolution:
         # Issue #155: draft_save returns {result, ...}, not full article data
         mock_post_response: dict[str, Any] = {
             "data": {
-                "result": "saved",
+                "result": True,
                 "note_days_count": 1,
                 "updated_at": 1234567890,
             }

@@ -56,7 +56,7 @@ class TestCreateDraft:
             mock_client_class.return_value = mock_client
             mock_client.__aenter__ = AsyncMock(return_value=mock_client)
             mock_client.__aexit__ = AsyncMock()
-            mock_client.post = AsyncMock(return_value=mock_response)
+            mock_client.post = AsyncMock(side_effect=[mock_response, {"data": {"result": True}}])
 
             article = await create_draft(session, article_input)
 
@@ -93,7 +93,7 @@ class TestCreateDraft:
             mock_client_class.return_value = mock_client
             mock_client.__aenter__ = AsyncMock(return_value=mock_client)
             mock_client.__aexit__ = AsyncMock()
-            mock_client.post = AsyncMock(return_value=mock_response)
+            mock_client.post = AsyncMock(side_effect=[mock_response, {"data": {"result": True}}])
 
             await create_draft(session, article_input)
 
@@ -487,7 +487,7 @@ class TestPublishArticle:
                 "body": "<h1>Hello</h1>\n<p>Content here.</p>\n",
                 "status": "published",
                 "hashtags": [{"hashtag": {"name": "test"}}],
-                "noteUrl": "https://note.com/testuser/n/n789",
+                "note_url": "https://note.com/testuser/n/n789",
             }
         }
 
@@ -815,16 +815,8 @@ class TestCreateDraftWithEmbeds:
             '<figure data-src="https://www.youtube.com/watch?v=dQw4w9WgXcQ" '
             'embedded-content-key="emb0076d44f4f7f"></figure>'
         )
-        mock_save_response = {
-            "data": {
-                "id": "123456",
-                "key": "n1234567890ab",
-                "name": "Article with YouTube",
-                "body": embed_html,
-                "status": "draft",
-                "hashtags": [],
-            }
-        }
+        # Issue #155: draft_save returns only the save result
+        mock_save_response = {"data": {"result": True, "note_days_count": 1, "updated_at": "2026-11-30T22:40:14+09:00"}}
 
         with (
             patch("note_mcp.api.articles.NoteAPIClient") as mock_client_class,
@@ -884,7 +876,7 @@ class TestCreateDraftWithEmbeds:
             mock_client_class.return_value.__aenter__.return_value = mock_client
             mock_client.post = AsyncMock(return_value=mock_response)
 
-            with pytest.raises(NoteAPIError, match="no article key"):
+            with pytest.raises(NoteAPIError, match=r"data\.key"):
                 await create_draft(session, article_input)
 
     @pytest.mark.asyncio
@@ -913,7 +905,7 @@ class TestCreateDraftWithEmbeds:
             mock_client_class.return_value.__aenter__.return_value = mock_client
             mock_client.post = AsyncMock(return_value=mock_response)
 
-            with pytest.raises(NoteAPIError, match="no article ID"):
+            with pytest.raises(NoteAPIError, match=r"data\.id"):
                 await create_draft(session, article_input)
 
 

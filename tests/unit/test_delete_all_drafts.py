@@ -305,3 +305,30 @@ class TestDeleteAllDraftsPartialFailure:
             assert result.failed_count == 2
             assert len(result.deleted_articles) == 0
             assert len(result.failed_articles) == 2
+
+
+class TestDeleteAllDraftsIncompleteListItem:
+    """FR-010: a list item without id or key stops the operation instead of being skipped."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("missing", ["id", "key"])
+    @pytest.mark.parametrize("confirm", [False, True])
+    async def test_missing_field_raises_and_deletes_nothing(self, missing: str, confirm: bool) -> None:
+        broken = create_mock_draft_article("222", "n2222222222bb", "壊れた下書き")
+        del broken[missing]
+        drafts = [create_mock_draft_article("111", "n1111111111aa", "下書き1"), broken]
+
+        with patch("note_mcp.api.articles.NoteAPIClient") as mock_client_cls:
+            mock_client = AsyncMock()
+            mock_client.__aenter__.return_value = mock_client
+            mock_client.__aexit__.return_value = None
+            mock_client.get.side_effect = create_paginated_get_side_effect(drafts)
+            mock_client_cls.return_value = mock_client
+
+            with pytest.raises(NoteAPIError) as exc_info:
+                await delete_all_drafts(session=create_mock_session(), confirm=confirm)
+
+            mock_client.delete.assert_not_called()
+
+        assert exc_info.value.code == ErrorCode.API_ERROR
+        assert f"data.notes.1.{missing}" in exc_info.value.message
