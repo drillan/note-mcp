@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
-from note_mcp.api.articles import build_preview_url, get_preview_access_token
+from note_mcp.api.preview import build_preview_url, get_preview_access_token
 from note_mcp.browser.manager import BrowserManager
 
 if TYPE_CHECKING:

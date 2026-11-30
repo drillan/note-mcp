@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from note_mcp.api.articles import delete_draft
+from note_mcp.api.deletion import delete_draft
 from note_mcp.models import NoteAPIError
 
 from .retry import with_retry

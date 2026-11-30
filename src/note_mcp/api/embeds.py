@@ -345,7 +345,7 @@ def generate_embed_html_with_key(
 
 # Pattern to find embed figure elements with their keys and URLs
 # Uses non-greedy matching to handle any attribute order
-_EMBED_FIGURE_PATTERN = re.compile(
+EMBED_FIGURE_PATTERN = re.compile(
     r"<figure\s+"
     r"(?=(?:[^>]*?data-src=\"([^\"]+)\"))"  # Lookahead for data-src
     r"(?=(?:[^>]*?embedded-content-key=\"([^\"]+)\"))"  # Lookahead for embedded-content-key
@@ -396,7 +396,7 @@ async def resolve_embed_keys(
         EmbedResolution with the updated HTML and the URLs that failed.
     """
     # Find all embed figures in the HTML
-    matches = list(_EMBED_FIGURE_PATTERN.finditer(html_body))
+    matches = list(EMBED_FIGURE_PATTERN.finditer(html_body))
 
     result = html_body
     failed_urls: list[str] = []

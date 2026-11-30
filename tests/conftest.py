@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from note_mcp.models import Session
+from tests.api_patch import patch_api_client
 
 if TYPE_CHECKING:
     pass
@@ -100,7 +101,7 @@ def mock_api_client() -> Generator[AsyncMock]:
     Yields:
         A mocked NoteAPIClient that can be configured for specific tests.
     """
-    with patch("note_mcp.api.articles.NoteAPIClient") as mock_client_class:
+    with patch_api_client() as mock_client_class:
         mock_client = AsyncMock()
         mock_client_class.return_value = mock_client
         mock_client.__aenter__ = AsyncMock(return_value=mock_client)

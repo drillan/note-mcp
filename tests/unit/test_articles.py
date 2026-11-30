@@ -1,93 +1,31 @@
 """Unit tests for article operations."""
 
+from __future__ import annotations
+
 import logging
+import time
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from note_mcp.api.articles import (
     _build_article_payload,
-    _create_draft_save_parser,
-    _execute_delete,
-    _execute_get,
     _execute_post,
-    _parse_article_response,
     _parse_create_response,
-    delete_all_drafts,
     get_article_raw_html,
     get_article_via_api,
 )
+from note_mcp.api.embeds import EmbedResolution
 from note_mcp.models import (
     Article,
     ArticleInput,
     ArticleStatus,
-    BulkDeletePreview,
     ErrorCode,
     NoteAPIError,
     Session,
 )
-
-
-class TestParseArticleResponse:
-    """Tests for _parse_article_response helper function."""
-
-    def test_parses_standard_api_response(self) -> None:
-        """_parse_article_response should extract Article from standard API response."""
-        response = {
-            "data": {
-                "id": 12345,
-                "key": "n1234567890ab",
-                "name": "Test Article",
-                "body": "<p>Test body</p>",
-                "status": "draft",
-            }
-        }
-
-        article = _parse_article_response(response)
-
-        assert isinstance(article, Article)
-        assert article.id == "12345"
-        assert article.key == "n1234567890ab"
-        assert article.title == "Test Article"
-        assert article.body == "<p>Test body</p>"
-        assert article.status == ArticleStatus.DRAFT
-
-    def test_raises_error_on_empty_data(self) -> None:
-        """_parse_article_response should raise error on empty data (Article 6 compliance)."""
-        response: dict[str, dict[str, str]] = {"data": {}}
-
-        with pytest.raises(NoteAPIError) as exc_info:
-            _parse_article_response(response)
-
-        assert exc_info.value.code == ErrorCode.API_ERROR
-        assert "id" in exc_info.value.message.lower()
-
-    def test_raises_error_when_data_key_missing(self) -> None:
-        """_parse_article_response should raise error when 'data' key is missing."""
-        response: dict[str, str] = {}
-
-        with pytest.raises(NoteAPIError) as exc_info:
-            _parse_article_response(response)
-
-        assert exc_info.value.code == ErrorCode.API_ERROR
-        assert exc_info.value.details["fields"] == ["data"]
-
-    def test_parses_published_article(self) -> None:
-        """_parse_article_response should correctly parse published article status."""
-        response = {
-            "data": {
-                "id": 67890,
-                "key": "nabcdef123456",
-                "name": "Published Article",
-                "body": "<p>Content</p>",
-                "status": "published",
-            }
-        }
-
-        article = _parse_article_response(response)
-
-        assert article.status == ArticleStatus.PUBLISHED
+from tests.api_patch import patch_api_client
 
 
 class TestBuildArticlePayload:
@@ -271,7 +209,7 @@ class TestGetArticleRawHtmlDeletedArticle:
             }
         }
 
-        with patch("note_mcp.api.articles.NoteAPIClient") as mock_client_class:
+        with patch_api_client() as mock_client_class:
             mock_client = AsyncMock()
             mock_client_class.return_value = mock_client
             mock_client.__aenter__ = AsyncMock(return_value=mock_client)
@@ -283,7 +221,7 @@ class TestGetArticleRawHtmlDeletedArticle:
 
             assert exc_info.value.code == ErrorCode.ARTICLE_NOT_FOUND
             assert "deleted" in exc_info.value.message.lower()
-            assert exc_info.value.details == {"article_id": "n123abc"}
+            assert exc_info.value.details == {"article_key": "n123abc"}
 
 
 class TestGetArticleViaApiDeletedArticle:
@@ -322,7 +260,7 @@ class TestGetArticleViaApiDeletedArticle:
             }
         }
 
-        with patch("note_mcp.api.articles.NoteAPIClient") as mock_client_class:
+        with patch_api_client() as mock_client_class:
             mock_client = AsyncMock()
             mock_client_class.return_value = mock_client
             mock_client.__aenter__ = AsyncMock(return_value=mock_client)
@@ -334,71 +272,7 @@ class TestGetArticleViaApiDeletedArticle:
 
             assert exc_info.value.code == ErrorCode.ARTICLE_NOT_FOUND
             assert "deleted" in exc_info.value.message.lower()
-            assert exc_info.value.details == {"article_id": "n123abc"}
-
-
-class TestExecuteGet:
-    """Tests for _execute_get helper function."""
-
-    @pytest.fixture
-    def mock_session(self) -> Session:
-        """Create a mock session for testing."""
-        return Session(
-            cookies={"note_gql_auth_token": "test_token", "XSRF-TOKEN": "test_xsrf"},
-            user_id="test_user",
-            username="testuser",
-            created_at=1700000000,
-        )
-
-    @pytest.mark.asyncio
-    async def test_execute_get_calls_client_and_parses_response(self, mock_session: Session) -> None:
-        """_execute_get should call client.get and apply parser to response."""
-        mock_response = {"data": {"id": 123, "key": "n123abc"}}
-
-        with patch("note_mcp.api.articles.NoteAPIClient") as mock_client_class:
-            mock_client = AsyncMock()
-            mock_client_class.return_value = mock_client
-            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-            mock_client.__aexit__ = AsyncMock(return_value=None)
-            mock_client.get = AsyncMock(return_value=mock_response)
-
-            def parser(resp: dict[str, Any]) -> str:
-                return str(resp["data"]["key"])
-
-            result = await _execute_get(
-                mock_session,
-                "/v3/notes/n123abc",
-                parser,
-            )
-
-            assert result == "n123abc"
-            mock_client.get.assert_called_once_with("/v3/notes/n123abc", params=None)
-
-    @pytest.mark.asyncio
-    async def test_execute_get_passes_params(self, mock_session: Session) -> None:
-        """_execute_get should pass query params to client.get."""
-        mock_response: dict[str, Any] = {"data": {"notes": []}}
-
-        with patch("note_mcp.api.articles.NoteAPIClient") as mock_client_class:
-            mock_client = AsyncMock()
-            mock_client_class.return_value = mock_client
-            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-            mock_client.__aexit__ = AsyncMock(return_value=None)
-            mock_client.get = AsyncMock(return_value=mock_response)
-
-            def parser(resp: dict[str, Any]) -> dict[str, Any]:
-                data: dict[str, Any] = resp["data"]
-                return data
-
-            result = await _execute_get(
-                mock_session,
-                "/v2/note_list/contents",
-                parser,
-                params={"page": 1, "status": "draft"},
-            )
-
-            assert result == {"notes": []}
-            mock_client.get.assert_called_once_with("/v2/note_list/contents", params={"page": 1, "status": "draft"})
+            assert exc_info.value.details == {"article_key": "n123abc"}
 
 
 class TestExecutePost:
@@ -419,7 +293,7 @@ class TestExecutePost:
         """_execute_post should call client.post and apply parser to response."""
         mock_response = {"data": {"result": True, "note_days_count": 1}}
 
-        with patch("note_mcp.api.articles.NoteAPIClient") as mock_client_class:
+        with patch_api_client() as mock_client_class:
             mock_client = AsyncMock()
             mock_client_class.return_value = mock_client
             mock_client.__aenter__ = AsyncMock(return_value=mock_client)
@@ -447,7 +321,7 @@ class TestExecutePost:
         """_execute_post should work without payload."""
         mock_response = {"data": {"status": "published"}}
 
-        with patch("note_mcp.api.articles.NoteAPIClient") as mock_client_class:
+        with patch_api_client() as mock_client_class:
             mock_client = AsyncMock()
             mock_client_class.return_value = mock_client
             mock_client.__aenter__ = AsyncMock(return_value=mock_client)
@@ -465,133 +339,6 @@ class TestExecutePost:
 
             assert result == "published"
             mock_client.post.assert_called_once_with("/v3/notes/n123abc/publish", json=None)
-
-
-class TestExecuteDelete:
-    """Tests for _execute_delete helper function."""
-
-    @pytest.fixture
-    def mock_session(self) -> Session:
-        """Create a mock session for testing."""
-        return Session(
-            cookies={"note_gql_auth_token": "test_token", "XSRF-TOKEN": "test_xsrf"},
-            user_id="test_user",
-            username="testuser",
-            created_at=1700000000,
-        )
-
-    @pytest.mark.asyncio
-    async def test_execute_delete_calls_client_delete(self, mock_session: Session) -> None:
-        """_execute_delete should call client.delete with endpoint."""
-        with patch("note_mcp.api.articles.NoteAPIClient") as mock_client_class:
-            mock_client = AsyncMock()
-            mock_client_class.return_value = mock_client
-            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-            mock_client.__aexit__ = AsyncMock(return_value=None)
-            mock_client.delete = AsyncMock(return_value=None)
-
-            # _execute_delete returns None, just verify it doesn't raise
-            await _execute_delete(
-                mock_session,
-                "/v1/notes/n/n123abc",
-            )
-
-            mock_client.delete.assert_called_once_with("/v1/notes/n/n123abc")
-
-    @pytest.mark.asyncio
-    async def test_execute_delete_propagates_client_errors(self, mock_session: Session) -> None:
-        """_execute_delete should propagate NoteAPIError from client."""
-        with patch("note_mcp.api.articles.NoteAPIClient") as mock_client_class:
-            mock_client = AsyncMock()
-            mock_client_class.return_value = mock_client
-            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-            mock_client.__aexit__ = AsyncMock(return_value=None)
-            mock_client.delete = AsyncMock(
-                side_effect=NoteAPIError(
-                    code=ErrorCode.ARTICLE_NOT_FOUND,
-                    message="Article not found",
-                    details={"article_key": "n123abc"},
-                )
-            )
-
-            with pytest.raises(NoteAPIError) as exc_info:
-                await _execute_delete(mock_session, "/v1/notes/n/n123abc")
-
-            assert exc_info.value.code == ErrorCode.ARTICLE_NOT_FOUND
-            assert "Article not found" in exc_info.value.message
-
-
-class TestCreateDraftSaveParser:
-    """Tests for _create_draft_save_parser factory function."""
-
-    def test_parser_uses_provided_article_key(self) -> None:
-        """Parser should use article_key when explicitly provided."""
-        parser = _create_draft_save_parser(
-            article_id="123456",
-            numeric_id="123456",
-            title="Test Title",
-            html_body="<p>Content</p>",
-            article_key="n123abc",
-        )
-        response = {"data": {"result": True}}
-
-        article = parser(response)
-
-        assert isinstance(article, Article)
-        assert article.key == "n123abc"
-        assert article.id == "123456"
-        assert article.title == "Test Title"
-        assert article.body == "<p>Content</p>"
-        assert article.status == ArticleStatus.DRAFT
-
-    def test_parser_extracts_key_from_article_id_key_format(self) -> None:
-        """Parser should use article_id as key when in key format."""
-        parser = _create_draft_save_parser(
-            article_id="n789xyz",
-            numeric_id="789000",
-            title="Key Format Test",
-            html_body="<p>Body</p>",
-            article_key="",  # Empty, should derive from article_id
-        )
-        response = {"data": {"result": True}}
-
-        article = parser(response)
-
-        # article_id starts with "n" and is not numeric, so it should be used as key
-        assert article.key == "n789xyz"
-
-    def test_parser_returns_empty_key_for_numeric_id(self) -> None:
-        """Parser should return empty key when article_id is numeric."""
-        parser = _create_draft_save_parser(
-            article_id="123456789",
-            numeric_id="123456789",
-            title="Numeric ID Test",
-            html_body="<p>Body</p>",
-            article_key="",  # Empty
-        )
-        response = {"data": {"result": True}}
-
-        article = parser(response)
-
-        # article_id is numeric, so key should be empty
-        assert article.key == ""
-
-    def test_parser_raises_on_invalid_response(self) -> None:
-        """Parser should raise NoteAPIError when response is invalid."""
-        parser = _create_draft_save_parser(
-            article_id="123456",
-            numeric_id="123456",
-            title="Test",
-            html_body="<p>Test</p>",
-        )
-        # Missing "result" field in data
-        response: dict[str, Any] = {"data": {}}
-
-        with pytest.raises(NoteAPIError) as exc_info:
-            parser(response)
-
-        assert exc_info.value.code == ErrorCode.API_ERROR
-        assert "data.result" in exc_info.value.message
 
 
 class TestParseCreateResponse:
@@ -653,56 +400,6 @@ class TestParseCreateResponse:
         assert exc_info.value.code == ErrorCode.API_ERROR
 
 
-class TestDeleteAllDraftsArticle6Compliance:
-    """Tests for delete_all_drafts Article 6 (Data Accuracy Mandate) compliance.
-
-    Article 6 requires:
-    - No implicit fallback to default values for required fields
-    - Missing id/key stops the whole operation (tests/unit/test_delete_all_drafts.py)
-    """
-
-    @pytest.fixture
-    def mock_session(self) -> Session:
-        """Create a mock session for testing."""
-        return Session(
-            cookies={"note_gql_auth_token": "test_token", "XSRF-TOKEN": "test_xsrf"},
-            user_id="test_user",
-            username="testuser",
-            created_at=1700000000,
-        )
-
-    @pytest.mark.asyncio
-    async def test_accepts_notes_with_missing_title(self, mock_session: Session) -> None:
-        """Notes with missing 'name' (title) should be accepted with empty title."""
-        # Title is optional for display purposes
-        page1_response = {
-            "data": {
-                "notes": [
-                    {"id": "111", "key": "n111aaa", "name": "Has Title", "status": "draft"},
-                    {"id": "222", "key": "n222bbb", "status": "draft"},  # Missing name - OK, it's display-only
-                ],
-                "totalCount": 2,
-                "isLastPage": False,
-            }
-        }
-        page2_response: dict[str, Any] = {"data": {"notes": [], "totalCount": 2, "isLastPage": True}}
-
-        with patch("note_mcp.api.articles.NoteAPIClient") as mock_client_class:
-            mock_client = AsyncMock()
-            mock_client_class.return_value = mock_client
-            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-            mock_client.__aexit__ = AsyncMock(return_value=None)
-            mock_client.get = AsyncMock(side_effect=[page1_response, page2_response])
-
-            result = await delete_all_drafts(mock_session, confirm=False)
-
-            # Both notes should be included (title is optional)
-            assert result.total_count == 2
-            assert isinstance(result, BulkDeletePreview)
-            assert result.articles[0].title == "Has Title"
-            assert result.articles[1].title == ""
-
-
 class TestCreateDraftResponses:
     """create_draft reads both responses through the contract (FR-005)."""
 
@@ -720,7 +417,7 @@ class TestCreateDraftResponses:
         from note_mcp.api.embeds import EmbedResolution
 
         with (
-            patch("note_mcp.api.articles.NoteAPIClient") as mock_client_cls,
+            patch_api_client() as mock_client_cls,
             patch(
                 "note_mcp.api.articles.resolve_embed_keys",
                 AsyncMock(return_value=EmbedResolution(html="<p>本文</p>", failed_urls=[])),
@@ -751,3 +448,217 @@ class TestCreateDraftResponses:
             await self._create(create_body, {"data": {}})
 
         assert "data.result" in exc_info.value.message
+
+
+def create_mock_session() -> Session:
+    """Create a mock session for testing."""
+    return Session(
+        cookies={"note_gql_auth_token": "token123", "_note_session_v5": "session456"},
+        user_id="user123",
+        username="testuser",
+        expires_at=int(time.time()) + 3600,
+        created_at=int(time.time()),
+    )
+
+
+class TestUpdateArticleIdResolution:
+    """Tests for update_article ID resolution logic (Issue #146).
+
+    The update_article function should:
+    1. Not attempt to fetch article key when there are no embeds
+    2. Only fetch article key when embeds need resolution
+    3. Handle both numeric ID and key format inputs
+    """
+
+    @pytest.mark.asyncio
+    async def test_update_article_with_numeric_id_no_embeds(self) -> None:
+        """Numeric ID + no embeds → Should NOT call /v3/notes/ endpoint.
+
+        This is the fix for Issue #146: when no embeds are present,
+        there's no need to fetch the article key, avoiding the 400 error.
+        """
+        from note_mcp.api.articles import update_article
+
+        session = create_mock_session()
+        article_input = ArticleInput(
+            title="Test Article",
+            body="## Heading\n\nSimple text without embeds.",
+        )
+
+        # Issue #155: draft_save returns {result, ...}, not full article data
+        mock_response: dict[str, Any] = {
+            "data": {
+                "result": True,
+                "note_days_count": 1,
+                "updated_at": 1234567890,
+            }
+        }
+
+        with patch_api_client() as mock_client_class:
+            mock_client = MagicMock()
+            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+            mock_client.__aexit__ = AsyncMock(return_value=None)
+            mock_client.get = AsyncMock()
+            mock_client.post = AsyncMock(return_value=mock_response)
+            mock_client_class.return_value = mock_client
+
+            result = await update_article(session, "12345", article_input)
+
+            # Should call draft_save (POST) once
+            assert mock_client.post.call_count == 1
+            post_call = mock_client.post.call_args
+            assert "/v1/text_notes/draft_save" in post_call[0][0]
+            assert "id=12345" in post_call[0][0]
+
+            # Should NOT call /v3/notes/ (GET) to fetch article key
+            # because there are no embeds to resolve
+            mock_client.get.assert_not_called()
+
+            # Result is constructed from input, not API response
+            assert result.id == "12345"
+            assert result.title == "Test Article"
+
+    @pytest.mark.asyncio
+    async def test_update_article_with_key_no_embeds(self) -> None:
+        """Key format + no embeds → Should NOT call /v3/notes/ endpoint.
+
+        When article_id is already in key format and no embeds present,
+        resolve_numeric_id is called once, then draft_save is called.
+        """
+        from note_mcp.api.articles import update_article
+
+        session = create_mock_session()
+        article_input = ArticleInput(
+            title="Test Article",
+            body="Simple text without embeds.",
+        )
+
+        # Issue #155: draft_save returns {result, ...}, not full article data
+        mock_post_response: dict[str, Any] = {
+            "data": {
+                "result": True,
+                "note_days_count": 1,
+                "updated_at": 1234567890,
+            }
+        }
+
+        with (
+            patch("note_mcp.api.articles.resolve_numeric_id") as mock_resolve,
+            patch_api_client() as mock_client_class,
+        ):
+            mock_resolve.return_value = "12345"
+
+            mock_client = MagicMock()
+            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+            mock_client.__aexit__ = AsyncMock(return_value=None)
+            mock_client.post = AsyncMock(return_value=mock_post_response)
+            mock_client_class.return_value = mock_client
+
+            result = await update_article(session, "n12345abcdef", article_input)
+
+            # resolve_numeric_id should be called once
+            mock_resolve.assert_called_once_with(session, "n12345abcdef")
+
+            # Should call POST once for draft_save
+            assert mock_client.post.call_count == 1
+
+            # Result is constructed from input with key preserved
+            assert result.key == "n12345abcdef"
+            assert result.title == "Test Article"
+
+    @pytest.mark.asyncio
+    async def test_update_article_with_numeric_id_with_embeds(self) -> None:
+        """Numeric ID + embeds stops with INVALID_INPUT that asks for the article key.
+
+        Embed keys are registered per article key, and there is no way to get the key
+        from a numeric ID (GET /v3/notes accepts keys only), so nothing is saved.
+        """
+        from note_mcp.api.articles import update_article
+        from note_mcp.models import ErrorCode, NoteAPIError
+
+        article_input = ArticleInput(
+            title="Test Article",
+            body="Check this video:\n\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        )
+
+        with patch_api_client() as mock_client_class:
+            mock_client = MagicMock()
+            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+            mock_client.__aexit__ = AsyncMock(return_value=None)
+            mock_client.post = AsyncMock()
+            mock_client.get = AsyncMock()
+            mock_client_class.return_value = mock_client
+
+            with pytest.raises(NoteAPIError) as exc_info:
+                await update_article(create_mock_session(), "12345", article_input)
+
+            mock_client.post.assert_not_called()
+            mock_client.get.assert_not_called()
+
+        assert exc_info.value.code == ErrorCode.INVALID_INPUT
+        assert "記事キー" in exc_info.value.message
+        assert "埋め込み" in exc_info.value.message
+        assert exc_info.value.details["article_id"] == "12345"
+
+    @pytest.mark.asyncio
+    async def test_update_article_with_key_with_embeds(self) -> None:
+        """Key format + embeds → Should save once (key already known for embed resolution).
+
+        When article_id is already in key format and embeds are present:
+        1. Use provided key directly for embed resolution
+        2. Single draft_save with resolved embed HTML
+        """
+        from note_mcp.api.articles import update_article
+
+        session = create_mock_session()
+        # Body with YouTube embed URL
+        article_input = ArticleInput(
+            title="Test Article",
+            body="Check this:\n\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        )
+
+        # Issue #155: draft_save returns {result, ...}, not full article data
+        mock_post_response: dict[str, Any] = {
+            "data": {
+                "result": True,
+                "note_days_count": 1,
+                "updated_at": 1234567890,
+            }
+        }
+
+        with (
+            patch("note_mcp.api.articles.resolve_numeric_id") as mock_resolve_id,
+            patch_api_client() as mock_client_class,
+            patch("note_mcp.api.articles.resolve_embed_keys") as mock_resolve_embeds,
+        ):
+            mock_resolve_id.return_value = "12345"
+
+            mock_client = MagicMock()
+            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+            mock_client.__aexit__ = AsyncMock(return_value=None)
+            mock_client.post = AsyncMock(return_value=mock_post_response)
+            mock_client_class.return_value = mock_client
+
+            mock_resolve_embeds.return_value = EmbedResolution(
+                html="<p>Check this:</p><figure embedded-content-key='resolved'>",
+                failed_urls=["https://www.youtube.com/watch?v=failed"],
+            )
+
+            result = await update_article(session, "n12345abcdef", article_input)
+
+            # resolve_numeric_id should be called once
+            mock_resolve_id.assert_called_once_with(session, "n12345abcdef")
+
+            # Should call POST only once (key already known for embed resolution)
+            assert mock_client.post.call_count == 1
+
+            # resolve_embed_keys should be called with the provided key directly
+            mock_resolve_embeds.assert_called_once()
+            resolve_call_args = mock_resolve_embeds.call_args[0]
+            assert resolve_call_args[2] == "n12345abcdef"  # article_key
+
+            # Result is constructed from input with key preserved
+            assert result.key == "n12345abcdef"
+            assert result.title == "Test Article"
+            # Failed embed URLs are reported on the result (Issue #282, FR-007)
+            assert result.failed_embed_urls == ["https://www.youtube.com/watch?v=failed"]

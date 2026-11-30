@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 
 from playwright.async_api import async_playwright
 
-from note_mcp.api.articles import build_preview_url, get_preview_access_token
+from note_mcp.api.preview import build_preview_url, get_preview_access_token
 from note_mcp.browser.config import get_headless_mode
 
 from .cleanup import delete_draft_with_retry
