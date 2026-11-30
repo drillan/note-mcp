@@ -15,9 +15,10 @@ import platform
 from typing import TYPE_CHECKING
 
 import keyring
+import keyring.errors
 from keyring.errors import PasswordDeleteError
 
-from note_mcp.auth.file_session import FileBasedSessionManager
+from note_mcp.auth.file_session import FileBasedSessionManager, corrupted_session_error
 from note_mcp.models import Session
 
 if TYPE_CHECKING:
@@ -80,9 +81,10 @@ def _get_backend_info() -> str | None:
     """Get keyring backend information for diagnostics."""
     try:
         backend = keyring.get_keyring()
-        return type(backend).__name__
-    except Exception:
+    except (keyring.errors.KeyringError, RuntimeError):
+        # Diagnostics only: the caller is already reporting a keyring failure
         return None
+    return type(backend).__name__
 
 
 def _get_setup_instructions() -> list[str]:
@@ -178,10 +180,11 @@ class SessionManager:
         """Load session from keyring or file backend.
 
         Returns:
-            Session object if found and valid, None otherwise
+            Session object, or None when no session is stored.
 
         Raises:
             KeyringError: If keyring operation fails (when using keyring)
+            NoteAPIError: SESSION_CORRUPTED if a stored session cannot be parsed
         """
         if self._backend:
             return self._backend.load()
@@ -202,14 +205,19 @@ class SessionManager:
         try:
             session_data = json.loads(session_json)
             return Session(**session_data)
-        except (json.JSONDecodeError, TypeError, ValueError):
-            # Invalid JSON or invalid session data
-            return None
+        except (TypeError, ValueError) as e:
+            # A stored but unusable value is not "logged out" (Issue #282)
+            raise corrupted_session_error(f"キーリング: {self.service_name}", e) from e
 
     def clear(self) -> None:
         """Clear session from keyring or file backend.
 
-        Does not raise an error if no session exists.
+        Does not raise an error if no session exists. The stored value is not
+        read, so a corrupted session can be cleared too.
+
+        Raises:
+            KeyringError: If the keyring entry exists but cannot be deleted
+            OSError: If the session file exists but cannot be deleted
         """
         if self._backend:
             self._backend.clear()
@@ -220,21 +228,34 @@ class SessionManager:
         except PasswordDeleteError:
             # Session didn't exist, which is fine
             pass
-        except Exception:
-            # Silently ignore other errors on clear
-            pass
+        except Exception as e:
+            # A session left in the keyring after logout must not go unnoticed
+            raise KeyringError(
+                message=f"Failed to clear session from keyring: {e}",
+                os_info=_get_os_info(),
+                backend_info=_get_backend_info(),
+                setup_instructions=_get_setup_instructions(),
+            ) from e
 
     def has_session(self) -> bool:
         """Check if a session exists in keyring or file backend.
 
         Returns:
-            True if a valid session exists, False otherwise
+            True if a session is stored (it may still be corrupted or expired)
+
+        Raises:
+            KeyringError: If the keyring cannot be read
         """
         if self._backend:
             return self._backend.has_session()
 
         try:
             session_json = keyring.get_password(self.service_name, self.SESSION_KEY)
-            return session_json is not None
-        except Exception:
-            return False
+        except Exception as e:
+            raise KeyringError(
+                message=f"Failed to read session from keyring: {e}",
+                os_info=_get_os_info(),
+                backend_info=_get_backend_info(),
+                setup_instructions=_get_setup_instructions(),
+            ) from e
+        return session_json is not None

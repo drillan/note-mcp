@@ -37,6 +37,15 @@ mcp = FastMCP("note-mcp")
 # Session manager instance
 _session_manager = SessionManager()
 
+_FAILED_EMBED_HEADER = "⚠️ 埋め込みのキー取得に失敗しました（埋め込みが表示されない可能性があります）:"
+
+
+def _failed_embed_lines(failed_urls: list[str], indent: str = "") -> list[str]:
+    """Format embed URLs whose key could not be fetched (FR-007)."""
+    if not failed_urls:
+        return []
+    return [f"{indent}{_FAILED_EMBED_HEADER}", *(f"{indent}  - {url}" for url in failed_urls)]
+
 
 @mcp.tool()
 @handle_api_error
@@ -164,7 +173,8 @@ async def note_create_draft(
     article = await create_draft(session, article_input)
 
     tag_info = f"、タグ: {', '.join(article.tags)}" if article.tags else ""
-    return f"下書きを作成しました。ID: {article.id}、キー: {article.key}{tag_info}"
+    lines = [f"下書きを作成しました。ID: {article.id}、キー: {article.key}{tag_info}"]
+    return "\n".join([*lines, *_failed_embed_lines(article.failed_embed_urls)])
 
 
 @mcp.tool()
@@ -236,7 +246,8 @@ async def note_update_article(
     article = await update_article(session, article_id, article_input)
 
     tag_info = f"、タグ: {', '.join(article.tags)}" if article.tags else ""
-    return f"記事を更新しました。ID: {article.id}{tag_info}"
+    lines = [f"記事を更新しました。ID: {article.id}{tag_info}"]
+    return "\n".join([*lines, *_failed_embed_lines(article.failed_embed_urls)])
 
 
 @mcp.tool()
@@ -580,7 +591,11 @@ async def note_create_from_file(
             body=updated_body,
             tags=parsed.tags,
         )
-        await update_article(session, article.key, updated_input)
+        updated = await update_article(session, article.key, updated_input)
+        # The update re-resolves every embed, so its result supersedes the first save.
+        failed_embed_urls = updated.failed_embed_urls
+    else:
+        failed_embed_urls = article.failed_embed_urls
 
     # Upload eyecatch image if specified
     eyecatch_uploaded = False
@@ -619,6 +634,8 @@ async def note_create_from_file(
 
     if eyecatch_error:
         result_lines.append(f"   ⚠️ アイキャッチ画像アップロード失敗: {eyecatch_error}")
+
+    result_lines.extend(_failed_embed_lines(failed_embed_urls, indent="   "))
 
     return "\n".join(result_lines)
 

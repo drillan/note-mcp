@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from note_mcp.api.articles import create_draft, get_article, list_articles, publish_article, update_article
+from note_mcp.api.embeds import EmbedResolution
 from note_mcp.models import Article, ArticleInput, ArticleStatus, ErrorCode, Session
 
 if TYPE_CHECKING:
@@ -138,7 +139,7 @@ class TestUpdateArticle:
             mock_client.post = AsyncMock(return_value=mock_response)
             mock_client.get = AsyncMock(return_value={"data": {"key": "n1234567890ab"}})
             mock_resolve.return_value = "123456"
-            mock_resolve_embeds.return_value = "<p>Updated content</p>\n"
+            mock_resolve_embeds.return_value = EmbedResolution(html="<p>Updated content</p>\n", failed_urls=[])
 
             article = await update_article(session, "123456", article_input)
 
@@ -175,7 +176,7 @@ class TestUpdateArticle:
             mock_client.post = AsyncMock(return_value=mock_response)
             mock_client.get = AsyncMock(return_value={"data": {"key": "n1234567890ab"}})
             mock_resolve.return_value = "123456"
-            mock_resolve_embeds.return_value = ""
+            mock_resolve_embeds.return_value = EmbedResolution(html="", failed_urls=[])
 
             article = await update_article(session, "123456", article_input)
 
@@ -841,11 +842,15 @@ class TestCreateDraftWithEmbeds:
                 return mock_create_response
 
             mock_client.post = AsyncMock(side_effect=mock_post)
-            mock_resolve_embeds.return_value = embed_html
+            mock_resolve_embeds.return_value = EmbedResolution(
+                html=embed_html, failed_urls=["https://www.youtube.com/watch?v=dQw4w9WgXcQ"]
+            )
 
             article = await create_draft(session, article_input)
 
             assert article.id == "123456"
+            # Failed embed URLs are reported on the result (Issue #282, FR-007)
+            assert article.failed_embed_urls == ["https://www.youtube.com/watch?v=dQw4w9WgXcQ"]
             # Verify both create and draft_save were called
             assert mock_client.post.call_count == 2
             # Verify resolve_embed_keys was called with correct article_key
@@ -964,7 +969,7 @@ class TestUpdateArticleWithEmbeds:
             mock_client.post = AsyncMock(return_value=mock_save_response)
 
             mock_resolve.return_value = "123456"
-            mock_resolve_embeds.return_value = twitter_embed_html
+            mock_resolve_embeds.return_value = EmbedResolution(html=twitter_embed_html, failed_urls=[])
 
             article = await update_article(session, "123456", article_input)
 

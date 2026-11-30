@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from note_mcp.api.embeds import EmbedResolution
 from note_mcp.models import ArticleInput, Session
 
 
@@ -184,7 +185,10 @@ class TestUpdateArticleIdResolution:
             mock_get_article.return_value = mock_fetched_article
 
             # Mock resolve_embed_keys to return modified HTML
-            mock_resolve.return_value = "<p>Check this video:</p><figure embedded-content-key='resolved'>"
+            mock_resolve.return_value = EmbedResolution(
+                html="<p>Check this video:</p><figure embedded-content-key='resolved'>",
+                failed_urls=[],
+            )
 
             result = await update_article(session, "12345", article_input)
 
@@ -242,7 +246,10 @@ class TestUpdateArticleIdResolution:
             mock_client.post = AsyncMock(return_value=mock_post_response)
             mock_client_class.return_value = mock_client
 
-            mock_resolve_embeds.return_value = "<p>Check this:</p><figure embedded-content-key='resolved'>"
+            mock_resolve_embeds.return_value = EmbedResolution(
+                html="<p>Check this:</p><figure embedded-content-key='resolved'>",
+                failed_urls=["https://www.youtube.com/watch?v=failed"],
+            )
 
             result = await update_article(session, "n12345abcdef", article_input)
 
@@ -260,3 +267,5 @@ class TestUpdateArticleIdResolution:
             # Result is constructed from input with key preserved
             assert result.key == "n12345abcdef"
             assert result.title == "Test Article"
+            # Failed embed URLs are reported on the result (Issue #282, FR-007)
+            assert result.failed_embed_urls == ["https://www.youtube.com/watch?v=failed"]

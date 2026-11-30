@@ -10,8 +10,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from note_mcp.auth.session import SessionManager
-from note_mcp.models import Session
+from note_mcp.auth.session import KeyringError, SessionManager
+from note_mcp.models import ErrorCode, NoteAPIError, Session
 
 if TYPE_CHECKING:
     pass
@@ -85,15 +85,23 @@ class TestSessionManager:
 
         assert session is None
 
+    @pytest.mark.parametrize(
+        "stored",
+        ["not valid json", '{"cookies": "not a dict"}', '["a"]'],
+        ids=["invalid-json", "invalid-fields", "not-an-object"],
+    )
     @patch("note_mcp.auth.session.keyring")
-    def test_load_session_invalid_json(self, mock_keyring: MagicMock) -> None:
-        """Test loading when stored data is invalid JSON."""
+    def test_load_corrupted_session_raises(self, mock_keyring: MagicMock, stored: str) -> None:
+        """壊れた値は未ログインにせず、場所と復旧の手順を示す例外にする（Issue #282、FR-009）."""
         manager = SessionManager()
-        mock_keyring.get_password.return_value = "not valid json"
+        mock_keyring.get_password.return_value = stored
 
-        session = manager.load()
+        with pytest.raises(NoteAPIError) as exc_info:
+            manager.load()
 
-        assert session is None
+        assert exc_info.value.code is ErrorCode.SESSION_CORRUPTED
+        assert "note-mcp" in exc_info.value.message
+        assert "note_logout" in exc_info.value.message
 
     @patch("note_mcp.auth.session.keyring")
     def test_clear_session(self, mock_keyring: MagicMock) -> None:
@@ -114,6 +122,24 @@ class TestSessionManager:
 
         # Should not raise an exception
         manager.clear()
+
+    @patch("note_mcp.auth.session.keyring")
+    def test_clear_failure_raises(self, mock_keyring: MagicMock) -> None:
+        """値が無い以外の失敗は握りつぶさない（Issue #282）."""
+        manager = SessionManager()
+        mock_keyring.delete_password.side_effect = RuntimeError("backend locked")
+
+        with pytest.raises(KeyringError):
+            manager.clear()
+
+    @patch("note_mcp.auth.session.keyring")
+    def test_has_session_failure_raises(self, mock_keyring: MagicMock) -> None:
+        """キーリングを読めないときは False にせず例外にする（Issue #282）."""
+        manager = SessionManager()
+        mock_keyring.get_password.side_effect = RuntimeError("backend locked")
+
+        with pytest.raises(KeyringError):
+            manager.has_session()
 
     @patch("note_mcp.auth.session.keyring")
     def test_has_session_true(self, mock_keyring: MagicMock) -> None:

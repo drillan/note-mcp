@@ -875,3 +875,134 @@ class TestSessionlessToolsErrorHandling:
             result = await _tool_fn("note_logout")()
 
         assert result == "エラー [session_corrupted]: 消せません"
+
+
+# --- Issue #282: 埋め込みと画像の失敗を結果に書く ---
+
+_FAILED_EMBED_HEADER = "⚠️ 埋め込みのキー取得に失敗しました（埋め込みが表示されない可能性があります）:"
+
+
+def _article_with_failed_embeds(urls: list[str]) -> Article:
+    return Article(
+        id="123",
+        key="n1234567890ab",
+        title="t",
+        status=ArticleStatus.DRAFT,
+        body="",
+        failed_embed_urls=urls,
+    )
+
+
+class TestFailedEmbedReporting:
+    """埋め込みのキー取得の失敗を、ツールの結果に 1 行ずつ書く（FR-007）."""
+
+    URLS = ["https://www.youtube.com/watch?v=a", "https://x.com/u/status/1"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("name", "api_name", "kwargs"),
+        [
+            ("note_create_draft", "create_draft", {"title": "t", "body": "b"}),
+            ("note_update_article", "update_article", {"article_id": "n1234567890ab", "title": "t", "body": "b"}),
+        ],
+    )
+    async def test_failed_urls_listed(self, name: str, api_name: str, kwargs: dict[str, object]) -> None:
+        with (
+            patch("note_mcp.decorators._session_manager") as manager,
+            patch(f"note_mcp.server.{api_name}", new_callable=AsyncMock) as api,
+        ):
+            manager.load.return_value = _valid_session()
+            api.return_value = _article_with_failed_embeds(self.URLS)
+            result = await _tool_fn(name)(**kwargs)
+
+        lines = result.split("\n")
+        assert _FAILED_EMBED_HEADER in lines
+        for url in self.URLS:
+            assert f"  - {url}" in lines
+
+    @pytest.mark.asyncio
+    async def test_no_failed_urls_no_section(self) -> None:
+        with (
+            patch("note_mcp.decorators._session_manager") as manager,
+            patch("note_mcp.server.create_draft", new_callable=AsyncMock) as api,
+        ):
+            manager.load.return_value = _valid_session()
+            api.return_value = _article_with_failed_embeds([])
+            result = await _tool_fn("note_create_draft")(title="t", body="b")
+
+        assert _FAILED_EMBED_HEADER not in result
+
+    @pytest.mark.asyncio
+    async def test_create_from_file_reports_failed_embeds(self, tmp_path: Path) -> None:
+        md = tmp_path / "a.md"
+        md.write_text("# タイトル\n\nhttps://www.youtube.com/watch?v=a\n", encoding="utf-8")
+        with (
+            patch("note_mcp.decorators._session_manager") as manager,
+            patch("note_mcp.server.create_draft", new_callable=AsyncMock) as api,
+        ):
+            manager.load.return_value = _valid_session()
+            api.return_value = _article_with_failed_embeds(self.URLS)
+            result = await _tool_fn("note_create_from_file")(file_path=str(md))
+
+        lines = result.split("\n")
+        assert any(_FAILED_EMBED_HEADER in line for line in lines)
+        for url in self.URLS:
+            assert any(line.strip() == f"- {url}" for line in lines)
+
+    @pytest.mark.asyncio
+    async def test_create_from_file_reports_failed_embeds_from_image_update(self, tmp_path: Path) -> None:
+        """画像の差し替えで update_article を呼んだときの失敗も書く."""
+        (tmp_path / "img.png").write_bytes(b"\x89PNG")
+        md = tmp_path / "a.md"
+        md.write_text("# タイトル\n\n![](./img.png)\n", encoding="utf-8")
+        uploaded = Image(
+            key="k", url="https://assets.st-note.com/x.png", original_path="p", uploaded_at=1, image_type=ImageType.BODY
+        )
+        with (
+            patch("note_mcp.decorators._session_manager") as manager,
+            patch("note_mcp.server.create_draft", new_callable=AsyncMock) as create,
+            patch("note_mcp.server.upload_body_image", new_callable=AsyncMock) as upload,
+            patch("note_mcp.server.update_article", new_callable=AsyncMock) as update,
+        ):
+            manager.load.return_value = _valid_session()
+            create.return_value = _article_with_failed_embeds([])
+            upload.return_value = uploaded
+            update.return_value = _article_with_failed_embeds(self.URLS[:1])
+            result = await _tool_fn("note_create_from_file")(file_path=str(md))
+
+        assert any(line.strip() == f"- {self.URLS[0]}" for line in result.split("\n"))
+
+
+class TestCreateFromFileImageFailures:
+    """画像の失敗のあとも記事を作り、失敗を結果に書く（FR-025、今の振る舞いの固定）."""
+
+    @pytest.mark.asyncio
+    async def test_body_image_upload_failure_is_listed(self, tmp_path: Path) -> None:
+        (tmp_path / "ok.png").write_bytes(b"\x89PNG")
+        (tmp_path / "ng.png").write_bytes(b"\x89PNG")
+        md = tmp_path / "a.md"
+        md.write_text("# タイトル\n\n![](./ok.png)\n\n![](./ng.png)\n\n![](./missing.png)\n", encoding="utf-8")
+        uploaded = Image(
+            key="k",
+            url="https://assets.st-note.com/ok.png",
+            original_path="p",
+            uploaded_at=1,
+            image_type=ImageType.BODY,
+        )
+        with (
+            patch("note_mcp.decorators._session_manager") as manager,
+            patch("note_mcp.server.create_draft", new_callable=AsyncMock) as create,
+            patch("note_mcp.server.upload_body_image", new_callable=AsyncMock) as upload,
+            patch("note_mcp.server.update_article", new_callable=AsyncMock) as update,
+        ):
+            manager.load.return_value = _valid_session()
+            create.return_value = _article_with_failed_embeds([])
+            upload.side_effect = [uploaded, NoteAPIError(code=ErrorCode.UPLOAD_FAILED, message="S3 403")]
+            update.return_value = _article_with_failed_embeds([])
+            result = await _tool_fn("note_create_from_file")(file_path=str(md))
+
+        assert "✅ 下書きを作成しました" in result
+        assert "アップロードした画像: 1件" in result
+        assert "⚠️ 画像アップロード失敗: 2件" in result
+        assert "./ng.png: S3 403" in result
+        assert "./missing.png: ファイルが見つかりません" in result

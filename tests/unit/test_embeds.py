@@ -708,7 +708,8 @@ class TestResolveEmbedKeys:
         with patch("note_mcp.api.embeds.fetch_embed_key") as mock_fetch:
             mock_fetch.return_value = ("emb0076d44f4f7f", "<iframe>...</iframe>")
 
-            result = await resolve_embed_keys(session, html_body, "n1234567890ab")
+            resolution = await resolve_embed_keys(session, html_body, "n1234567890ab")
+            result = resolution.html
 
             # Verify the key was replaced
             assert 'embedded-content-key="emb0076d44f4f7f"' in result
@@ -756,7 +757,8 @@ class TestResolveEmbedKeys:
                 ("embserver2", "<blockquote>tw</blockquote>"),
             ]
 
-            result = await resolve_embed_keys(session, html_body, "n1234567890ab")
+            resolution = await resolve_embed_keys(session, html_body, "n1234567890ab")
+            result = resolution.html
 
             assert 'embedded-content-key="embserver1"' in result
             assert 'embedded-content-key="embserver2"' in result
@@ -781,9 +783,11 @@ class TestResolveEmbedKeys:
         html_body = '<p name="p1" id="p1">Just text, no embeds</p>'
 
         with patch("note_mcp.api.embeds.fetch_embed_key") as mock_fetch:
-            result = await resolve_embed_keys(session, html_body, "n1234567890ab")
+            resolution = await resolve_embed_keys(session, html_body, "n1234567890ab")
+            result = resolution.html
 
             assert result == html_body
+            assert resolution.failed_urls == []
             mock_fetch.assert_not_called()
 
     @pytest.mark.asyncio
@@ -815,7 +819,8 @@ class TestResolveEmbedKeys:
         with patch("note_mcp.api.embeds.fetch_embed_key") as mock_fetch:
             mock_fetch.return_value = ("embserverkey456", "<iframe>...</iframe>")
 
-            result = await resolve_embed_keys(session, html_body, "n1234567890ab")
+            resolution = await resolve_embed_keys(session, html_body, "n1234567890ab")
+            result = resolution.html
 
             # Key should be updated regardless
             assert 'embedded-content-key="embserverkey456"' in result
@@ -865,12 +870,15 @@ class TestResolveEmbedKeys:
             ]
 
             # Should NOT raise - error is logged and processing continues
-            result = await resolve_embed_keys(session, html_body, "n1234567890ab")
+            resolution = await resolve_embed_keys(session, html_body, "n1234567890ab")
+            result = resolution.html
 
             # First embed keeps original key (failed), second is replaced (succeeded)
             assert 'embedded-content-key="embrandom1"' in result  # unchanged
             assert 'embedded-content-key="embserverkey2"' in result  # replaced
             assert mock_fetch.call_count == 2
+            # The failed URL is reported to the caller (FR-007)
+            assert resolution.failed_urls == ["https://note.com/user/n/nfailarticle"]
 
     @pytest.mark.asyncio
     async def test_resolve_note_embed_uses_correct_api(self) -> None:
@@ -899,7 +907,7 @@ class TestResolveEmbedKeys:
         with patch("note_mcp.api.embeds.fetch_embed_key") as mock_fetch:
             mock_fetch.return_value = ("embnoteserver123", "<div>note preview</div>")
 
-            result = await resolve_embed_keys(session, html_body, "narticlekey")
+            result = (await resolve_embed_keys(session, html_body, "narticlekey")).html
 
             # Verify the key was replaced
             assert 'embedded-content-key="embnoteserver123"' in result
@@ -951,7 +959,7 @@ class TestResolveEmbedKeys:
                 ("embntserver", "<div>note</div>"),
             ]
 
-            result = await resolve_embed_keys(session, html_body, "narticlekey")
+            result = (await resolve_embed_keys(session, html_body, "narticlekey")).html
 
             # All embeds should be resolved
             assert 'embedded-content-key="embytserver"' in result
@@ -1555,7 +1563,7 @@ class TestResolveEmbedKeysZenn:
         with patch("note_mcp.api.embeds.fetch_embed_key") as mock_fetch:
             mock_fetch.return_value = ("embzennserver123", "<div>Zenn preview</div>")
 
-            result = await resolve_embed_keys(session, html_body, "n1234567890ab")
+            result = (await resolve_embed_keys(session, html_body, "n1234567890ab")).html
 
             # Verify the key was replaced
             assert 'embedded-content-key="embzennserver123"' in result
@@ -1979,7 +1987,7 @@ class TestResolveEmbedKeysGitHubRepo:
         with patch("note_mcp.api.embeds.fetch_embed_key") as mock_fetch:
             mock_fetch.return_value = ("embreposerver123", "<div>GitHub preview</div>")
 
-            result = await resolve_embed_keys(session, html_body, "n1234567890ab")
+            result = (await resolve_embed_keys(session, html_body, "n1234567890ab")).html
 
             # Verify the key was replaced
             assert 'embedded-content-key="embreposerver123"' in result
@@ -2295,7 +2303,7 @@ class TestResolveEmbedKeysGoogleSlides:
         with patch("note_mcp.api.embeds.fetch_embed_key") as mock_fetch:
             mock_fetch.return_value = ("embslidesserver123", "<div>Google Slides preview</div>")
 
-            result = await resolve_embed_keys(session, html_body, "n1234567890ab")
+            result = (await resolve_embed_keys(session, html_body, "n1234567890ab")).html
 
             # Verify the key was replaced
             assert 'embedded-content-key="embslidesserver123"' in result
@@ -2543,7 +2551,7 @@ class TestResolveEmbedKeysSpeakerDeck:
         with patch("note_mcp.api.embeds.fetch_embed_key") as mock_fetch:
             mock_fetch.return_value = ("embspeakerdeckserver", "<div>SpeakerDeck preview</div>")
 
-            result = await resolve_embed_keys(session, html_body, "n1234567890ab")
+            result = (await resolve_embed_keys(session, html_body, "n1234567890ab")).html
 
             # Verify the key was replaced
             assert 'embedded-content-key="embspeakerdeckserver"' in result
@@ -2809,7 +2817,7 @@ class TestResolveEmbedKeysQiita:
         with patch("note_mcp.api.embeds.fetch_embed_key") as mock_fetch:
             mock_fetch.return_value = ("embqiitaserver123", "<div>Qiita preview</div>")
 
-            result = await resolve_embed_keys(session, html_body, "n1234567890ab")
+            result = (await resolve_embed_keys(session, html_body, "n1234567890ab")).html
 
             # Verify the key was replaced
             assert 'embedded-content-key="embqiitaserver123"' in result
@@ -3095,7 +3103,7 @@ class TestResolveEmbedKeysConnpass:
                 "<div>connpass preview</div>",
             )
 
-            result = await resolve_embed_keys(session, html_body, "n1234567890ab")
+            result = (await resolve_embed_keys(session, html_body, "n1234567890ab")).html
 
             # Verify the key was replaced
             assert 'embedded-content-key="embconnpassserver123"' in result
@@ -3105,3 +3113,49 @@ class TestResolveEmbedKeysConnpass:
                 "https://fin-py.connpass.com/event/381982/",
                 "n1234567890ab",
             )
+
+
+class TestResolveEmbedKeysFailedUrls:
+    """resolve_embed_keys が失敗した URL をすべて返す（Issue #282、FR-007）."""
+
+    @staticmethod
+    def _figure(url: str, key: str) -> str:
+        return f'<figure data-src="{url}" embedded-service="youtube" embedded-content-key="{key}"></figure>'
+
+    @pytest.mark.asyncio
+    async def test_all_embeds_fail(self) -> None:
+        import time
+        from unittest.mock import patch
+
+        from note_mcp.api.embeds import EmbedResolution, resolve_embed_keys
+        from note_mcp.models import ErrorCode, NoteAPIError, Session
+
+        session = Session(cookies={}, user_id="1", username="u", created_at=int(time.time()))
+        urls = ["https://www.youtube.com/watch?v=a", "https://www.youtube.com/watch?v=b"]
+        html_body = "".join(self._figure(u, f"embrandom{i}") for i, u in enumerate(urls))
+
+        with patch("note_mcp.api.embeds.fetch_embed_key") as mock_fetch:
+            mock_fetch.side_effect = NoteAPIError(code=ErrorCode.API_ERROR, message="failed")
+            resolution = await resolve_embed_keys(session, html_body, "n1234567890ab")
+
+        assert isinstance(resolution, EmbedResolution)
+        assert resolution.html == html_body
+        assert resolution.failed_urls == urls
+
+    @pytest.mark.asyncio
+    async def test_success_has_no_failed_urls(self) -> None:
+        import time
+        from unittest.mock import patch
+
+        from note_mcp.api.embeds import resolve_embed_keys
+        from note_mcp.models import Session
+
+        session = Session(cookies={}, user_id="1", username="u", created_at=int(time.time()))
+        html_body = self._figure("https://www.youtube.com/watch?v=a", "embrandom0")
+
+        with patch("note_mcp.api.embeds.fetch_embed_key") as mock_fetch:
+            mock_fetch.return_value = ("embserver0", "<iframe></iframe>")
+            resolution = await resolve_embed_keys(session, html_body, "n1234567890ab")
+
+        assert resolution.failed_urls == []
+        assert 'embedded-content-key="embserver0"' in resolution.html

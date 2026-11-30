@@ -11,15 +11,35 @@ import json
 import logging
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    from note_mcp.models import Session
+from note_mcp.models import ErrorCode, NoteAPIError, Session
 
 logger = logging.getLogger(__name__)
 
 # Default session filename
 SESSION_FILENAME = "session.json"
+
+
+def corrupted_session_error(location: str, cause: Exception) -> NoteAPIError:
+    """Build the error for a stored session that exists but cannot be used.
+
+    Shared by the file and keyring backends so both report the same way.
+
+    Args:
+        location: Where the session is stored (file path or keyring service name).
+        cause: The underlying read or parse error.
+
+    Returns:
+        NoteAPIError with code SESSION_CORRUPTED and recovery steps.
+    """
+    return NoteAPIError(
+        code=ErrorCode.SESSION_CORRUPTED,
+        message=(
+            f"保存済みのセッションが壊れています（{location}）: {cause}。"
+            "note_logoutで削除してから、note_loginでログインし直してください。"
+        ),
+        details={"location": location},
+    )
 
 
 def _get_default_data_dir() -> Path:
@@ -89,7 +109,12 @@ class FileBasedSessionManager:
         """Load session from JSON file.
 
         Returns:
-            Session object if found and valid, None otherwise
+            Session object, or None when no session file exists.
+
+        Raises:
+            NoteAPIError: SESSION_CORRUPTED if the file exists but cannot be
+                read or does not hold a valid session (Issue #282). Treating
+                it as "not logged in" would hide the broken file.
         """
         if not self.session_file.exists():
             logger.debug("No session file found")
@@ -98,43 +123,27 @@ class FileBasedSessionManager:
         try:
             with open(self.session_file, encoding="utf-8") as f:
                 session_data = json.load(f)
-
-            # Import here to avoid circular imports
-            from note_mcp.models import Session
-
             return Session(**session_data)
-        except json.JSONDecodeError as e:
-            # File is corrupted - distinct from "no session"
-            logger.error(f"Session file corrupted (invalid JSON): {e}")
-            logger.info(f"Consider deleting corrupted file: {self.session_file}")
-            return None
-        except (TypeError, ValueError) as e:
-            # Invalid data structure
-            logger.error(f"Session file has invalid data structure: {e}")
-            logger.info(f"Consider deleting invalid file: {self.session_file}")
-            return None
-        except OSError as e:
-            logger.warning(f"Failed to read session file: {e}")
-            return None
+        except (OSError, TypeError, ValueError) as e:
+            # json.JSONDecodeError and pydantic.ValidationError are ValueError subclasses
+            raise corrupted_session_error(str(self.session_file), e) from e
 
-    def clear(self) -> bool:
+    def clear(self) -> None:
         """Clear session by deleting the session file.
 
-        Returns:
-            True if session was cleared successfully, False if deletion failed.
-            Returns True if no session file exists (nothing to clear).
+        The file is deleted without reading it, so a corrupted file can be
+        cleared too. Does nothing if no session file exists.
+
+        Raises:
+            OSError: If the file exists but cannot be deleted. A session left
+                on disk after logout is a security concern, so it is not ignored.
         """
         if not self.session_file.exists():
             logger.debug("No session file to clear")
-            return True
+            return
 
-        try:
-            self.session_file.unlink()
-            logger.debug(f"Session file deleted: {self.session_file}")
-            return True
-        except OSError as e:
-            logger.error(f"Failed to delete session file (security concern): {e}")
-            return False
+        self.session_file.unlink()
+        logger.debug(f"Session file deleted: {self.session_file}")
 
     def has_session(self) -> bool:
         """Check if a session file exists.

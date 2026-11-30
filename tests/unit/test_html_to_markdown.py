@@ -3,6 +3,8 @@
 Tests for html_to_markdown function that converts note.com HTML format back to Markdown.
 """
 
+import pytest
+
 from note_mcp.utils.html_to_markdown import html_to_markdown
 from note_mcp.utils.markdown_to_html import markdown_to_html
 
@@ -421,3 +423,36 @@ y = 2
         assert "->" not in result
         assert "<-" not in result
         assert "通常のテキスト" in result
+
+
+class TestListConversionCompleteness:
+    """リストの数による上限を設けず、進まないときは例外で止める（Issue #282、FR-008）."""
+
+    def test_more_than_100_top_level_lists_are_all_converted(self) -> None:
+        html = "".join(f"<ul><li>item{i}</li></ul>" for i in range(105))
+
+        result = html_to_markdown(html)
+
+        for i in range(105):
+            assert f"- item{i}" in result
+        assert "<ul" not in result
+
+    def test_no_progress_raises_with_location(self) -> None:
+        from unittest.mock import patch
+
+        from note_mcp.models import ErrorCode, NoteAPIError
+
+        html = "<p>before</p><ul><li>stuck</li></ul>"
+
+        # A converter that leaves the list in place simulates a conversion that makes no progress.
+        with (
+            patch(
+                "note_mcp.utils.html_to_markdown._convert_list", side_effect=lambda content, **_: f"<ul>{content}</ul>"
+            ),
+            pytest.raises(NoteAPIError) as exc_info,
+        ):
+            html_to_markdown(html)
+
+        assert exc_info.value.code is ErrorCode.CONVERSION_FAILED
+        assert "<ul><li>stuck</li></ul>" in exc_info.value.message
+        assert "位置" in exc_info.value.message

@@ -35,6 +35,7 @@ import html
 import logging
 import re
 import uuid
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from note_mcp.api.client import NoteAPIClient
@@ -411,11 +412,26 @@ _EMBED_FIGURE_PATTERN = re.compile(
 )
 
 
+@dataclass(frozen=True)
+class EmbedResolution:
+    """Result of resolving embed keys in an article body.
+
+    Attributes:
+        html: HTML body with resolved keys. Embeds that failed keep their
+            placeholder keys.
+        failed_urls: URLs of embeds whose server key could not be fetched,
+            in body order. The caller must report them to the user (FR-007).
+    """
+
+    html: str
+    failed_urls: list[str]
+
+
 async def resolve_embed_keys(
     session: Session,
     html_body: str,
     article_key: str,
-) -> str:
+) -> EmbedResolution:
     """Replace random embed keys with server-registered keys.
 
     Finds all <figure> elements with embedded-content-key attribute and
@@ -424,8 +440,9 @@ async def resolve_embed_keys(
     This function should be called after markdown_to_html() conversion
     and before saving the article body to note.com.
 
-    Issue #121: API errors for individual embeds are logged and skipped,
-    allowing other embeds to be processed successfully.
+    Issue #121: an API error for one embed does not stop the others.
+    Issue #282: the URLs that failed are returned so the caller can report
+    them; they are not only logged.
 
     Args:
         session: Authenticated session with valid cookies.
@@ -434,17 +451,13 @@ async def resolve_embed_keys(
                      (e.g., "n1234567890ab").
 
     Returns:
-        HTML body with embed keys replaced by server-registered keys.
-        Embeds that fail to resolve keep their original placeholder keys.
+        EmbedResolution with the updated HTML and the URLs that failed.
     """
     # Find all embed figures in the HTML
     matches = list(_EMBED_FIGURE_PATTERN.finditer(html_body))
 
-    if not matches:
-        # No embeds found, return unchanged
-        return html_body
-
     result = html_body
+    failed_urls: list[str] = []
 
     # Process each embed figure
     for match in matches:
@@ -468,8 +481,8 @@ async def resolve_embed_keys(
                 f'embedded-content-key="{server_key}"',
             )
         except NoteAPIError as e:
-            # Log warning and continue processing other embeds
+            # Keep the placeholder key and report the URL; other embeds still resolve.
             logger.warning("Embed key fetch failed for %s: %s", url, e.message)
-            # Original placeholder key is preserved
+            failed_urls.append(url)
 
-    return result
+    return EmbedResolution(html=result, failed_urls=failed_urls)
