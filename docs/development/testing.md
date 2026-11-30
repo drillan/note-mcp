@@ -9,6 +9,7 @@ note-mcpのテスト戦略と実行方法について説明します。
 | ユニットテスト | `tests/unit/` | 個別モジュールの単体テスト |
 | 統合テスト | `tests/integration/` | 複数モジュール間の結合テスト |
 | E2Eテスト | `tests/e2e/` | 実環境でのエンドツーエンドテスト |
+| ゴールデンテスト | `tests/golden/` | Markdown ↔ HTML 変換とローカル画像の検出の入力と出力の組（詳細: `tests/golden/cases/README.md`） |
 
 ## テストの実行
 
@@ -37,6 +38,18 @@ uv run pytest -m "not requires_auth"
 # Dockerが必要なテストをスキップ
 uv run pytest -m "not docker"
 ```
+
+## ゴールデンテスト
+
+変換の規則ごとに、入力と記録した出力の組を `tests/golden/cases/` に置いています。変換処理を整理するときは、出力が 1 つも変わらないことをこのテストで確認します。
+
+```bash
+uv run pytest tests/golden
+# 入力だけを置いた新しいケースの、期待する出力を記録する（記録後に中身を確認する）
+uv run python -m tests.golden.golden record markdown_to_html
+```
+
+記録した出力には、今の変換の欠陥（内容が欠けるもの）も含まれます。一覧は `tests/golden/cases/README.md` にあります。
 
 ## E2Eテスト
 

@@ -44,3 +44,6 @@ jobs:
 
       - name: Run contract tests
         run: uv run pytest tests/contract -v --tb=short
+
+      - name: Run golden tests
+        run: uv run pytest tests/golden -v --tb=short
