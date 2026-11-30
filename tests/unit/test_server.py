@@ -670,3 +670,54 @@ class TestNotePublishArticle:
 
             # Result should contain error message
             assert "ファイル解析エラー" in result
+
+
+class TestNoteCreateFromFileImageCaption:
+    """note_create_from_file uploads captioned local images and keeps the caption (Issue #273)."""
+
+    @pytest.mark.asyncio
+    async def test_captioned_local_image_is_uploaded_and_caption_kept(self, tmp_path: Path) -> None:
+        """The image is uploaded, its path replaced, and the caption reaches figcaption."""
+        from note_mcp.utils.markdown_to_html import markdown_to_html
+
+        md_file = tmp_path / "test.md"
+        md_file.write_text('# Test\n\n![説明](./test.png "キャプション")\n', encoding="utf-8")
+        test_image = tmp_path / "test.png"
+        test_image.write_bytes(b"fake png data")
+
+        uploaded_url = "https://assets.st-note.com/uploaded.png"
+        mock_article = Article(
+            id="123456789",
+            key="n1234567890ab",
+            title="Test",
+            status=ArticleStatus.DRAFT,
+            body="",
+        )
+        mock_upload_result = Image(
+            key="uploaded_key",
+            url=uploaded_url,
+            original_path=str(test_image),
+            uploaded_at=1234567890,
+            image_type=ImageType.BODY,
+        )
+
+        with (
+            patch("note_mcp.server._session_manager") as mock_session_manager,
+            patch("note_mcp.server.create_draft", new_callable=AsyncMock) as mock_create,
+            patch("note_mcp.server.upload_body_image", new_callable=AsyncMock) as mock_upload,
+            patch("note_mcp.server.update_article", new_callable=AsyncMock) as mock_update,
+        ):
+            mock_session_manager.load.return_value = MagicMock()
+            mock_create.return_value = mock_article
+            mock_upload.return_value = mock_upload_result
+
+            from note_mcp.server import note_create_from_file
+
+            result = await note_create_from_file.fn(str(md_file), upload_images=True)
+
+            mock_upload.assert_called_once()
+            assert mock_upload.call_args[0][1] == str(test_image)
+            updated_body = mock_update.call_args[0][2].body
+            assert f'![説明]({uploaded_url} "キャプション")' in updated_body
+            assert "<figcaption>キャプション</figcaption>" in markdown_to_html(updated_body)
+            assert "アップロードした画像: 1件" in result

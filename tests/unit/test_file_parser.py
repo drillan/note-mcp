@@ -577,3 +577,39 @@ Body content.
         )
 
         assert article.eyecatch == eyecatch_path
+
+
+class TestLocalImageCaption:
+    """Local images with a Markdown title (caption) are detected and replaced (Issue #273)."""
+
+    def test_detect_image_with_caption(self, tmp_path: Path) -> None:
+        """The caption is not part of the detected path."""
+        from note_mcp.utils.file_parser import parse_markdown_file
+
+        md_file = tmp_path / "test.md"
+        md_file.write_text('# Title\n\n![説明](./images/a.png "キャプション")\n', encoding="utf-8")
+
+        result = parse_markdown_file(md_file)
+
+        assert len(result.local_images) == 1
+        assert result.local_images[0].markdown_path == "./images/a.png"
+        assert result.local_images[0].alt_text == "説明"
+        assert result.local_images[0].absolute_path == tmp_path / "images" / "a.png"
+
+    def test_replace_local_image_path_keeps_caption(self) -> None:
+        """Replacing the path keeps the caption as written."""
+        from note_mcp.utils.file_parser import replace_local_image_path
+
+        body = '![説明](./images/a.png "キャプション")\n\n![b](./images/b.png)'
+
+        result = replace_local_image_path(body, "./images/a.png", "https://assets.st-note.com/a.png")
+
+        assert result == '![説明](https://assets.st-note.com/a.png "キャプション")\n\n![b](./images/b.png)'
+
+    def test_replace_local_image_path_without_caption(self) -> None:
+        """Images without a caption are replaced as before."""
+        from note_mcp.utils.file_parser import replace_local_image_path
+
+        result = replace_local_image_path("![b](./images/b.png)", "./images/b.png", "https://assets.st-note.com/b.png")
+
+        assert result == "![b](https://assets.st-note.com/b.png)"

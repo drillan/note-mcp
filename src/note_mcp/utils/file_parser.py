@@ -53,8 +53,12 @@ class ParsedArticle:
 # Pattern to match YAML frontmatter (must start at beginning of file)
 FRONTMATTER_PATTERN = re.compile(r"^---\n(.*?)\n---\n?", re.DOTALL)
 
-# Pattern to match Markdown images: ![alt](path)
-IMAGE_PATTERN = re.compile(r"!\[([^\]]*)\]\(([^)]+)\)")
+# Optional Markdown image title (caption), e.g. ![alt](./a.png "caption")
+_IMAGE_TITLE = r'(?:\s+"[^"]*")?'
+
+# Pattern to match Markdown images: ![alt](path) or ![alt](path "title")
+# Group 1: alt text, group 2: path (the title is excluded from the path)
+IMAGE_PATTERN = re.compile(r"!\[([^\]]*)\]\(\s*(\S+?)" + _IMAGE_TITLE + r"\s*\)")
 
 # Patterns that indicate a URL (not a local file)
 URL_PREFIXES = ("http://", "https://", "data:")
@@ -312,3 +316,18 @@ def _detect_local_images(body: str, base_dir: Path) -> list[LocalImage]:
         )
 
     return images
+
+
+def replace_local_image_path(body: str, markdown_path: str, url: str) -> str:
+    """Replace a local image path in Markdown image syntax, keeping any title (caption).
+
+    Args:
+        body: The Markdown body content
+        markdown_path: The image path as written in Markdown (LocalImage.markdown_path)
+        url: The URL to put in place of the path
+
+    Returns:
+        Markdown body with the image path replaced
+    """
+    pattern = re.compile(r"(!\[[^\]]*\]\(\s*)" + re.escape(markdown_path) + r"(" + _IMAGE_TITLE + r"\s*\))")
+    return pattern.sub(lambda match: match.group(1) + url + match.group(2), body)

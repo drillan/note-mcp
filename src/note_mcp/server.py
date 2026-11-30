@@ -28,7 +28,7 @@ from note_mcp.browser.preview import show_preview
 from note_mcp.decorators import handle_api_error, require_session
 from note_mcp.investigator import register_investigator_tools
 from note_mcp.models import ArticleInput, ArticleStatus, NoteAPIError, Session
-from note_mcp.utils.file_parser import parse_markdown_file
+from note_mcp.utils.file_parser import parse_markdown_file, replace_local_image_path
 
 # Create MCP server instance
 mcp = FastMCP("note-mcp")
@@ -591,9 +591,10 @@ async def note_create_from_file(
                             str(img.absolute_path),
                             article.id,
                         )
-                        updated_body = updated_body.replace(
-                            f"({img.markdown_path})",
-                            f"({upload_result.url})",
+                        updated_body = replace_local_image_path(
+                            updated_body,
+                            img.markdown_path,
+                            upload_result.url,
                         )
                         uploaded_count += 1
                     except NoteAPIError as e:

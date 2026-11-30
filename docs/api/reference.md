@@ -439,7 +439,7 @@ tags:
 
 **画像の処理**
 
-`upload_images: true`の場合、ローカル画像パス（`![alt](./images/photo.png)`）は自動的にアップロードされ、URLに置き換えられます。
+`upload_images: true`の場合、ローカル画像パス（`![alt](./images/photo.png)`）は自動的にアップロードされ、URLに置き換えられます。`![alt](./images/photo.png "キャプション")` のようにタイトルを付けると、置き換え後もキャプションとして残ります。
 
 **戻り値**
 
