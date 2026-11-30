@@ -7,7 +7,7 @@ including session management, article handling, and error types.
 from __future__ import annotations
 
 import time
-from enum import Enum
+from enum import StrEnum
 
 from pydantic import BaseModel
 
@@ -44,7 +44,7 @@ class Session(BaseModel):
         return time.time() > self.expires_at
 
 
-class ArticleStatus(str, Enum):
+class ArticleStatus(StrEnum):
     """Article publication status."""
 
     DRAFT = "draft"
@@ -53,7 +53,7 @@ class ArticleStatus(str, Enum):
     DELETED = "deleted"
 
 
-class ImageType(str, Enum):
+class ImageType(StrEnum):
     """Image upload type.
 
     Determines which note.com API endpoint to use for image upload.
@@ -204,7 +204,7 @@ class BrowserArticleResult(BaseModel):
     debug_info: str | None = None
 
 
-class ErrorCode(str, Enum):
+class ErrorCode(StrEnum):
     """Error codes for note-mcp API errors."""
 
     NOT_AUTHENTICATED = "not_authenticated"

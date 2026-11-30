@@ -544,6 +544,12 @@ uv run ruff check .
 
 # Run type checker
 uv run mypy .
+
+# Check ast-grep rules (rules/)
+uv run ast-grep scan
+
+# Run E2E tests on the dev account (see docs/development/testing.md)
+NOTE_MCP_E2E_DEV_USER=<dev account> scripts/run_e2e_dev.sh <dev data dir>
 ```
 
 E2Eテストの詳細は[テストガイド](docs/development/testing.md)を参照してください。

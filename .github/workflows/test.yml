@@ -36,6 +36,11 @@ jobs:
       - name: Run type checker
         run: uv run mypy .
 
+      - name: Check rules with ast-grep
+        run: |
+          uv run ast-grep test
+          uv run ast-grep scan
+
       - name: Run unit tests
         run: uv run pytest tests/unit -v --tb=short
 

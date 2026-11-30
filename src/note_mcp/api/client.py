@@ -235,39 +235,38 @@ class NoteAPIClient:
                 message=with_note_error("Authentication required. Please log in first."),
                 details={"status_code": status},
             )
-        elif status == 403:
+        if status == 403:
             raise NoteAPIError(
                 code=ErrorCode.API_ERROR,
                 message=with_note_error("Access denied."),
                 details={"status_code": status, "response": response.text},
             )
-        elif status == 404:
+        if status == 404:
             raise NoteAPIError(
                 code=ErrorCode.ARTICLE_NOT_FOUND,
                 message=with_note_error("Resource not found."),
                 details={"status_code": status, "response": response.text},
             )
-        elif status == 429:
+        if status == 429:
             raise NoteAPIError(
                 code=ErrorCode.RATE_LIMITED,
                 message=with_note_error("Rate limit exceeded. Please wait before making more requests."),
                 details={"status_code": status},
             )
-        elif status >= 500:
+        if status >= 500:
             raise NoteAPIError(
                 code=ErrorCode.API_ERROR,
                 message=with_note_error("Server error. Please try again later."),
                 details={"status_code": status, "response": response.text},
             )
-        else:
-            # Include response text in error message for debugging
-            raise NoteAPIError(
-                code=ErrorCode.API_ERROR,
-                message=with_note_error(
-                    f"API request failed with status {status}. Response: {response.text[:_ERROR_BODY_LIMIT]}"
-                ),
-                details={"status_code": status, "response": response.text},
-            )
+        # Include response text in error message for debugging
+        raise NoteAPIError(
+            code=ErrorCode.API_ERROR,
+            message=with_note_error(
+                f"API request failed with status {status}. Response: {response.text[:_ERROR_BODY_LIMIT]}"
+            ),
+            details={"status_code": status, "response": response.text},
+        )
 
     async def get(
         self,

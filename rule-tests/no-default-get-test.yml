@@ -1,0 +1,14 @@
+id: no-default-get
+valid:
+  # Internal lookup tables (UPPER_CASE constants) are not note.com responses
+  - CONTENT_TYPE_MAP.get(path.suffix.lower(), "application/octet-stream")
+  # Without a default the caller handles None explicitly
+  - data.get("key")
+  # HTTP GET with keyword arguments
+  - await client.get("/v2/note_list/contents", params=params)
+  - cookie["name"]
+invalid:
+  - data.get("key", "")
+  - response.get("data", {}).get("id")
+  - item.get("status", None)
+  - note.get("hashtags", [])

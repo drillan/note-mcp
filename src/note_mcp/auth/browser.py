@@ -66,9 +66,10 @@ def extract_session_cookies(cookies: list[dict[str, Any]]) -> dict[str, str]:
 
     all_cookies = REQUIRED_COOKIES + OPTIONAL_COOKIES
     for cookie in cookies:
-        name = cookie.get("name", "")
+        # Playwright always sets name and value; a missing one is an error, not an empty session
+        name = cookie["name"]
         if name in all_cookies:
-            result[name] = cookie.get("value", "")
+            result[name] = cookie["value"]
 
     # Validate required cookies only
     for required_cookie in REQUIRED_COOKIES:
@@ -347,13 +348,11 @@ async def login_with_browser(
     logger.info(f"Found {len(final_cookies)} cookies")
 
     # Log cookie names for debugging
-    cookie_names = [c.get("name", "") for c in final_cookies]
+    cookie_names = [c["name"] for c in final_cookies]
     logger.info(f"Cookie names: {cookie_names}")
 
     # Convert Cookie objects to dicts for extraction
-    final_cookie_dicts: list[dict[str, Any]] = [
-        {"name": c.get("name", ""), "value": c.get("value", "")} for c in final_cookies
-    ]
+    final_cookie_dicts: list[dict[str, Any]] = [{"name": c["name"], "value": c["value"]} for c in final_cookies]
     cookies = extract_session_cookies(final_cookie_dicts)
 
     # Extract XSRF token for API calls

@@ -1,0 +1,22 @@
+id: no-default-get
+language: python
+severity: error
+message: 既定値付きの .get で読まないでください。note.com の応答は responses.py のモデルで検証してから読みます
+note: |
+  既定値は、note.com の応答の形が変わったことを隠します（spec FR-021）。
+  応答なら parse_response でモデルにしてから属性で読み、必須でない項目はモデルで省略可能にします。
+  内部の対応表（大文字の定数）は対象外です。
+rule:
+  pattern: $OBJ.get($KEY, $DEFAULT)
+constraints:
+  # client.get(path, params=...) is an HTTP GET, not a dict read
+  DEFAULT:
+    not:
+      kind: keyword_argument
+  OBJ:
+    not:
+      regex: ^[A-Z][A-Z0-9_]*$
+files:
+  - src/note_mcp/api/**/*.py
+  - src/note_mcp/auth/browser.py
+  - src/note_mcp/models.py
