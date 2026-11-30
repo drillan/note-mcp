@@ -147,7 +147,8 @@ More content after the image.
 def md_with_math(tmp_path: Path) -> Path:
     """数式を含むMarkdownファイルを作成。
 
-    インライン数式とディスプレイ数式の両方を含む。
+    文中のインライン数式と、単独の段落に置いた数式の両方を含む。
+    note.comが表示するのは $${...}$$ 形式だけなので、どちらもこの形式で書く。
     """
     content = """---
 title: "[E2E-TEST] Article with Math"
@@ -162,11 +163,11 @@ This article demonstrates math formulas.
 
 The famous equation $${E = mc^2}$$ shows mass-energy equivalence.
 
-## Display Math
+## Standalone Math
 
 The quadratic formula:
 
-$$x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}$$
+$${x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}}$$
 
 More content after math.
 """
