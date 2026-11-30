@@ -43,7 +43,6 @@ from fastmcp import FastMCP
 
 mcp = FastMCP("note-mcp")
 
-
 @mcp.tool()
 async def note_login(timeout: int = 300) -> str:
     """note.comにログインします。"""

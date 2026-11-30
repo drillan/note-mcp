@@ -116,7 +116,7 @@ FR-009（ハイブリッドアプローチ）の具体化。**ユーザーがモ
 {
     "success": false,
     "error": "SESSION_EXPIRED",
-    "message": "セッションの有効期限が切れました。note_loginツールを実行して再ログインしてください。",
+    "message": "セッションの有効期限が切れました。note_loginツールを実行して再ログインしてください。"
 }
 ```
 
@@ -134,7 +134,6 @@ FR-009（ハイブリッドアプローチ）の具体化。**ユーザーがモ
 ```python
 try:
     import keyring
-
     keyring.get_password("test", "test")  # バックエンド確認
 except keyring.errors.NoKeyringError as e:
     # 明確なエラーメッセージで原因究明を支援

@@ -350,24 +350,24 @@ sphinx-build -M html docs docs/_build
 
 ```python
 # Project info
-project = "{{PROJECT_NAME}}"
-language = "ja"  # または 'en'
+project = '{{PROJECT_NAME}}'
+language = 'ja'  # または 'en'
 
 # Extensions
 extensions = [
-    "myst_parser",  # Markdown support
-    "sphinx.ext.autodoc",  # Auto-generate docs from docstrings
-    "sphinx.ext.napoleon",  # Google-style docstrings
-    "sphinxcontrib.mermaid",  # Mermaid diagrams
+    'myst_parser',           # Markdown support
+    'sphinx.ext.autodoc',    # Auto-generate docs from docstrings
+    'sphinx.ext.napoleon',   # Google-style docstrings
+    'sphinxcontrib.mermaid', # Mermaid diagrams
 ]
 
 # MyST configuration
 myst_enable_extensions = [
-    "colon_fence",
-    "substitution",
-    "tasklist",
-    "attrs_inline",
-    "deflist",
+    'colon_fence',
+    'substitution',
+    'tasklist',
+    'attrs_inline',
+    'deflist',
 ]
 ```
 

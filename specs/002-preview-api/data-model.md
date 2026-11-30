@@ -38,7 +38,6 @@ class PreviewAccessToken(BaseModel):
         article_key: Article key (e.g., "n1234567890ab")
         created_at: Token creation timestamp (Unix timestamp)
     """
-
     token: str
     article_key: str
     created_at: int
@@ -109,7 +108,6 @@ class PreviewHTMLResult(BaseModel):
         fetched_at: Fetch timestamp (Unix timestamp)
         content_length: HTML content length in bytes
     """
-
     html: str
     article_key: str
     fetched_at: int

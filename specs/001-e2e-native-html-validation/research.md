@@ -107,7 +107,6 @@ if has_more_content:
 ```python
 # tests/e2e/test_native_html_validation.py
 
-
 class TestNativeHeadingConversion:
     """ネイティブ見出し変換テスト"""
 
@@ -120,22 +119,16 @@ class TestNativeHeadingConversion:
         result = await validator.validate_heading(2, "テスト見出し")
         assert result.success
 
-
 class TestNativeStrikethroughConversion:
     """ネイティブ打消し線変換テスト"""
-
     ...
-
 
 class TestNativeCodeBlockConversion:
     """ネイティブコードブロック変換テスト"""
-
     ...
-
 
 class TestNativeAlignmentConversion:
     """ネイティブテキスト配置変換テスト"""
-
     ...
 ```
 

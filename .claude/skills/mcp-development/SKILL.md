@@ -28,14 +28,11 @@ MCPツールは以下の構造を持つ必要があります：
 from mcp.types import Tool, TextContent
 from pydantic import BaseModel, Field
 
-
 class CreateDraftInput(BaseModel):
     """下書き作成の入力パラメータ"""
-
     title: str = Field(..., description="記事のタイトル")
     body: str = Field(..., description="記事の本文（Markdown形式）")
     tags: list[str] | None = Field(None, description="記事のタグ一覧")
-
 
 # ツール定義
 create_draft_tool = Tool(
@@ -56,10 +53,8 @@ create_draft_tool = Tool(
 ```python
 from pydantic import BaseModel, Field, field_validator
 
-
 class ArticleContent(BaseModel):
     """記事コンテンツのスキーマ"""
-
     title: str = Field(..., min_length=1, max_length=200, description="記事タイトル")
     body: str = Field(..., min_length=1, description="記事本文")
     status: str = Field("draft", pattern="^(draft|published)$", description="記事状態")
@@ -80,25 +75,22 @@ MCPエラーは適切な形式で返す必要があります：
 from mcp.types import TextContent, ErrorData
 from mcp.shared.exceptions import McpError
 
-
 class NoteApiError(McpError):
     """note.com API関連のエラー"""
-
     pass
-
 
 class AuthenticationError(NoteApiError):
     """認証エラー"""
-
     def __init__(self, message: str = "認証が必要です"):
         super().__init__(ErrorData(code=-32001, message=message))
 
-
 class SessionExpiredError(NoteApiError):
     """セッション期限切れエラー"""
-
     def __init__(self):
-        super().__init__(ErrorData(code=-32002, message="セッションの有効期限が切れました。再ログインしてください。"))
+        super().__init__(ErrorData(
+            code=-32002,
+            message="セッションの有効期限が切れました。再ログインしてください。"
+        ))
 ```
 
 ## Playwright統合
@@ -108,7 +100,6 @@ class SessionExpiredError(NoteApiError):
 ```python
 from playwright.async_api import async_playwright, Browser, Page
 from contextlib import asynccontextmanager
-
 
 class BrowserManager:
     """ブラウザインスタンスのライフサイクル管理"""
@@ -168,11 +159,9 @@ import json
 
 SERVICE_NAME = "note-mcp"
 
-
 @dataclass
 class Session:
     """セッション情報"""
-
     cookies: dict[str, str]
     user_id: str
     expires_at: datetime
@@ -181,21 +170,17 @@ class Session:
         """セッションが有効かチェック"""
         return datetime.now() < self.expires_at
 
-
 def save_session(session: Session) -> None:
     """セッションをセキュアに保存"""
     keyring.set_password(
         SERVICE_NAME,
         "session",
-        json.dumps(
-            {
-                "cookies": session.cookies,
-                "user_id": session.user_id,
-                "expires_at": session.expires_at.isoformat(),
-            }
-        ),
+        json.dumps({
+            "cookies": session.cookies,
+            "user_id": session.user_id,
+            "expires_at": session.expires_at.isoformat(),
+        })
     )
-
 
 def load_session() -> Session | None:
     """保存されたセッションを読み込み"""

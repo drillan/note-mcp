@@ -87,9 +87,11 @@ mkdocs build
 class StreamingModel:
     """ストリーミング対応のモデル"""
 
-    def __init__(self, model_name: str): ...
+    def __init__(self, model_name: str):
+        ...
 
-    async def stream(self, messages: list[dict]) -> AsyncIterator[str]: ...
+    async def stream(self, messages: list[dict]) -> AsyncIterator[str]:
+        ...
 ```
 
 **スキルの動作**:
@@ -102,11 +104,12 @@ class StreamingModel:
 **変更内容**:
 ```python
 # 変更前
-def __init__(self, model_name: str): ...
-
+def __init__(self, model_name: str):
+    ...
 
 # 変更後
-def __init__(self, model_name: str, timeout: int = 30, max_retries: int = 3): ...
+def __init__(self, model_name: str, timeout: int = 30, max_retries: int = 3):
+    ...
 ```
 
 **スキルの動作**:

@@ -27,7 +27,9 @@ E2Eテストやスクリプト実行時に、環境変数から認証情報を�
 from note_mcp.auth.browser import login_with_browser
 
 # 認証情報を指定して自動ログイン
-session = await login_with_browser(credentials=("username", "password"))
+session = await login_with_browser(
+    credentials=("username", "password")
+)
 ```
 
 環境変数から認証情報を設定する場合：
@@ -151,7 +153,6 @@ export USE_FILE_SESSION=1
 1. Keyringのバックエンドを確認：
    ```python
    import keyring
-
    print(keyring.get_keyring())
    ```
 2. バックエンドが`keyrings.alt.file.PlaintextKeyring`の場合、セキュアなバックエンドをインストールしてください

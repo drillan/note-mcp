@@ -208,7 +208,8 @@ docs: update authentication guide
 すべての関数・メソッドに型アノテーションを付けます：
 
 ```python
-def get_article(article_id: str) -> dict[str, Any]: ...
+def get_article(article_id: str) -> dict[str, Any]:
+    ...
 ```
 
 ### Docstring

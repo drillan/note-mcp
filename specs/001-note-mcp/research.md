@@ -110,7 +110,6 @@ from fastmcp import FastMCP
 
 mcp = FastMCP("note-mcp")
 
-
 @mcp.tool()
 def create_draft(title: str, body: str, tags: list[str] | None = None) -> dict:
     """Create a new draft article on note.com
@@ -128,7 +127,6 @@ def create_draft(title: str, body: str, tags: list[str] | None = None) -> dict:
 ```python
 from fastmcp import ClientError
 
-
 @mcp.tool()
 def update_article(article_id: str, body: str) -> dict:
     """Update an existing article"""
@@ -142,7 +140,6 @@ def update_article(article_id: str, body: str) -> dict:
 #### コンテキストアクセス
 ```python
 from fastmcp import FastMCP, Context
-
 
 @mcp.tool()
 async def process_article(uri: str, ctx: Context):
@@ -179,19 +176,18 @@ playwright install chromium
 ```python
 from playwright.async_api import async_playwright
 
-
 async def login():
     async with async_playwright() as p:
         browser = await p.chromium.launch(headless=False)  # ユーザーが見える
         context = await browser.new_context()
         page = await context.new_page()
 
-        await page.goto("https://note.com/login")
+        await page.goto('https://note.com/login')
         # ユーザーが手動でログイン
-        await page.wait_for_url("**/dashboard", timeout=300000)  # 5分待機
+        await page.wait_for_url('**/dashboard', timeout=300000)  # 5分待機
 
         # セッション保存
-        await context.storage_state(path="session.json")
+        await context.storage_state(path='session.json')
         await browser.close()
 ```
 
@@ -200,7 +196,7 @@ async def login():
 async def with_session():
     async with async_playwright() as p:
         browser = await p.chromium.launch(headless=True)
-        context = await browser.new_context(storage_state="session.json")
+        context = await browser.new_context(storage_state='session.json')
         page = await context.new_page()
         # すでにログイン済み
 ```
@@ -208,7 +204,7 @@ async def with_session():
 #### Cookie抽出（API用）
 ```python
 cookies = await context.cookies()
-cookie_dict = {c["name"]: c["value"] for c in cookies}
+cookie_dict = {c['name']: c['value'] for c in cookies}
 # httpxに渡す
 ```
 
@@ -243,11 +239,13 @@ import json
 
 SERVICE_NAME = "note-mcp"
 
-
 def save_session(session_data: dict) -> None:
     """セッションデータをkeychainに保存"""
-    keyring.set_password(SERVICE_NAME, "session", json.dumps(session_data))
-
+    keyring.set_password(
+        SERVICE_NAME,
+        "session",
+        json.dumps(session_data)
+    )
 
 def load_session() -> dict | None:
     """keychainからセッションデータを読み込み"""
@@ -255,7 +253,6 @@ def load_session() -> dict | None:
     if stored is None:
         return None
     return json.loads(stored)
-
 
 def clear_session() -> None:
     """keychainからセッションデータを削除"""
@@ -268,10 +265,13 @@ def clear_session() -> None:
 #### 保存するセッションデータ
 ```python
 session_data = {
-    "cookies": {"note_gql_auth_token": "xxx", "_note_session_v5": "yyy"},
+    "cookies": {
+        "note_gql_auth_token": "xxx",
+        "_note_session_v5": "yyy"
+    },
     "user_id": "user123",
     "username": "example_user",
-    "expires_at": 1234567890,
+    "expires_at": 1234567890
 }
 ```
 
@@ -300,7 +300,6 @@ uv add markdown-it-py
 ### Key Pattern
 ```python
 from markdown_it import MarkdownIt
-
 
 def markdown_to_html(content: str) -> str:
     """MarkdownをHTMLに変換"""
@@ -334,15 +333,17 @@ uv add httpx
 ```python
 import httpx
 
-
 async def api_client(cookies: dict):
     async with httpx.AsyncClient(
         base_url="https://note.com/api",
         cookies=cookies,
-        headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
+        headers={
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+        }
     ) as client:
         response = await client.post(
-            "/v1/text_notes", json={"name": "Title", "body": "<p>Content</p>", "status": "draft"}
+            "/v1/text_notes",
+            json={"name": "Title", "body": "<p>Content</p>", "status": "draft"}
         )
         return response.json()
 ```
@@ -371,7 +372,6 @@ uv add --dev pytest pytest-asyncio pytest-mcp
 import pytest
 from note_mcp.utils.markdown import markdown_to_html
 
-
 def test_markdown_to_html():
     result = markdown_to_html("# Hello")
     assert "<h1>Hello</h1>" in result
@@ -383,11 +383,14 @@ import pytest
 from fastmcp.client import FastMCPClient
 from note_mcp.server import mcp
 
-
 @pytest.mark.asyncio
 async def test_create_draft():
     async with FastMCPClient(mcp) as client:
-        result = await client.call_tool("create_draft", title="Test", body="# Content")
+        result = await client.call_tool(
+            "create_draft",
+            title="Test",
+            body="# Content"
+        )
         assert "article_id" in result
 ```
 

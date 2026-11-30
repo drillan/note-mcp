@@ -242,17 +242,14 @@ Don't Repeat Yourself - 同じ知識を複数の場所で表現してはなら�
 # 良い例（推奨）
 from pydantic import BaseModel
 
-
 class ArticleContent(BaseModel):
     title: str
     body: str
     tags: list[str] | None = None
 
-
 async def create_draft(content: ArticleContent) -> str:
     """下書きを作成し、記事IDを返す"""
     ...
-
 
 # 悪い例（禁止）
 def create_draft(content):  # 型注釈なし

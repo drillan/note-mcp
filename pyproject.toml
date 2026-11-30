@@ -53,6 +53,8 @@ packages = ["src/note_mcp"]
 line-length = 120
 target-version = "py313"
 exclude = ["tests/manual"]
+# ruff 0.17 also formats Python code blocks in Markdown; docs keep their own layout
+extend-exclude = ["*.md"]
 
 [tool.ruff.lint]
 # BLE/TRY/RET catch swallowed failures and defaults (spec FR-021, research.md R5)
