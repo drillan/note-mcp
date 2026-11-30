@@ -1,6 +1,6 @@
 # 数式機能（部分的サポート）
 
-> **📝 2026-01-04更新**: 調査の結果、`$${formula}$$` 形式（中括弧付き）のみサポートされていることが判明しました。
+> **📝 2026-11-30更新**: 開発用アカウントで書き方を 5 通り試し、表示の仕組みとブロック数式の扱いを現在の note.com に合わせて書き直しました。
 
 ## サポート状況
 
@@ -8,9 +8,9 @@ note-mcpでは**特定の形式**の数式がサポートされています。
 
 ### 対応フォーマット
 
-| 入力形式 | 変換結果 | 状態 |
+| 入力形式 | プレビューでの表示 | 状態 |
 |---------|---------|------|
-| `$${formula}$$` | `<nwc-formula>formula</nwc-formula>` | ✅ 動作 |
+| `$${formula}$$` | KaTeX の数式（インラインの大きさ） | ✅ 動作 |
 | `$$formula$$` | プレーンテキスト | ❌ 未対応 |
 | `$formula$` | プレーンテキスト | ❌ 未対応 |
 
@@ -43,29 +43,40 @@ $${\sum_{n=1}^{\infty} \frac{1}{n^2} = \frac{\pi^2}{6}}$$
 
 1. **Markdown入力**: `$${formula}$$` 形式で数式を記述
 2. **API経由で保存**: プレーンテキストとしてAPIで保存される
-3. **プレビュー/公開時**: note.comのフロントエンドが `<nwc-formula>` に変換
-4. **KaTeXレンダリング**: `<nwc-formula>` のShadow DOM内でKaTeXが描画
+3. **プレビュー/公開時**: note.comがサーバー側でKaTeXの数式に変換する
 
 > **📝 2026-01-12更新 (Issue #117)**: 数式機能がAPI化されました。`$${formula}$$` テキストはAPI経由で保存され、ブラウザ自動化は不要です。
 
-### Shadow DOMレンダリング
+### 出力されるHTML
 
-`<nwc-formula>` はWeb Componentとして実装されており、Shadow DOM内でKaTeXがレンダリングされます：
+2026-11-30時点では、KaTeXの数式が通常のDOMに直接出力されます：
 
 ```html
-<nwc-formula>A = \pi r^2</nwc-formula>
-  └── Shadow Root
-      └── <div id="katex-root">
-          └── <span class="katex">
-              └── <span class="katex-mathml">...</span>
-              └── <span class="katex-html">...</span>
+<p>
+  <span class="katex-root">
+    <span class="katex">
+      <span class="katex-mathml">...</span>
+      <span class="katex-html">...</span>
+    </span>
+  </span>
+</p>
 ```
+
+2026-01の調査時点では、`<nwc-formula>` カスタム要素のShadow DOM内に `.katex` が描画されていました。E2Eテストの `PreviewValidator.validate_math` は、両方の構造を検出します。
 
 ## 制限事項
 
-### ディスプレイ数式
+### ブロック数式（ディスプレイ数式）
 
-現時点では、独立した行に表示されるディスプレイ数式（ブロック数式）の検証が完了していません。インライン数式と同じ `$${formula}$$` 形式が推奨されます。
+独立した行に中央寄せで大きく表示されるブロック数式は、API経由では作れません。2026-11-30に次の書き方を試しましたが、どれもKaTeXのdisplayモードにはなりませんでした。
+
+| 書き方 | 結果 |
+|---|---|
+| `$${formula}$$` を1行に単独で置く | インラインの大きさの数式として表示 |
+| `$$` / `{formula}` / `$$` の3行（中括弧あり） | インラインの大きさの数式として表示（変換で1行になり、上と同じ形になる） |
+| `$$` / `formula` / `$$` の3行（中括弧なし） | プレーンテキスト |
+
+数式を独立した行に置きたい場合は、`$${formula}$$` を単独の段落として書いてください。表示はインラインの大きさになります。noteのエディタでブロック数式を作れるかどうかは未確認です。
 
 ### API経由の挿入
 
@@ -100,7 +111,3 @@ $${E = mc^2}$$
 
 - [note.com公式ヘルプ - 数式記法の使い方](https://www.help-note.com/hc/ja/articles/4410665086873-数式記法の使い方)
 - [KaTeX公式ドキュメント](https://katex.org/docs/support_table.html)
-
-## 調査レポート
-
-詳細な技術調査結果は `debug/output/issue101_report.md` を参照してください。
