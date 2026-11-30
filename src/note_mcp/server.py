@@ -673,7 +673,7 @@ async def note_delete_draft(
             f"  ステータス: {result.status.value}\n\n"
             f"{result.message}"
         )
-    elif isinstance(result, DeleteResult):
+    if isinstance(result, DeleteResult):
         return result.message
 
     return str(result)
@@ -724,7 +724,7 @@ async def note_delete_all_drafts(
         lines.append(result.message)
         return "\n".join(lines)
 
-    elif isinstance(result, BulkDeleteResult):
+    if isinstance(result, BulkDeleteResult):
         if result.total_count == 0:
             return result.message
 

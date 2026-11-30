@@ -48,12 +48,26 @@ mypyで型チェックを行います。
 uv run mypy .
 ```
 
+### ast-grep の検査
+
+ruff で表せない規則を `rules/` に置き、ast-grep で検査します。今は、note.com の応答を読むモジュール（`src/note_mcp/api/`、`src/note_mcp/auth/browser.py`、`src/note_mcp/models.py`）で、既定値付きの `.get(キー, 既定値)` を禁じています（`rules/no-default-get.yml`）。応答は `api/responses.py` のモデルで検証してから読みます。
+
+```bash
+# 規則の検査
+uv run ast-grep scan
+
+# 規則そのもののテスト（rule-tests/）
+uv run ast-grep test
+```
+
+ruff では `BLE`（広すぎる except）・`TRY`（例外の扱い）・`RET`（return の書き方）も有効にしています。`# noqa` で黙らせるときは、理由をコメントに書いてください。
+
 ### コミット前のチェック
 
 すべてのコードはコミット前に以下のチェックを通過する必要があります：
 
 ```bash
-uv run ruff check --fix . && uv run ruff format . && uv run mypy .
+uv run ruff check --fix . && uv run ruff format . && uv run mypy . && uv run ast-grep scan
 ```
 
 ## テスト
@@ -144,7 +158,7 @@ git checkout -b feat/123-your-feature-name
 
 ```bash
 # 品質チェック
-uv run ruff check --fix . && uv run ruff format . && uv run mypy .
+uv run ruff check --fix . && uv run ruff format . && uv run mypy . && uv run ast-grep scan
 
 # テスト
 uv run pytest
@@ -194,8 +208,7 @@ docs: update authentication guide
 すべての関数・メソッドに型アノテーションを付けます：
 
 ```python
-def get_article(article_id: str) -> dict[str, Any]:
-    ...
+def get_article(article_id: str) -> dict[str, Any]: ...
 ```
 
 ### Docstring

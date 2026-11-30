@@ -62,8 +62,11 @@ uv run ruff format .
 # 型チェックの実行
 uv run mypy .
 
+# ast-grep の規則の検査（note.com の応答を既定値付きの .get で読まない）
+uv run ast-grep scan
+
 # コミット前の完全チェック（必須）
-uv run ruff check --fix . && uv run ruff format . && uv run mypy .
+uv run ruff check --fix . && uv run ruff format . && uv run mypy . && uv run ast-grep scan
 ```
 
 設定は `pyproject.toml` に記載されています。
@@ -299,7 +302,7 @@ issue対応時は以下のワークフローに従う。
 - **Runtime**: Python >= 3.11
 - **Package Manager**: uv
 - **Testing**: pytest >= 8.4.1
-- **Linting/Formatting**: ruff >= 0.12.4
+- **Linting/Formatting**: ruff >= 0.17.6（BLE・TRY・RET を含む）、ast-grep >= 0.51.3（`rules/`）
 - **Type Checking**: mypy >= 1.19.1
 - **Documentation**: Sphinx >= 8.2.3, MyST-Parser >= 4.0.1
 

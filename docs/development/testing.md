@@ -117,6 +117,55 @@ uv run pytest tests/e2e/test_markdown_conversion.py -v
 uv run pytest tests/e2e/ -v --tb=short
 ```
 
+### 開発用アカウントでの定期実行
+
+note.com の応答や表示が変わったことに早く気付くため、開発用アカウントで e2e を定期的に走らせます。本番のセッション（キーリング）は CI にも定期実行にも置きません。
+
+`scripts/run_e2e_dev.sh` は、開発用のデータディレクトリにあるファイルのセッションで e2e を走らせます。セッションのユーザーが `NOTE_MCP_E2E_DEV_USER` と違うとき、データディレクトリかユーザー名が指定されていないときは、走らせずに終了コード 2 で止まります。
+
+```bash
+NOTE_MCP_E2E_DEV_USER=<開発用アカウントのユーザー名> scripts/run_e2e_dev.sh <開発用のデータディレクトリ>
+```
+
+出力は `<データディレクトリ>/e2e-logs/e2e-<日時>.log` にも残ります。終了コードは pytest のものです。
+
+週 1 回走らせるには、systemd のユーザータイマーを使います（プロジェクトの外のファイルなので、各自の環境で作ります）。
+
+`~/.config/systemd/user/note-mcp-e2e.service`:
+
+```ini
+[Unit]
+Description=note-mcp e2e on the dev account
+
+[Service]
+Type=oneshot
+Environment=NOTE_MCP_E2E_DEV_USER=<開発用アカウントのユーザー名>
+ExecStart=<リポジトリのパス>/scripts/run_e2e_dev.sh <開発用のデータディレクトリ>
+```
+
+`~/.config/systemd/user/note-mcp-e2e.timer`:
+
+```ini
+[Unit]
+Description=Run note-mcp e2e weekly
+
+[Timer]
+OnCalendar=Mon *-*-* 09:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now note-mcp-e2e.timer
+# 直近の結果
+journalctl --user -u note-mcp-e2e.service -n 50
+```
+
+`uv` が `PATH` に無い環境では、service に `Environment=PATH=...` を足してください。
+
 ### テスト記事のライフサイクル
 
 E2Eテストは以下のパターンで記事を管理します：

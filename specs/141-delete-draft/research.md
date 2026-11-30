@@ -188,6 +188,7 @@ class DeleteResult(BaseModel):
         article_title: 削除対象の記事タイトル
         message: 結果メッセージ
     """
+
     success: bool
     article_id: str
     article_title: str
@@ -213,6 +214,7 @@ class BulkDeleteResult(BaseModel):
         failed_articles: 削除失敗した記事情報リスト
         message: 結果サマリメッセージ
     """
+
     success: bool
     total_count: int
     deleted_count: int

@@ -249,6 +249,7 @@ investigator_start_capture(domain="api.note.com", port=8081)
 
 ```python
 import logging
+
 logging.basicConfig(level=logging.DEBUG)
 ```
 

@@ -229,6 +229,13 @@ class TestExtractSessionCookies:
         with pytest.raises(ValueError, match="session"):
             extract_session_cookies(cookies)
 
+    def test_extract_cookies_without_value_raises(self) -> None:
+        """A session cookie without a value is an error, not an empty session."""
+        cookies = [{"name": "_note_session_v5"}]
+
+        with pytest.raises(KeyError, match="value"):
+            extract_session_cookies(cookies)
+
 
 class TestSessionFlow:
     """Tests for complete session flow."""

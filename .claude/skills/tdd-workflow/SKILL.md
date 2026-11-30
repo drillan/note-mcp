@@ -93,6 +93,7 @@ allowed-tools: Read Edit Write Glob Grep Bash
 # tests/test_auth.py
 import pytest
 
+
 class TestLogin:
     """ログイン機能のテスト"""
 
@@ -129,6 +130,7 @@ class TestLogout:
 import pytest
 from src.auth import login
 
+
 class TestLogin:
     def test_login_success(self) -> None:
         """正常なログインが成功すること"""
@@ -159,13 +161,16 @@ uv run pytest tests/test_auth.py -v
 # src/auth.py
 from dataclasses import dataclass
 
+
 @dataclass
 class LoginResult:
     success: bool
     session_id: str | None
 
+
 class AuthenticationError(Exception):
     pass
+
 
 def login(username: str, password: str) -> LoginResult:
     if password == "wrong_password":

@@ -1,0 +1,26 @@
+id: no-default-get
+snapshots:
+  "data.get(\"key\", \"\")":
+    labels:
+    - source: data.get("key", "")
+      style: primary
+      start: 0
+      end: 19
+  "item.get(\"status\", None)":
+    labels:
+    - source: item.get("status", None)
+      style: primary
+      start: 0
+      end: 24
+  "note.get(\"hashtags\", [])":
+    labels:
+    - source: note.get("hashtags", [])
+      style: primary
+      start: 0
+      end: 24
+  "response.get(\"data\", {}).get(\"id\")":
+    labels:
+    - source: response.get("data", {})
+      style: primary
+      start: 0
+      end: 24

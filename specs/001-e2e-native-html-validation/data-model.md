@@ -17,13 +17,15 @@ from enum import Enum
 
 class TriggerType(Enum):
     """ProseMirror変換トリガータイプ。"""
-    SPACE = " "      # スペースでトリガー
-    ENTER = "\n"     # Enterでトリガー（変換されない）
-    NONE = ""        # トリガーなし
+
+    SPACE = " "  # スペースでトリガー
+    ENTER = "\n"  # Enterでトリガー（変換されない）
+    NONE = ""  # トリガーなし
 
 
 class MarkdownCategory(Enum):
     """Markdown記法カテゴリ。"""
+
     HEADING = "heading"
     STRIKETHROUGH = "strikethrough"
     CODE_BLOCK = "code_block"
@@ -43,6 +45,7 @@ class MarkdownTestCase:
         expected_style: 期待されるスタイル属性（オプション）
         description: テストケースの説明
     """
+
     category: MarkdownCategory
     input_pattern: str
     trigger: TriggerType
@@ -138,6 +141,7 @@ class NativeHTMLValidationResult:
         timestamp: 検証実行時刻
         source: HTMLソース（"native" = note.com生成, "api" = markdown_to_html()生成）
     """
+
     success: bool
     test_case: MarkdownTestCase
     expected_html: str
@@ -168,6 +172,7 @@ class TestSuiteResult:
         failed_count: 失敗数
         duration_seconds: 実行時間（秒）
     """
+
     results: list[NativeHTMLValidationResult]
     duration_seconds: float = 0.0
 
@@ -232,6 +237,7 @@ class EditorState:
         cursor_position: カーソル位置（行, 列）
         content_html: 現在のHTMLコンテンツ
     """
+
     is_focused: bool = False
     cursor_position: tuple[int, int] = (0, 0)
     content_html: str = ""

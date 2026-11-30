@@ -360,8 +360,7 @@ def _convert_stock_notation(content: str) -> str:
     # Japanese stocks: ^5243 → https://money.note.com/companies/5243
     content = _STOCK_JP_PATTERN.sub(r"https://money.note.com/companies/\1", content)
     # US stocks: $GOOG → https://money.note.com/us-companies/GOOG
-    content = _STOCK_US_PATTERN.sub(r"https://money.note.com/us-companies/\1", content)
-    return content
+    return _STOCK_US_PATTERN.sub(r"https://money.note.com/us-companies/\1", content)
 
 
 @protected_content_transformer("ALIGN")
@@ -389,8 +388,7 @@ def _convert_text_alignment(content: str) -> str:
     # Order matters: center first (more specific), then right/left
     content = _TEXT_ALIGN_CENTER_PATTERN.sub(r"§§ALIGN_CENTER§§\1§§/ALIGN§§", content)
     content = _TEXT_ALIGN_RIGHT_PATTERN.sub(r"§§ALIGN_RIGHT§§\1§§/ALIGN§§", content)
-    content = _TEXT_ALIGN_LEFT_PATTERN.sub(r"§§ALIGN_LEFT§§\1§§/ALIGN§§", content)
-    return content
+    return _TEXT_ALIGN_LEFT_PATTERN.sub(r"§§ALIGN_LEFT§§\1§§/ALIGN§§", content)
 
 
 def _apply_alignment(match: re.Match[str]) -> str:
@@ -822,6 +820,4 @@ def markdown_to_html(content: str) -> str:
     result = _convert_standalone_embed_urls(result)
 
     # Convert code blocks to note.com format and handle newlines
-    result = _convert_code_blocks_to_note_format(result)
-
-    return result
+    return _convert_code_blocks_to_note_format(result)

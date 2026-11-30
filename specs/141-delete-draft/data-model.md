@@ -58,6 +58,7 @@ class DeleteResult(BaseModel):
         article_title: Title of the deleted article
         message: Result message for the user
     """
+
     success: bool
     article_id: str
     article_key: str
@@ -94,6 +95,7 @@ class DeletePreview(BaseModel):
         status: Current status of the article
         message: Confirmation prompt message
     """
+
     article_id: str
     article_key: str
     article_title: str
@@ -124,6 +126,7 @@ class BulkDeletePreview(BaseModel):
         articles: List of articles to be deleted
         message: Confirmation prompt message
     """
+
     total_count: int
     articles: list[ArticleSummary]
     message: str
@@ -148,6 +151,7 @@ class ArticleSummary(BaseModel):
         article_key: Article key
         title: Article title
     """
+
     article_id: str
     article_key: str
     title: str
@@ -176,6 +180,7 @@ class BulkDeleteResult(BaseModel):
         failed_articles: List of articles that failed to delete
         message: Summary message
     """
+
     success: bool
     total_count: int
     deleted_count: int
@@ -209,6 +214,7 @@ class FailedArticle(BaseModel):
         title: Article title
         error: Error message
     """
+
     article_id: str
     article_key: str
     title: str
@@ -296,6 +302,7 @@ class DeleteDraftInput(BaseModel):
         article_key: Key of the article to delete (format: nXXXXXXXXXXXX)
         confirm: Confirmation flag (must be True to execute deletion)
     """
+
     article_key: str
     confirm: bool = False
 ```
@@ -314,6 +321,7 @@ class DeleteAllDraftsInput(BaseModel):
     Attributes:
         confirm: Confirmation flag (must be True to execute deletion)
     """
+
     confirm: bool = False
 ```
 

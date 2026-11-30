@@ -162,6 +162,7 @@ uv run ruff format .
 def greet(name):
     return f"Hello, {name}"
 
+
 # After (修正)
 def greet(name: str) -> str:
     return f"Hello, {name}"

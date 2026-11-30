@@ -423,9 +423,7 @@ def _convert_inline_elements(text: str) -> str:
     result = _STRIKETHROUGH_PATTERN.sub(r"~~\1~~", result)
 
     # Inline code (must be after code block extraction to avoid false matches)
-    result = _INLINE_CODE_PATTERN.sub(r"`\1`", result)
-
-    return result
+    return _INLINE_CODE_PATTERN.sub(r"`\1`", result)
 
 
 def html_to_markdown(html_content: str) -> str:

@@ -25,12 +25,13 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "ast-grep-cli>=0.51.3",
     "beautifulsoup4>=4.12.0",
     "mitmproxy>=11.0.2",
     "mypy>=1.19.1",
     "pytest>=8.4.1",
     "pytest-asyncio>=0.23.0",
-    "ruff>=0.12.4",
+    "ruff>=0.17.6",
     "types-beautifulsoup4>=4.12.0",
     "types-pyyaml>=6.0.0",
 ]
@@ -54,8 +55,16 @@ target-version = "py313"
 exclude = ["tests/manual"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM"]
-ignore = []
+# BLE/TRY/RET catch swallowed failures and defaults (spec FR-021, research.md R5)
+select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM", "BLE", "TRY", "RET"]
+# TRY003 (long messages built outside the exception class) is unrelated to
+# swallowing failures and would only reword existing messages
+ignore = ["TRY003"]
+
+[tool.ruff.lint.per-file-ignores]
+# investigator is out of scope (spec FR-024); tests catch broadly on purpose
+"src/note_mcp/investigator/**" = ["BLE", "TRY", "RET"]
+"tests/**" = ["BLE", "TRY", "RET"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["note_mcp"]

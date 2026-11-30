@@ -37,6 +37,7 @@
 from pydantic import BaseModel
 from typing import Optional
 
+
 class Session(BaseModel):
     cookies: dict[str, str]
     user_id: str
@@ -48,6 +49,7 @@ class Session(BaseModel):
         if self.expires_at is None:
             return False
         import time
+
         return time.time() > self.expires_at
 ```
 
@@ -75,10 +77,11 @@ note.comの記事を表すエンティティ。
 ```python
 from enum import Enum
 
+
 class ArticleStatus(str, Enum):
-    DRAFT = "draft"           # 下書き
-    PUBLISHED = "published"   # 公開済み
-    PRIVATE = "private"       # 非公開
+    DRAFT = "draft"  # 下書き
+    PUBLISHED = "published"  # 公開済み
+    PRIVATE = "private"  # 非公開
 ```
 
 **Validation Rules**:
@@ -91,6 +94,7 @@ class ArticleStatus(str, Enum):
 ```python
 from pydantic import BaseModel
 from typing import Optional
+
 
 class Article(BaseModel):
     id: str
@@ -128,6 +132,7 @@ class Article(BaseModel):
 from pydantic import BaseModel
 from typing import Optional
 
+
 class ArticleInput(BaseModel):
     title: str
     body: str
@@ -158,6 +163,7 @@ class ArticleInput(BaseModel):
 from pydantic import BaseModel
 from typing import Optional
 
+
 class Image(BaseModel):
     key: str
     url: str
@@ -183,13 +189,14 @@ class Image(BaseModel):
 ```python
 from pydantic import BaseModel
 
+
 class Tag(BaseModel):
     name: str
 
     @classmethod
     def normalize(cls, tag: str) -> str:
         """タグを正規化（#を除去）"""
-        return tag.lstrip('#')
+        return tag.lstrip("#")
 ```
 
 ---
@@ -222,7 +229,7 @@ def from_api_response(data: dict) -> Article:
         created_at=data.get("created_at"),
         updated_at=data.get("updated_at"),
         published_at=data.get("publish_at"),
-        url=data.get("noteUrl")
+        url=data.get("noteUrl"),
     )
 ```
 
@@ -245,6 +252,7 @@ def to_api_request(input: ArticleInput, html_body: str) -> dict:
 
 ```python
 from enum import Enum
+
 
 class ErrorCode(str, Enum):
     NOT_AUTHENTICATED = "not_authenticated"
