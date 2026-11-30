@@ -17,6 +17,7 @@ from collections.abc import Generator
 from typing import NoReturn
 
 import httpx
+import httpx2
 import keyring
 import pytest
 
@@ -36,6 +37,8 @@ async def _blocked_async(*_args: object, **_kwargs: object) -> NoReturn:
 
 @pytest.fixture(autouse=True)
 def _isolate_external_access(monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
+    monkeypatch.setattr(httpx2.AsyncClient, "send", _blocked_async)
+    monkeypatch.setattr(httpx2.Client, "send", _blocked)
     monkeypatch.setattr(httpx.AsyncClient, "send", _blocked_async)
     monkeypatch.setattr(httpx.Client, "send", _blocked)
     monkeypatch.setattr(keyring, "get_password", _blocked)
