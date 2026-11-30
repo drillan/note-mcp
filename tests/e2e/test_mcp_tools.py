@@ -240,12 +240,12 @@ class TestImageAndPreview:
         self,
         real_session: Session,
         draft_article: Article,
-        test_image_path: Path,
+        eyecatch_image_path: Path,
     ) -> None:
         """アイキャッチ画像をアップロードできる."""
         # Act
         result = await note_upload_eyecatch.fn(
-            file_path=str(test_image_path),
+            file_path=str(eyecatch_image_path),
             note_id=draft_article.id,
         )
 

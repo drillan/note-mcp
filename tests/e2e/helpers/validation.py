@@ -218,10 +218,11 @@ class PreviewValidator:
         """数式がKaTeXでレンダリングされているか検証。
 
         note.comはKaTeXを使用して数式をレンダリングする。
-        数式は<nwc-formula>カスタム要素のShadow DOM内に`.katex`要素として
-        レンダリングされる。
 
-        Shadow DOM構造:
+        DOM構造（2026-11-30時点。通常のDOMに直接出力される）:
+            <span class="katex-root"><span class="katex">...</span></span>
+
+        以前のShadow DOM構造（引き続き検出する）:
             <nwc-formula>
               #shadow-root (open)
                 <span class="katex">...</span>
@@ -264,6 +265,13 @@ class PreviewValidator:
                                     katexTexts.push(katex.textContent || '');
                                 }
                             }
+                        }
+
+                        // 現在のnote.comはKaTeXを通常のDOMに直接出力する:
+                        // <span class="katex-root"><span class="katex">...</span></span>
+                        for (const katex of document.querySelectorAll('.katex-root .katex')) {
+                            katexCount += 1;
+                            katexTexts.push(katex.textContent || '');
                         }
 
                         return {
