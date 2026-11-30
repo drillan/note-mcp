@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
+from unittest.mock import patch
+
+import pytest
 
 from note_mcp.auth.file_session import FileBasedSessionManager
-from note_mcp.models import Session
+from note_mcp.models import ErrorCode, NoteAPIError, Session
 
 
 class TestFileBasedSessionManager:
@@ -90,17 +93,50 @@ class TestFileBasedSessionManager:
         assert nested_dir.exists()
         assert manager.has_session() is True
 
-    def test_load_corrupted_file(self, tmp_path: Path) -> None:
-        """Test loading corrupted session file returns None."""
+    @pytest.mark.parametrize(
+        "content",
+        ["not valid json", '{"cookies": "not a dict"}', '["a", "list"]'],
+        ids=["invalid-json", "invalid-fields", "not-an-object"],
+    )
+    def test_load_corrupted_file_raises_with_location(self, tmp_path: Path, content: str) -> None:
+        """壊れたファイルは未ログインにせず、場所と復旧の手順を示す例外にする（Issue #282、FR-009）."""
         manager = FileBasedSessionManager(data_dir=tmp_path)
-
-        # Create a corrupted session file
-        tmp_path.mkdir(parents=True, exist_ok=True)
         session_file = tmp_path / "session.json"
-        session_file.write_text("not valid json", encoding="utf-8")
+        session_file.write_text(content, encoding="utf-8")
 
-        loaded = manager.load()
-        assert loaded is None
+        with pytest.raises(NoteAPIError) as exc_info:
+            manager.load()
+
+        assert exc_info.value.code is ErrorCode.SESSION_CORRUPTED
+        assert str(session_file) in exc_info.value.message
+        assert "note_logout" in exc_info.value.message
+
+    def test_load_unreadable_file_raises(self, tmp_path: Path) -> None:
+        """読めないファイル（ディレクトリになっている）も例外にする."""
+        manager = FileBasedSessionManager(data_dir=tmp_path)
+        (tmp_path / "session.json").mkdir()
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            manager.load()
+
+        assert exc_info.value.code is ErrorCode.SESSION_CORRUPTED
+
+    def test_clear_corrupted_file(self, tmp_path: Path) -> None:
+        """壊れたファイルでも clear で消せる."""
+        manager = FileBasedSessionManager(data_dir=tmp_path)
+        (tmp_path / "session.json").write_text("not valid json", encoding="utf-8")
+
+        manager.clear()
+
+        assert manager.has_session() is False
+
+    def test_clear_failure_raises(self, tmp_path: Path) -> None:
+        """消せないときは失敗を握りつぶさない."""
+        manager = FileBasedSessionManager(data_dir=tmp_path)
+        (tmp_path / "session.json").write_text("{}", encoding="utf-8")
+
+        with patch.object(Path, "unlink", side_effect=PermissionError("denied")), pytest.raises(OSError):
+            manager.clear()
 
     def test_session_with_expires_at(self, tmp_path: Path) -> None:
         """Test session with expiration timestamp."""

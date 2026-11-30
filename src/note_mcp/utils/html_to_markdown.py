@@ -8,6 +8,8 @@ import html
 import re
 from collections.abc import Callable
 
+from note_mcp.models import ErrorCode, NoteAPIError
+
 # Pre-compiled regex patterns for basic elements
 # Match <pre><code>...</code></pre> with or without class="codeBlock"
 _CODE_BLOCK_PATTERN = re.compile(
@@ -53,6 +55,10 @@ _IMAGE_FIGURE_PATTERN_ALT = re.compile(
 )
 _UL_PATTERN = re.compile(r"<ul[^>]*>(.*?)</ul>", re.DOTALL | re.IGNORECASE)
 _OL_PATTERN = re.compile(r"<ol[^>]*>(.*?)</ol>", re.DOTALL | re.IGNORECASE)
+# Matches the opening tag of a list; used to check that list conversion makes progress
+_LIST_OPEN_TAG = re.compile(r"<(?:ul|ol)[\s>]", re.IGNORECASE)
+# Characters of the remaining list included in a conversion error
+_ERROR_FRAGMENT_LENGTH = 200
 
 # Patterns for inline elements
 _LINK_PATTERN = re.compile(
@@ -347,13 +353,20 @@ def _find_matching_tag_content(html_content: str, tag_name: str) -> tuple[str, i
 
 
 def _convert_all_lists(html_content: str) -> str:
-    """Convert all lists in the HTML content, properly handling nesting."""
+    """Convert all lists in the HTML content, properly handling nesting.
+
+    Each pass replaces the first top-level list (with its nested lists).
+    There is no cap on the number of lists (Issue #282): a cap silently
+    dropped every list after the 100th.
+
+    Raises:
+        NoteAPIError: CONVERSION_FAILED if a pass does not reduce the number
+            of lists, with the position and fragment of the remaining list.
+    """
     result = html_content
 
-    # Process lists repeatedly until no more are found
-    # We process from innermost to outermost by repeatedly finding and replacing
-    max_iterations = 100  # Prevent infinite loops
-    for _ in range(max_iterations):
+    while True:
+        lists_before = len(_LIST_OPEN_TAG.findall(result))
         # Try to find a ul or ol
         ul_match = _find_matching_tag_content(result, "ul")
         ol_match = _find_matching_tag_content(result, "ol")
@@ -372,6 +385,16 @@ def _convert_all_lists(html_content: str) -> str:
             content, start, end = ol_match
             md = _convert_list(content, ordered=True)
             result = result[:start] + md + result[end:]
+
+        if len(_LIST_OPEN_TAG.findall(result)) >= lists_before:
+            remaining = _LIST_OPEN_TAG.search(result)
+            position = remaining.start() if remaining else -1
+            fragment = result[position : position + _ERROR_FRAGMENT_LENGTH]
+            raise NoteAPIError(
+                code=ErrorCode.CONVERSION_FAILED,
+                message=f"リストの変換が進みません（位置 {position}）: {fragment}",
+                details={"position": position, "fragment": fragment},
+            )
 
     return result
 

@@ -81,6 +81,8 @@ class Article(BaseModel):
         updated_at: Last update timestamp (ISO 8601)
         published_at: Publication timestamp (ISO 8601)
         url: Full article URL
+        failed_embed_urls: Embed URLs whose server key could not be fetched
+            while saving this article. Empty means every embed was resolved.
     """
 
     id: str
@@ -95,6 +97,7 @@ class Article(BaseModel):
     updated_at: str | None = None
     published_at: str | None = None
     url: str | None = None
+    failed_embed_urls: list[str] = []
 
 
 class ArticleInput(BaseModel):
@@ -212,6 +215,7 @@ class ErrorCode(str, Enum):
     UPLOAD_FAILED = "upload_failed"
     INVALID_INPUT = "invalid_input"
     SESSION_CORRUPTED = "session_corrupted"
+    CONVERSION_FAILED = "conversion_failed"
 
 
 class NoteAPIError(Exception):

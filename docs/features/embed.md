@@ -127,6 +127,18 @@ URL: https://twitter.com/example/status/deleted_tweet
 
 > **補足**: リンクとして挿入された場合でも、記事の作成・更新は正常に完了します。リンクをクリックすれば元のURLにアクセスできます。
 
+### 埋め込みのキー取得に失敗した場合
+
+埋め込みを表示するには、note.com に URL を登録してキーを受け取る必要があります。このキーの取得に失敗しても、記事の作成・更新は続けます。ただし、失敗した URL は `note_create_draft`・`note_update_article`・`note_create_from_file` の結果に必ず書かれます：
+
+```
+下書きを作成しました。ID: 123456789、キー: n1234567890ab
+⚠️ 埋め込みのキー取得に失敗しました（埋め込みが表示されない可能性があります）:
+  - https://www.youtube.com/watch?v=example
+```
+
+この URL の埋め込みは表示されない可能性があります。URL を確かめてから、`note_update_article` で記事を更新し直してください。
+
 ## 株価チャート埋め込み
 
 noteマネー（money.note.com）の株価チャートを埋め込むことができます。

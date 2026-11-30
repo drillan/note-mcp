@@ -543,11 +543,11 @@ async def create_draft(
 
     # Step 2: Resolve embed keys via API
     # Replace random keys with server-registered keys for iframe rendering
-    resolved_html = await resolve_embed_keys(session, html_body, article_key)
+    resolution = await resolve_embed_keys(session, html_body, article_key)
 
     # Step 3: Save the body content with draft_save
     # Use resolved HTML with server-registered embed keys
-    save_payload = _build_article_payload(article_input, resolved_html)
+    save_payload = _build_article_payload(article_input, resolution.html)
 
     async with NoteAPIClient(session) as client:
         await client.post(
@@ -567,7 +567,8 @@ async def create_draft(
         )
         article_data["status"] = ArticleStatus.DRAFT.value
 
-    return from_api_response(article_data)
+    article = from_api_response(article_data)
+    return article.model_copy(update={"failed_embed_urls": resolution.failed_urls})
 
 
 async def update_article(
@@ -607,6 +608,7 @@ async def update_article(
 
     # Determine final HTML and article key for result construction
     final_html = html_body
+    failed_embed_urls: list[str] = []  # stays empty only when the body has no embeds
     article_key_for_result = article_id if _is_article_key_format(article_id) else ""
 
     if has_embeds:
@@ -624,7 +626,9 @@ async def update_article(
         if article_key:
             # Resolve embed keys via API
             # Replace random keys with server-registered keys for iframe rendering
-            final_html = await resolve_embed_keys(session, html_body, str(article_key))
+            resolution = await resolve_embed_keys(session, html_body, str(article_key))
+            final_html = resolution.html
+            failed_embed_urls = resolution.failed_urls
         else:
             # Fallback: proceed without embed resolution if key not available
             logger.warning(
@@ -636,7 +640,7 @@ async def update_article(
     # Build payload and save via draft_save endpoint
     payload = _build_article_payload(article_input, final_html)
 
-    return await _execute_post(
+    article = await _execute_post(
         session,
         f"/v1/text_notes/draft_save?id={numeric_id}&is_temp_saved=true",
         _create_draft_save_parser(
@@ -648,6 +652,7 @@ async def update_article(
         ),
         payload=payload,
     )
+    return article.model_copy(update={"failed_embed_urls": failed_embed_urls})
 
 
 async def get_article_via_api(
