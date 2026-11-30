@@ -108,7 +108,7 @@ class TestMarkdownToHtmlWithToc:
         assert "</table-of-contents>" in result
         assert "[TOC]" not in result
         assert "§§TOC§§" not in result
-        assert "<h1 " in result or "<h1>" in result
+        assert "<h2 " in result  # note.com keeps only h2 and h3 (Issue #296)
         assert "<h2 " in result or "<h2>" in result
 
     def test_toc_element_has_uuid_attributes(self) -> None:

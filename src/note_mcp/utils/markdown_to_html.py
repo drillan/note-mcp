@@ -38,13 +38,20 @@ _IMG_IN_P_PATTERN = re.compile(
     re.IGNORECASE,
 )
 _LANGUAGE_CLASS_PATTERN = re.compile(r'<code[^>]*class="language-[^"]*"[^>]*>')
-# Pattern to match li elements with direct text content (not already wrapped in p)
-# This matches <li ...>content</li> where content does not start with a <p> tag (not <pre>), ignoring
-# leading whitespace: markdown-it emits loose list items as "<li>\n<p>..." (Issue #272)
+# Pattern to match the inline content at the start of a list item: text and
+# inline tags up to the first block tag (nested list, code block, ...) or </li>.
+# Items already starting with <p> are skipped, ignoring leading whitespace:
+# markdown-it emits loose list items as "<li>\n<p>..." (Issue #272). Stopping
+# at block tags keeps a nested list and a leading code block outside the <p>,
+# which note.com otherwise stores broken (Issue #296).
 _LI_CONTENT_PATTERN = re.compile(
-    r"(<li[^>]*>)(?!\s*<p[\s>])([^<]+|(?:(?!</li>).)*?)(</li>)",
-    re.IGNORECASE | re.DOTALL,
+    r"(<li[^>]*>)(?!\s*<p[\s>])((?:[^<]|<(?!/?(?:ul|ol|li|p|pre|blockquote|figure|div|table|hr|h[1-6])\b))*)",
+    re.IGNORECASE,
 )
+# note.com keeps only h2 and h3 and drops other headings with their text
+# (dev account, 2026-12-01). Each level maps to the nearest kept one (Issue #296).
+_HEADING_TAG_PATTERN = re.compile(r"<(/?)h([1-6])\b", re.IGNORECASE)
+_NOTE_HEADING_LEVEL = {"1": "2", "2": "2", "3": "3", "4": "3", "5": "3", "6": "3"}
 # Pattern to match blockquote elements and their content
 _BLOCKQUOTE_PATTERN = re.compile(
     r"(<blockquote[^>]*>)(.*?)(</blockquote>)",
@@ -454,16 +461,20 @@ def _wrap_li_content_in_p(html: str) -> str:
 
     def wrap_content(match: re.Match[str]) -> str:
         li_open = match.group(1)  # <li ...>
-        content = match.group(2)  # text content
-        li_close = match.group(3)  # </li>
+        content = match.group(2)  # inline content before any block tag
 
-        # Skip if content is empty or whitespace only
-        if not content or not content.strip():
+        # An item starting with a block (e.g. a code block) gets no paragraph
+        if not content.strip():
             return match.group(0)
 
-        return f"{li_open}<p>{content.strip()}</p>{li_close}"
+        return f"{li_open}<p>{content.strip()}</p>"
 
     return _LI_CONTENT_PATTERN.sub(wrap_content, html)
+
+
+def _map_headings_to_note_levels(html: str) -> str:
+    """Change h1 to h2 and h4-h6 to h3, the heading levels note.com keeps."""
+    return _HEADING_TAG_PATTERN.sub(lambda m: f"<{m.group(1)}h{_NOTE_HEADING_LEVEL[m.group(2)]}", html)
 
 
 def _convert_p_newlines(match: re.Match[str]) -> str:
@@ -773,7 +784,7 @@ def markdown_to_html(content: str) -> str:
 
     Example:
         >>> markdown_to_html("# Hello")
-        '<h1>Hello</h1>\\n'
+        '<h2>Hello</h2>\\n'
     """
     if not content or not content.strip():
         return ""
@@ -797,6 +808,9 @@ def markdown_to_html(content: str) -> str:
 
     # Wrap list item content in p tags (ProseMirror requirement)
     result = _wrap_li_content_in_p(result)
+
+    # Use only the heading levels note.com keeps
+    result = _map_headings_to_note_levels(result)
 
     # Convert blockquote newlines to <br> tags (note.com browser editor format)
     result = _convert_blockquote_newlines_to_br(result)
