@@ -1,0 +1,21 @@
+{
+  "images": [
+    {
+      "alt": "キャプション付き",
+      "path": "./images/cat.png"
+    },
+    {
+      "alt": "単一引用符",
+      "path": "./images/dog.png"
+    },
+    {
+      "alt": "括弧",
+      "path": "./images/bird.png"
+    },
+    {
+      "alt": "スペース",
+      "path": "./スクリーンショット 2026-01-01 10.00.00.png"
+    }
+  ],
+  "replaced_body": "![キャプション付き](uploaded-1.png \"窓辺の猫\")\n\n![単一引用符](uploaded-2.png 'ソファの犬')\n\n![括弧](uploaded-3.png (庭の鳥))\n\n![スペース](uploaded-4.png)\n\n![URL は対象外](https://assets.st-note.com/img/1700000000000-abcdefghij.png)\n"
+}
