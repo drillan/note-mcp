@@ -1046,11 +1046,11 @@ class TestGenerateEmbedHtmlWithKey:
 
 
 class TestEmbedFigurePattern:
-    """Tests for _EMBED_FIGURE_PATTERN regex."""
+    """Tests for EMBED_FIGURE_PATTERN regex."""
 
     def test_standard_attribute_order(self) -> None:
         """Test matching with standard attribute order (data-src before key)."""
-        from note_mcp.api.embeds import _EMBED_FIGURE_PATTERN
+        from note_mcp.api.embeds import EMBED_FIGURE_PATTERN
 
         html = (
             '<figure name="fig1" id="fig1" '
@@ -1060,14 +1060,14 @@ class TestEmbedFigurePattern:
             'contenteditable="false"></figure>'
         )
 
-        match = _EMBED_FIGURE_PATTERN.search(html)
+        match = EMBED_FIGURE_PATTERN.search(html)
         assert match is not None
         assert match.group(1) == "https://www.youtube.com/watch?v=abc123"
         assert match.group(2) == "emb1234567890ab"
 
     def test_reversed_attribute_order(self) -> None:
         """Test matching with reversed attribute order (key before data-src)."""
-        from note_mcp.api.embeds import _EMBED_FIGURE_PATTERN
+        from note_mcp.api.embeds import EMBED_FIGURE_PATTERN
 
         html = (
             '<figure name="fig1" id="fig1" '
@@ -1077,32 +1077,32 @@ class TestEmbedFigurePattern:
             'contenteditable="false"></figure>'
         )
 
-        match = _EMBED_FIGURE_PATTERN.search(html)
+        match = EMBED_FIGURE_PATTERN.search(html)
         assert match is not None
         assert match.group(1) == "https://www.youtube.com/watch?v=abc123"
         assert match.group(2) == "emb1234567890ab"
 
     def test_minimal_attributes(self) -> None:
         """Test matching with minimal required attributes."""
-        from note_mcp.api.embeds import _EMBED_FIGURE_PATTERN
+        from note_mcp.api.embeds import EMBED_FIGURE_PATTERN
 
         html = '<figure data-src="https://youtu.be/abc" embedded-content-key="emb123"></figure>'
 
-        match = _EMBED_FIGURE_PATTERN.search(html)
+        match = EMBED_FIGURE_PATTERN.search(html)
         assert match is not None
         assert match.group(1) == "https://youtu.be/abc"
         assert match.group(2) == "emb123"
 
     def test_escaped_url_in_attribute(self) -> None:
         """Test matching with HTML-escaped URL."""
-        from note_mcp.api.embeds import _EMBED_FIGURE_PATTERN
+        from note_mcp.api.embeds import EMBED_FIGURE_PATTERN
 
         html = (
             '<figure data-src="https://www.youtube.com/watch?v=abc&amp;feature=share" '
             'embedded-content-key="emb123"></figure>'
         )
 
-        match = _EMBED_FIGURE_PATTERN.search(html)
+        match = EMBED_FIGURE_PATTERN.search(html)
         assert match is not None
         assert match.group(1) == "https://www.youtube.com/watch?v=abc&amp;feature=share"
 

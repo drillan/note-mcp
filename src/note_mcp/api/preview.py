@@ -12,7 +12,8 @@ from typing import TYPE_CHECKING
 
 import httpx
 
-from note_mcp.api.articles import build_preview_url, get_preview_access_token
+from note_mcp.api.client import NoteAPIClient
+from note_mcp.api.responses import AccessTokenResponse, parse_response
 from note_mcp.models import ErrorCode, NoteAPIError
 
 logger = logging.getLogger(__name__)
@@ -21,7 +22,6 @@ if TYPE_CHECKING:
     from note_mcp.models import Session
 
 
-# Re-export for convenience
 __all__ = ["get_preview_access_token", "build_preview_url", "get_preview_html"]
 
 # Common User-Agent string for API requests
@@ -31,6 +31,58 @@ USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Ge
 MAX_TRANSIENT_RETRIES = 3  # Maximum retries for transient errors (502/503/504)
 BASE_DELAY = 0.5  # Initial backoff delay in seconds
 MAX_DELAY = 4.0  # Maximum backoff delay in seconds
+
+
+async def get_preview_access_token(
+    session: Session,
+    article_key: str,
+) -> str:
+    """Get preview access token for a draft article.
+
+    Calls the note.com API to obtain a preview access token that allows
+    viewing draft articles without editor access.
+
+    Args:
+        session: Authenticated session
+        article_key: Article key (e.g., "n1234567890ab")
+
+    Returns:
+        32-character hex preview access token
+
+    Raises:
+        NoteAPIError: If API request fails or token is missing from response
+
+    Example:
+        token = await get_preview_access_token(session, "n1234567890ab")
+        url = build_preview_url("n1234567890ab", token)
+    """
+    async with NoteAPIClient(session) as client:
+        response = await client.post(
+            f"/v2/notes/{article_key}/access_tokens",
+            json={"key": article_key},
+        )
+
+    return parse_response(AccessTokenResponse, response, "プレビュー用トークンの取得").data.preview_access_token
+
+
+def build_preview_url(article_key: str, preview_access_token: str) -> str:
+    """Build direct preview URL from access token.
+
+    Constructs a URL that allows direct access to the draft article preview
+    without going through the editor UI.
+
+    Args:
+        article_key: Article key (e.g., "n1234567890ab")
+        preview_access_token: 32-character hex token from API
+
+    Returns:
+        Direct preview URL
+
+    Example:
+        url = build_preview_url("n123abc", "token123...")
+        # url = "https://note.com/preview/n123abc?prev_access_key=token123..."
+    """
+    return f"https://note.com/preview/{article_key}?prev_access_key={preview_access_token}"
 
 
 async def get_preview_html(

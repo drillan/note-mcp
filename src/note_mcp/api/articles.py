@@ -1,6 +1,8 @@
-"""Article operations for note.com API.
+"""Article operations for note.com API: create, update and read articles.
 
-Provides functions for creating, updating, and managing articles.
+Publishing, listing, deletion and preview live in publishing.py, listing.py,
+deletion.py and preview.py. Article IDs and GET /v3/notes/{key} live in
+note_ids.py.
 """
 
 from __future__ import annotations
@@ -9,82 +11,32 @@ import html
 import logging
 import uuid
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from note_mcp.api.client import NoteAPIClient
-from note_mcp.api.embeds import resolve_embed_keys
-from note_mcp.api.images import _resolve_numeric_note_id
-from note_mcp.api.responses import (
-    AccessTokenResponse,
-    CreateNote,
-    CreateNoteResponse,
-    DraftSaveResponse,
-    NoteDetailResponse,
-    NoteListResponse,
-    PublishUpdateResponse,
-    parse_response,
-    raise_for_note_error,
-)
+from note_mcp.api.embeds import EMBED_FIGURE_PATTERN, resolve_embed_keys
+from note_mcp.api.note_ids import fetch_note_detail, is_article_key, is_numeric_id, resolve_numeric_id
+from note_mcp.api.responses import CreateNote, CreateNoteResponse, DraftSaveResponse, parse_response
 from note_mcp.models import (
     Article,
     ArticleInput,
-    ArticleListResult,
     ArticleStatus,
-    BulkDeletePreview,
-    BulkDeleteResult,
-    DeletePreview,
-    DeleteResult,
     ErrorCode,
     NoteAPIError,
     Session,
 )
 from note_mcp.utils import markdown_to_html
-
-if TYPE_CHECKING:
-    pass
+from note_mcp.utils.html_to_markdown import html_to_markdown
 
 logger = logging.getLogger(__name__)
 
 # Operation names shown in response-contract errors
-_OP_GET_NOTE = "記事の取得"
 _OP_CREATE_NOTE = "記事の作成"
 _OP_SAVE_DRAFT = "下書きの保存"
-_OP_PUBLISH = "記事の公開"
-_OP_LIST = "記事の一覧の取得"
-_OP_DELETE = "下書きの削除"
-_OP_PREVIEW_TOKEN = "プレビュー用トークンの取得"
 
-# =============================================================================
-# Issue #174: Generic API Execution Helper Functions
-# =============================================================================
-
-
-async def _execute_get[T](
-    session: Session,
-    endpoint: str,
-    response_parser: Callable[[dict[str, Any]], T],
-    *,
-    params: dict[str, Any] | None = None,
-) -> T:
-    """Execute GET request and parse response.
-
-    Common pattern for API operations that:
-    1. Open NoteAPIClient context
-    2. Execute GET request
-    3. Parse response with provided parser
-
-    Args:
-        session: Authenticated session
-        endpoint: API endpoint path
-        response_parser: Function to parse response dict into result type
-        params: Optional query parameters
-
-    Returns:
-        Parsed result of type T
-    """
-    async with NoteAPIClient(session) as client:
-        response = await client.get(endpoint, params=params)
-    return response_parser(response)
+# Default image dimensions used by note.com's editor (Issue #114)
+NOTE_DEFAULT_IMAGE_WIDTH: int = 620
+NOTE_DEFAULT_IMAGE_HEIGHT: int = 457
 
 
 async def _execute_post[T](
@@ -116,52 +68,6 @@ async def _execute_post[T](
     async with NoteAPIClient(session) as client:
         response = await client.post(endpoint, json=payload)
     return response_parser(response)
-
-
-async def _execute_delete(
-    session: Session,
-    endpoint: str,
-) -> None:
-    """Execute DELETE request.
-
-    Common pattern for API delete operations that:
-    1. Open NoteAPIClient context
-    2. Execute DELETE request
-
-    Args:
-        session: Authenticated session
-        endpoint: API endpoint path
-
-    Returns:
-        None
-
-    Raises:
-        NoteAPIError: If API request fails (401, 403, 404, 429, 5xx)
-    """
-    async with NoteAPIClient(session) as client:
-        response = await client.delete(endpoint)
-    # The success body is not read; only a note.com error wrapper is checked
-    raise_for_note_error(response, _OP_DELETE)
-
-
-# =============================================================================
-# Issue #114: API-only Image Insertion Helper Functions
-# =============================================================================
-
-# Default image dimensions used by note.com's editor
-NOTE_DEFAULT_IMAGE_WIDTH: int = 620
-NOTE_DEFAULT_IMAGE_HEIGHT: int = 457
-
-# =============================================================================
-# Issue #141: Delete Draft Constants
-# =============================================================================
-
-# Maximum pages to fetch when listing all drafts (safety limit for pagination)
-# 1 page = ~10 articles, so 100 pages = ~1000 articles
-DELETE_ALL_DRAFTS_MAX_PAGES: int = 100
-
-# Number of articles to show in preview when confirm=False
-DELETE_ALL_DRAFTS_PREVIEW_LIMIT: int = 10
 
 
 def generate_image_html(
@@ -212,128 +118,6 @@ def append_image_to_body(existing_body: str, image_html: str) -> str:
     return existing_body + image_html
 
 
-async def get_article_raw_html(
-    session: Session,
-    article_id: str,
-) -> Article:
-    """Get article with raw HTML body (no conversion to Markdown).
-
-    Unlike get_article(), this returns the HTML body as-is without
-    converting to Markdown. Use this when you need to manipulate
-    the HTML content directly (e.g., appending image HTML).
-
-    Args:
-        session: Authenticated session
-        article_id: Article key (e.g., "n1234567890ab").
-            Note: Key format is required due to note.com API limitations.
-            The /v3/notes/ endpoint does not support numeric IDs.
-
-    Returns:
-        Article object with raw HTML body
-
-    Raises:
-        NoteAPIError: If API request fails or numeric ID is provided
-    """
-    # Issue #154: /v3/notes/ endpoint does not support numeric IDs
-    if article_id.isdigit():
-        raise NoteAPIError(
-            code=ErrorCode.INVALID_INPUT,
-            message=(
-                f"Numeric article ID '{article_id}' is not supported. "
-                "Please use the article key format (e.g., 'n1234567890ab'). "
-                "You can get the article key from create_draft() or list_articles()."
-            ),
-            details={"article_id": article_id},
-        )
-
-    article = await _execute_get(
-        session,
-        f"/v3/notes/{article_id}",
-        _parse_article_response,
-    )
-
-    # Issue #209: Check if article was deleted
-    # note.com API returns status='deleted' instead of 404 for deleted articles.
-    # We treat this as ARTICLE_NOT_FOUND because the content is no longer accessible.
-    if article.status == ArticleStatus.DELETED:
-        raise NoteAPIError(
-            code=ErrorCode.ARTICLE_NOT_FOUND,
-            message="Article has been deleted (status='deleted')",
-            details={"article_id": article_id},
-        )
-
-    return article
-
-
-async def update_article_raw_html(
-    session: Session,
-    article_id: str,
-    title: str,
-    html_body: str,
-    tags: list[str] | None = None,
-) -> Article:
-    """Update article with raw HTML body (no Markdown conversion).
-
-    Unlike update_article(), this saves the HTML body directly without
-    converting from Markdown. Use this when the body is already in HTML
-    format (e.g., after appending image HTML).
-
-    Args:
-        session: Authenticated session
-        article_id: ID of the article to update
-        title: Article title
-        html_body: HTML body content (not Markdown)
-        tags: Optional list of tags
-
-    Returns:
-        Updated Article object
-
-    Raises:
-        NoteAPIError: If API request fails
-    """
-    # Resolve to numeric ID (API requirement)
-    numeric_id = await _resolve_numeric_note_id(session, article_id)
-
-    # Build payload with raw HTML body (no conversion)
-    payload: dict[str, Any] = {
-        "name": title,
-        "body": html_body,
-        "body_length": len(html_body),
-        "index": False,
-        "is_lead_form": False,
-    }
-
-    # Add tags if provided
-    hashtags = _normalize_tags(tags)
-    if hashtags:
-        payload["hashtags"] = hashtags
-
-    return await _execute_post(
-        session,
-        f"/v1/text_notes/draft_save?id={numeric_id}&is_temp_saved=true",
-        _create_draft_save_parser(article_id, numeric_id, title, html_body),
-        payload=payload,
-    )
-
-
-def _parse_article_response(response: dict[str, Any]) -> Article:
-    """Parse API response and convert to Article.
-
-    Handles the common pattern of extracting article data from
-    API response and converting it to Article model.
-
-    Args:
-        response: Raw API response dict with "data" key
-
-    Returns:
-        Article object parsed from response data
-
-    Raises:
-        NoteAPIError: If the response does not match NoteDetailResponse
-    """
-    return parse_response(NoteDetailResponse, response, _OP_GET_NOTE).data.to_article()
-
-
 def _normalize_tags(tags: list[str] | None) -> list[dict[str, Any]] | None:
     """Normalize tags to API format for draft_save.
 
@@ -352,21 +136,45 @@ def _normalize_tags(tags: list[str] | None) -> list[dict[str, Any]] | None:
     return [{"hashtag": {"name": tag}} for tag in normalized]
 
 
-def _normalize_tags_for_publish(tags: list[str] | None) -> list[str] | None:
-    """Normalize tags to API format for publish.
+async def _save_draft(session: Session, numeric_id: str, payload: dict[str, Any]) -> None:
+    """Save a draft body with POST /v1/text_notes/draft_save.
 
-    Ensures tags have '#' prefix as required by PUT /v1/text_notes/{id}.
-    This format is used when publishing articles.
+    The only caller of draft_save (FR-015). Issue #155: the response holds only
+    the save result, not the article.
 
-    Args:
-        tags: List of tags (may or may not include '#' prefix)
-
-    Returns:
-        List of hashtag strings with '#' prefix, or None if no tags
+    Raises:
+        NoteAPIError: If the request fails or the response lacks the result
     """
-    if not tags:
-        return None
-    return [f"#{tag.lstrip('#')}" for tag in tags]
+    async with NoteAPIClient(session) as client:
+        response = await client.post(f"/v1/text_notes/draft_save?id={numeric_id}&is_temp_saved=true", json=payload)
+    parse_response(DraftSaveResponse, response, _OP_SAVE_DRAFT)
+
+
+def _saved_draft(article_id: str, numeric_id: str, title: str, html_body: str) -> Article:
+    """Build the Article for a saved draft from the inputs (draft_save returns no article)."""
+    return Article(
+        id=numeric_id,
+        key=article_id if is_article_key(article_id) else "",
+        title=title,
+        body=html_body,
+        status=ArticleStatus.DRAFT,
+    )
+
+
+def _draft_payload(title: str, html_body: str | None, tags: list[str] | None) -> dict[str, Any]:
+    """Build the payload shared by article creation and draft_save."""
+    payload: dict[str, Any] = {
+        "name": title,
+        "index": False,
+        "is_lead_form": False,
+    }
+    if html_body is not None:
+        payload["body"] = html_body
+        payload["body_length"] = len(html_body)
+    hashtags = _normalize_tags(tags)
+    if hashtags:
+        payload["hashtags"] = hashtags
+    return payload
 
 
 def _build_article_payload(
@@ -384,74 +192,7 @@ def _build_article_payload(
     Returns:
         Payload dict for note.com API
     """
-    payload: dict[str, Any] = {
-        "name": article_input.title,
-        "index": False,
-        "is_lead_form": False,
-    }
-
-    if include_body and html_body is not None:
-        payload["body"] = html_body
-        payload["body_length"] = len(html_body)
-
-    hashtags = _normalize_tags(article_input.tags)
-    if hashtags:
-        payload["hashtags"] = hashtags
-
-    return payload
-
-
-def _is_article_key_format(article_id: str) -> bool:
-    """Check if article_id is in key format (e.g., "n12345abcdef").
-
-    Key format starts with "n" followed by alphanumeric characters.
-    Pure numeric IDs (e.g., "12345") are NOT considered keys.
-
-    Args:
-        article_id: Article identifier to check
-
-    Returns:
-        True if article_id is in key format, False otherwise
-    """
-    return article_id.startswith("n") and not article_id.isdigit()
-
-
-def _create_draft_save_parser(
-    article_id: str,
-    numeric_id: str,
-    title: str,
-    html_body: str,
-    article_key: str = "",
-) -> Callable[[dict[str, Any]], Article]:
-    """Create a parser for draft_save response.
-
-    Issue #174: Factory function to create response parser with context.
-    draft_save returns minimal response, so we construct Article from inputs.
-
-    Args:
-        article_id: Original article ID (used to derive the key)
-        numeric_id: Resolved numeric ID
-        title: Article title
-        html_body: HTML body content
-        article_key: Article key (optional, derived from article_id if not provided)
-
-    Returns:
-        Parser function that validates response and returns Article
-    """
-
-    def parser(response: dict[str, Any]) -> Article:
-        # Issue #155: draft_save returns only the save result, not the article
-        parse_response(DraftSaveResponse, response, _OP_SAVE_DRAFT)
-        key = article_key if article_key else (article_id if _is_article_key_format(article_id) else "")
-        return Article(
-            id=numeric_id,
-            key=key,
-            title=title,
-            body=html_body,
-            status=ArticleStatus.DRAFT,
-        )
-
-    return parser
+    return _draft_payload(article_input.title, html_body if include_body else None, article_input.tags)
 
 
 def _parse_create_response(response: dict[str, Any]) -> CreateNote:
@@ -467,6 +208,61 @@ def _parse_create_response(response: dict[str, Any]) -> CreateNote:
         NoteAPIError: If the response does not match CreateNoteResponse
     """
     return parse_response(CreateNoteResponse, response, _OP_CREATE_NOTE).data
+
+
+async def get_article_raw_html(
+    session: Session,
+    article_id: str,
+) -> Article:
+    """Get article with raw HTML body (no conversion to Markdown).
+
+    Unlike get_article(), this returns the HTML body as-is. Use this when you
+    need to manipulate the HTML content directly (e.g., appending image HTML).
+
+    Args:
+        session: Authenticated session
+        article_id: Article key (e.g., "n1234567890ab"). Numeric IDs are not
+            accepted by GET /v3/notes (Issue #154).
+
+    Returns:
+        Article object with raw HTML body
+
+    Raises:
+        NoteAPIError: INVALID_INPUT for a numeric ID, ARTICLE_NOT_FOUND for a
+            deleted article, or if the API request fails
+    """
+    detail = await fetch_note_detail(session, article_id)
+    return detail.to_article()
+
+
+async def update_article_raw_html(
+    session: Session,
+    article_id: str,
+    title: str,
+    html_body: str,
+    tags: list[str] | None = None,
+) -> Article:
+    """Update article with raw HTML body (no Markdown conversion).
+
+    Unlike update_article(), this saves the HTML body directly. Use this when
+    the body is already in HTML format (e.g., after appending image HTML).
+
+    Args:
+        session: Authenticated session
+        article_id: Article key or numeric ID of the article to update
+        title: Article title
+        html_body: HTML body content (not Markdown)
+        tags: Optional list of tags
+
+    Returns:
+        Updated Article object
+
+    Raises:
+        NoteAPIError: If API request fails
+    """
+    numeric_id = await resolve_numeric_id(session, article_id)
+    await _save_draft(session, numeric_id, _draft_payload(title, html_body, tags))
+    return _saved_draft(article_id, numeric_id, title, html_body)
 
 
 async def create_draft(
@@ -521,12 +317,7 @@ async def create_draft(
     # Use resolved HTML with server-registered embed keys
     save_payload = _build_article_payload(article_input, resolution.html)
 
-    async with NoteAPIClient(session) as client:
-        save_response = await client.post(
-            f"/v1/text_notes/draft_save?id={article_id}&is_temp_saved=true",
-            json=save_payload,
-        )
-    parse_response(DraftSaveResponse, save_response, _OP_SAVE_DRAFT)
+    await _save_draft(session, article_id, save_payload)
 
     # The empty status of a new draft is note.com's contract (CreateNote), not a warning
     article = created.to_article()
@@ -540,80 +331,51 @@ async def update_article(
 ) -> Article:
     """Update an existing article.
 
-    Uses the note.com API to update the article.
-    Converts Markdown body to HTML as required by the API.
-    Embed URLs (YouTube, Twitter, note.com) are processed to obtain
-    server-registered keys required for iframe rendering.
+    Converts the Markdown body to HTML and registers the embeds in it, which
+    needs the article key.
 
     Args:
         session: Authenticated session
-        article_id: ID of the article to update (numeric or key format)
+        article_id: Article key, or numeric ID (note-writing passes numeric IDs).
+            A body with embeds needs the article key.
         article_input: New article content and metadata
 
     Returns:
-        Updated Article object
+        Updated Article object. failed_embed_urls lists embeds whose key could
+        not be fetched.
 
     Raises:
-        NoteAPIError: If API request fails
+        NoteAPIError: INVALID_INPUT for a numeric ID with embeds in the body,
+            or if API request fails
     """
-    from note_mcp.api.embeds import _EMBED_FIGURE_PATTERN
-
-    # Resolve to numeric ID (API requirement)
-    numeric_id = await _resolve_numeric_note_id(session, article_id)
-
-    # Convert Markdown to HTML for API (embeds get random keys initially)
     html_body = markdown_to_html(article_input.body)
+    has_embeds = bool(EMBED_FIGURE_PATTERN.search(html_body))
 
-    # Check if HTML contains embeds that need key resolution
-    # Issue #146: Only fetch article key when embeds are present
-    has_embeds = bool(_EMBED_FIGURE_PATTERN.search(html_body))
+    if has_embeds and is_numeric_id(article_id):
+        # Embed keys are registered per article key, and a numeric ID cannot be
+        # turned into a key (GET /v3/notes accepts keys only)
+        raise NoteAPIError(
+            code=ErrorCode.INVALID_INPUT,
+            message=(
+                f"数字の ID（{article_id}）では、埋め込みを含む本文を更新できません。"
+                "埋め込みの登録に記事キーが必要なためです。"
+                "記事キー（例: n1234567890ab）を指定してください。記事キーは note_list_articles で確認できます。"
+            ),
+            details={"article_id": article_id},
+        )
 
-    # Determine final HTML and article key for result construction
+    numeric_id = await resolve_numeric_id(session, article_id)
+
     final_html = html_body
     failed_embed_urls: list[str] = []  # stays empty only when the body has no embeds
-    article_key_for_result = article_id if _is_article_key_format(article_id) else ""
-
     if has_embeds:
-        # Resolve article key for embed resolution
-        article_key = article_id if _is_article_key_format(article_id) else ""
+        # Issue #146: embeds are resolved only when the body has them
+        resolution = await resolve_embed_keys(session, html_body, article_id)
+        final_html = resolution.html
+        failed_embed_urls = resolution.failed_urls
 
-        if not article_key:
-            # Numeric ID: fetch article to get key since draft_save doesn't return it
-            # Issue #155: draft_save returns {result, note_days_count, updated_at}, not article data
-            fetched_article = await get_article_via_api(session, str(numeric_id))
-            article_key = fetched_article.key
-            # Preserve fetched key in result (Issue #155 review feedback)
-            article_key_for_result = article_key
-
-        if article_key:
-            # Resolve embed keys via API
-            # Replace random keys with server-registered keys for iframe rendering
-            resolution = await resolve_embed_keys(session, html_body, str(article_key))
-            final_html = resolution.html
-            failed_embed_urls = resolution.failed_urls
-        else:
-            # Fallback: proceed without embed resolution if key not available
-            logger.warning(
-                "Embed resolution skipped: article does not have a key. Embeds in article %s may not render correctly.",
-                article_id,
-                extra={"article_id": article_id},
-            )
-
-    # Build payload and save via draft_save endpoint
-    payload = _build_article_payload(article_input, final_html)
-
-    article = await _execute_post(
-        session,
-        f"/v1/text_notes/draft_save?id={numeric_id}&is_temp_saved=true",
-        _create_draft_save_parser(
-            article_id,
-            numeric_id,
-            article_input.title,
-            final_html,
-            article_key_for_result,
-        ),
-        payload=payload,
-    )
+    await _save_draft(session, numeric_id, _build_article_payload(article_input, final_html))
+    article = _saved_draft(article_id, numeric_id, article_input.title, final_html)
     return article.model_copy(update={"failed_embed_urls": failed_embed_urls})
 
 
@@ -621,71 +383,23 @@ async def get_article_via_api(
     session: Session,
     article_id: str,
 ) -> Article:
-    """Get article content by ID via API.
-
-    Retrieves article content directly from the note.com API.
-    Faster and more reliable than browser-based retrieval.
+    """Get article content by key, with the body converted to Markdown.
 
     Args:
         session: Authenticated session
-        article_id: Article key (e.g., "n1234567890ab").
-            Note: Key format is required due to note.com API limitations.
-            The /v3/notes/ endpoint does not support numeric IDs.
+        article_id: Article key (e.g., "n1234567890ab")
 
     Returns:
         Article object with title, body (as Markdown), and status
 
     Raises:
-        NoteAPIError: If API request fails or numeric ID is provided
+        NoteAPIError: INVALID_INPUT for a numeric ID, ARTICLE_NOT_FOUND for a
+            deleted article, or if the API request fails
     """
-    # Issue #154: /v3/notes/ endpoint does not support numeric IDs
-    if article_id.isdigit():
-        raise NoteAPIError(
-            code=ErrorCode.INVALID_INPUT,
-            message=(
-                f"Numeric article ID '{article_id}' is not supported. "
-                "Please use the article key format (e.g., 'n1234567890ab'). "
-                "You can get the article key from create_draft() or list_articles()."
-            ),
-            details={"article_id": article_id},
-        )
-
-    from note_mcp.utils.html_to_markdown import html_to_markdown
-
-    article = await _execute_get(
-        session,
-        f"/v3/notes/{article_id}",
-        _parse_article_response,
-    )
-
-    # Issue #209: Check if article was deleted
-    # note.com API returns status='deleted' instead of 404 for deleted articles.
-    # We treat this as ARTICLE_NOT_FOUND because the content is no longer accessible.
-    if article.status == ArticleStatus.DELETED:
-        raise NoteAPIError(
-            code=ErrorCode.ARTICLE_NOT_FOUND,
-            message="Article has been deleted (status='deleted')",
-            details={"article_id": article_id},
-        )
-
-    # Convert HTML body to Markdown for consistent output
-    if article.body:
-        article = Article(
-            id=article.id,
-            key=article.key,
-            title=article.title,
-            body=html_to_markdown(article.body),
-            status=article.status,
-            tags=article.tags,
-            eyecatch_image_key=article.eyecatch_image_key,
-            prev_access_key=article.prev_access_key,
-            created_at=article.created_at,
-            updated_at=article.updated_at,
-            published_at=article.published_at,
-            url=article.url,
-        )
-
-    return article
+    article = await get_article_raw_html(session, article_id)
+    if not article.body:
+        return article
+    return article.model_copy(update={"body": html_to_markdown(article.body)})
 
 
 async def get_article(
@@ -713,457 +427,3 @@ async def get_article(
         NoteAPIError: If API request fails
     """
     return await get_article_via_api(session, article_id)
-
-
-async def list_articles(
-    session: Session,
-    status: ArticleStatus | None = None,
-    page: int = 1,
-    limit: int = 10,
-) -> ArticleListResult:
-    """List articles for the authenticated user.
-
-    Uses the note_list/contents endpoint which returns both drafts and
-    published articles for the authenticated user.
-
-    Args:
-        session: Authenticated session
-        status: Filter by article status (draft, published, or None for all)
-        page: Page number (1-indexed)
-        limit: Number of articles per page (max 10)
-
-    Returns:
-        ArticleListResult containing articles and pagination info
-
-    Raises:
-        NoteAPIError: If API request fails
-    """
-    # Build query parameters for note_list endpoint
-    # This endpoint returns both drafts and published articles
-    params: dict[str, Any] = {
-        "page": page,
-    }
-
-    # Add status filter if specified
-    # Note: The note_list endpoint uses "publish_status" parameter
-    if status is not None:
-        params["publish_status"] = status.value
-
-    # Use note_list/contents endpoint for authenticated user's articles
-    # This endpoint requires authentication and returns both drafts and published
-    async with NoteAPIClient(session) as client:
-        response = await client.get("/v2/note_list/contents", params=params)
-
-    data = parse_response(NoteListResponse, response, _OP_LIST).data
-
-    # Apply limit client-side if needed
-    articles = [item.to_article() for item in data.notes][:limit]
-
-    return ArticleListResult(
-        articles=articles,
-        total=data.total_count,
-        page=page,
-        has_more=not data.is_last_page,
-    )
-
-
-async def publish_article(
-    session: Session,
-    article_id: str | None = None,
-    article_input: ArticleInput | None = None,
-    tags: list[str] | None = None,
-) -> Article:
-    """Publish an article.
-
-    Either publishes an existing draft or creates and publishes a new article.
-
-    Args:
-        session: Authenticated session
-        article_id: ID of existing draft to publish (mutually exclusive with article_input)
-        article_input: New article content to create and publish (mutually exclusive with article_id)
-        tags: Tags to set on the article when publishing an existing draft (optional).
-            For new articles, use article_input.tags instead.
-
-    Returns:
-        Published Article object
-
-    Raises:
-        ValueError: If neither or both article_id and article_input are provided
-        NoteAPIError: If API request fails
-    """
-    if article_id is None and article_input is None:
-        raise ValueError("Either article_id or article_input must be provided")
-
-    if article_id is not None and article_input is not None:
-        raise ValueError("Cannot provide both article_id and article_input")
-
-    if article_id is not None:
-        # Publish existing draft
-        # Issue #250: Validate article_id format BEFORE making any API calls
-        # to prevent data inconsistency (article published but error returned)
-        if article_id.isdigit():
-            raise NoteAPIError(
-                code=ErrorCode.INVALID_INPUT,
-                message=(
-                    f"Numeric article ID '{article_id}' is not supported. "
-                    "Please use the article key format (e.g., 'n1234567890ab')."
-                ),
-                details={"article_id": article_id},
-            )
-
-        # Issue #250: Use PUT /v1/text_notes/{numeric_id} instead of
-        # non-existent POST /v3/notes/{id}/publish endpoint
-        numeric_id = await _resolve_numeric_note_id(session, article_id)
-
-        async with NoteAPIClient(session) as client:
-            # Fetch article title (required for both draft_save and PUT)
-            article_response = await client.get(f"/v3/notes/{article_id}")
-            detail = parse_response(NoteDetailResponse, article_response, _OP_GET_NOTE).data
-            # For drafts, the title and the full HTML (with headings) are in note_draft
-            article_title = detail.title()
-            article_body = detail.draft_body()
-
-            # Publish the article
-            # Issue #252: PUT /v1/text_notes/{id} requires 'free_body' (not 'body')
-            # and hashtags in ["#tag1", "#tag2"] format (not dict format)
-            payload: dict[str, Any] = {
-                "name": article_title,
-                "free_body": article_body,
-                "body_length": len(article_body),
-                "status": "published",
-                "index": False,
-            }
-
-            # Add tags if provided (using publish format with # prefix)
-            if tags:
-                hashtags = _normalize_tags_for_publish(tags)
-                if hashtags:
-                    payload["hashtags"] = hashtags
-
-            response = await client.put(f"/v1/text_notes/{numeric_id}", json=payload)
-
-        # Validate API response for logical failure
-        if parse_response(PublishUpdateResponse, response, _OP_PUBLISH).data.result is False:
-            raise NoteAPIError(
-                code=ErrorCode.API_ERROR,
-                message="Failed to publish article: API returned failure",
-                details={"article_id": article_id, "response": response},
-            )
-
-        return await get_article_via_api(session, article_id)
-
-    # Create and publish new article
-    assert article_input is not None  # Type narrowing
-    html_body = markdown_to_html(article_input.body)
-
-    new_article_payload: dict[str, Any] = {
-        "name": article_input.title,
-        "body": html_body,
-        "status": "published",
-    }
-
-    # Add tags if present (using dict format for /v3/notes endpoint)
-    new_article_hashtags = _normalize_tags(article_input.tags)
-    if new_article_hashtags:
-        new_article_payload["hashtags"] = new_article_hashtags
-
-    return await _execute_post(
-        session,
-        "/v3/notes",
-        lambda response: parse_response(NoteDetailResponse, response, _OP_PUBLISH).data.to_article(),
-        payload=new_article_payload,
-    )
-
-
-# =============================================================================
-# Issue #134: Preview Access Token Functions
-# =============================================================================
-
-
-async def get_preview_access_token(
-    session: Session,
-    article_key: str,
-) -> str:
-    """Get preview access token for a draft article.
-
-    Calls the note.com API to obtain a preview access token that allows
-    viewing draft articles without editor access.
-
-    Args:
-        session: Authenticated session
-        article_key: Article key (e.g., "n1234567890ab")
-
-    Returns:
-        32-character hex preview access token
-
-    Raises:
-        NoteAPIError: If API request fails or token is missing from response
-
-    Example:
-        token = await get_preview_access_token(session, "n1234567890ab")
-        url = build_preview_url("n1234567890ab", token)
-    """
-    async with NoteAPIClient(session) as client:
-        response = await client.post(
-            f"/v2/notes/{article_key}/access_tokens",
-            json={"key": article_key},
-        )
-
-    return parse_response(AccessTokenResponse, response, _OP_PREVIEW_TOKEN).data.preview_access_token
-
-
-def build_preview_url(article_key: str, preview_access_token: str) -> str:
-    """Build direct preview URL from access token.
-
-    Constructs a URL that allows direct access to the draft article preview
-    without going through the editor UI.
-
-    Args:
-        article_key: Article key (e.g., "n1234567890ab")
-        preview_access_token: 32-character hex token from API
-
-    Returns:
-        Direct preview URL
-
-    Example:
-        url = build_preview_url("n123abc", "token123...")
-        # url = "https://note.com/preview/n123abc?prev_access_key=token123..."
-    """
-    return f"https://note.com/preview/{article_key}?prev_access_key={preview_access_token}"
-
-
-# =============================================================================
-# Issue #141: Delete Draft Functions
-# =============================================================================
-
-
-async def delete_draft(
-    session: Session,
-    article_key: str,
-    *,
-    confirm: bool = False,
-) -> DeleteResult | DeletePreview:
-    """Delete a draft article.
-
-    Deletes a draft article from note.com. Only draft articles can be deleted;
-    published articles will raise an error.
-
-    This function implements a two-step confirmation flow:
-    1. When confirm=False: Returns a DeletePreview with article info
-    2. When confirm=True: Actually deletes the article
-
-    Args:
-        session: Authenticated session
-        article_key: Key of the article to delete (format: nXXXXXXXXXXXX)
-        confirm: Confirmation flag (must be True to execute deletion)
-
-    Returns:
-        DeletePreview when confirm=False (shows what will be deleted)
-        DeleteResult when confirm=True (deletion result)
-
-    Raises:
-        NoteAPIError: If article is published, not found, or API fails
-
-    Example:
-        # Step 1: Preview what will be deleted
-        preview = await delete_draft(session, "n1234567890ab", confirm=False)
-        print(f"Will delete: {preview.article_title}")
-
-        # Step 2: Actually delete
-        result = await delete_draft(session, "n1234567890ab", confirm=True)
-        print(f"Deleted: {result.message}")
-    """
-    # Import here to avoid circular imports
-    from note_mcp.models import (
-        DELETE_ERROR_PUBLISHED_ARTICLE,
-        DeletePreview,
-        DeleteResult,
-    )
-
-    # Step 1: Fetch article info to validate and get details
-    article = await _execute_get(
-        session,
-        f"/v3/notes/{article_key}",
-        _parse_article_response,
-    )
-
-    # Check if article is published (cannot delete published articles)
-    if article.status == ArticleStatus.PUBLISHED:
-        raise NoteAPIError(
-            code=ErrorCode.API_ERROR,
-            message=DELETE_ERROR_PUBLISHED_ARTICLE,
-            details={"article_key": article_key, "status": article.status.value},
-        )
-
-    # Issue #209: Check if article was already deleted
-    # note.com API returns status='deleted' instead of 404 for deleted articles.
-    # We treat this as ARTICLE_NOT_FOUND because attempting to delete an
-    # already deleted article is nonsensical.
-    if article.status == ArticleStatus.DELETED:
-        raise NoteAPIError(
-            code=ErrorCode.ARTICLE_NOT_FOUND,
-            message="Article has been deleted (status='deleted')",
-            details={"article_key": article_key},
-        )
-
-    # If confirm=False, return preview without deleting
-    if not confirm:
-        return DeletePreview(
-            article_id=article.id,
-            article_key=article.key,
-            article_title=article.title,
-            status=article.status,
-            message=f"下書き記事「{article.title}」を削除しますか？confirm=True を指定して再度呼び出してください。",
-        )
-
-    # Step 2: Execute deletion (confirm=True)
-    # Note: The delete endpoint requires /n/ prefix before the article key
-    await _execute_delete(session, f"/v1/notes/n/{article_key}")
-
-    return DeleteResult(
-        success=True,
-        article_id=article.id,
-        article_key=article.key,
-        article_title=article.title,
-        message=f"下書き記事「{article.title}」({article.key})を削除しました。",
-    )
-
-
-async def delete_all_drafts(
-    session: Session,
-    *,
-    confirm: bool = False,
-) -> BulkDeleteResult | BulkDeletePreview:
-    """Delete all draft articles.
-
-    Deletes all draft articles for the authenticated user.
-    Implements a two-step confirmation flow for safety.
-
-    This function:
-    1. Fetches all drafts using list_articles(status=DRAFT)
-    2. When confirm=False: Returns a BulkDeletePreview listing all drafts
-    3. When confirm=True: Sequentially deletes each draft
-
-    Args:
-        session: Authenticated session
-        confirm: Confirmation flag (must be True to execute deletion)
-
-    Returns:
-        BulkDeletePreview when confirm=False (shows what will be deleted)
-        BulkDeleteResult when confirm=True (deletion results with success/failure counts)
-
-    Example:
-        # Step 1: Preview what will be deleted
-        preview = await delete_all_drafts(session, confirm=False)
-        print(f"Will delete {preview.total_count} drafts")
-
-        # Step 2: Actually delete all
-        result = await delete_all_drafts(session, confirm=True)
-        print(f"Deleted: {result.deleted_count}, Failed: {result.failed_count}")
-    """
-    from note_mcp.models import (
-        ArticleSummary,
-        BulkDeletePreview,
-        BulkDeleteResult,
-        FailedArticle,
-    )
-
-    # Step 1: Get all drafts (paginate through all pages)
-    article_summaries: list[ArticleSummary] = []
-    page = 1
-
-    async with NoteAPIClient(session) as client:
-        while page <= DELETE_ALL_DRAFTS_MAX_PAGES:
-            response = await client.get(
-                "/v2/note_list/contents",
-                params={"publish_status": "draft", "page": page},
-            )
-
-            # FR-010: an item without id or key stops everything instead of being skipped
-            notes = parse_response(NoteListResponse, response, _OP_LIST).data.notes
-
-            # No more notes, stop pagination
-            if not notes:
-                break
-
-            article_summaries.extend(
-                ArticleSummary(
-                    article_id=str(note.id),
-                    article_key=note.key,
-                    # title is display-only, empty string is valid
-                    title=note.name or "",
-                )
-                for note in notes
-            )
-
-            page += 1
-
-    total_count = len(article_summaries)
-
-    # If no drafts, return early
-    if total_count == 0:
-        if not confirm:
-            return BulkDeletePreview(
-                total_count=0,
-                articles=[],
-                message="削除対象の下書きがありません。",
-            )
-        return BulkDeleteResult(
-            success=True,
-            total_count=0,
-            deleted_count=0,
-            failed_count=0,
-            deleted_articles=[],
-            failed_articles=[],
-            message="削除対象の下書きがありません。",
-        )
-
-    # If confirm=False, return preview
-    if not confirm:
-        return BulkDeletePreview(
-            total_count=total_count,
-            articles=article_summaries[:DELETE_ALL_DRAFTS_PREVIEW_LIMIT],
-            message=f"{total_count}件の下書き記事を削除しますか？confirm=True を指定して再度呼び出してください。",
-        )
-
-    # Step 2: Execute deletion (confirm=True)
-    deleted_articles: list[ArticleSummary] = []
-    failed_articles: list[FailedArticle] = []
-
-    async with NoteAPIClient(session) as client:
-        for summary in article_summaries:
-            try:
-                response = await client.delete(f"/v1/notes/n/{summary.article_key}")
-                raise_for_note_error(response, _OP_DELETE)
-                deleted_articles.append(summary)
-            except NoteAPIError as e:
-                failed_articles.append(
-                    FailedArticle(
-                        article_id=summary.article_id,
-                        article_key=summary.article_key,
-                        title=summary.title,
-                        error=e.message,
-                    )
-                )
-
-    deleted_count = len(deleted_articles)
-    failed_count = len(failed_articles)
-    success = failed_count == 0
-
-    # Build result message
-    if failed_count == 0:
-        message = f"{deleted_count}件の下書き記事を削除しました。"
-    else:
-        message = (
-            f"{total_count}件中{deleted_count}件の下書き記事を削除しました。{failed_count}件の削除に失敗しました。"
-        )
-
-    return BulkDeleteResult(
-        success=success,
-        total_count=total_count,
-        deleted_count=deleted_count,
-        failed_count=failed_count,
-        deleted_articles=deleted_articles,
-        failed_articles=failed_articles,
-        message=message,
-    )

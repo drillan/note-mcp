@@ -7,15 +7,20 @@ Supports both eyecatch (header) images and body (inline) images.
 from __future__ import annotations
 
 import logging
-import re
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from note_mcp.api.articles import (
+    append_image_to_body,
+    generate_image_html,
+    get_article_raw_html,
+    update_article_raw_html,
+)
 from note_mcp.api.client import NoteAPIClient
+from note_mcp.api.note_ids import require_article_key, resolve_numeric_id
 from note_mcp.api.responses import (
     EyecatchUploadResponse,
-    NoteDetailResponse,
     PresignedPostResponse,
     parse_response,
 )
@@ -25,41 +30,6 @@ if TYPE_CHECKING:
     pass
 
 logger = logging.getLogger(__name__)
-
-
-async def _resolve_numeric_note_id(session: Session, note_id: str) -> str:
-    """Resolve note ID to numeric format.
-
-    The image upload API requires numeric note IDs.
-    This function converts key format IDs (e.g., "ne1c111d2073c") to numeric IDs.
-
-    Args:
-        session: Authenticated session
-        note_id: Note ID in either numeric or key format
-
-    Returns:
-        Numeric note ID as string
-
-    Raises:
-        NoteAPIError: If ID resolution fails
-    """
-    # If already numeric, return as-is
-    if note_id.isdigit():
-        return note_id
-
-    # Key format IDs start with "n" followed by alphanumeric characters
-    if not re.match(r"^n[a-z0-9]+$", note_id):
-        raise NoteAPIError(
-            code=ErrorCode.INVALID_INPUT,
-            message=f"Invalid note ID format: {note_id}",
-            details={"note_id": note_id},
-        )
-
-    # Fetch article details to get numeric ID
-    async with NoteAPIClient(session) as client:
-        response = await client.get(f"/v3/notes/{note_id}")
-
-    return str(parse_response(NoteDetailResponse, response, "記事の取得").data.id)
 
 
 # Allowed image file extensions
@@ -77,13 +47,9 @@ CONTENT_TYPE_MAP: dict[str, str] = {
     ".webp": "image/webp",
 }
 
-# API endpoints for different image types
-# Note: Body images use the same endpoint as eyecatch images.
-# The returned URL can be embedded in article body using Markdown syntax.
-IMAGE_UPLOAD_ENDPOINTS: dict[ImageType, str] = {
-    ImageType.EYECATCH: "/v1/image_upload/note_eyecatch",
-    ImageType.BODY: "/v1/image_upload/note_eyecatch",  # Same endpoint - URL works for body embedding
-}
+# Eyecatch upload endpoint. Body images go through the presigned POST instead
+# (upload_body_image), which does not replace the eyecatch.
+EYECATCH_UPLOAD_ENDPOINT = "/v1/image_upload/note_eyecatch"
 
 
 def validate_image_file(file_path: str) -> None:
@@ -150,7 +116,7 @@ async def _upload_image_internal(
     validate_image_file(file_path)
 
     # Resolve note ID to numeric format (API requirement)
-    numeric_note_id = await _resolve_numeric_note_id(session, note_id)
+    numeric_note_id = await resolve_numeric_id(session, note_id)
 
     path = Path(file_path)
     file_size = path.stat().st_size
@@ -171,7 +137,7 @@ async def _upload_image_internal(
     data = {"note_id": numeric_note_id}
 
     # Get endpoint for the image type
-    endpoint = IMAGE_UPLOAD_ENDPOINTS[image_type]
+    endpoint = EYECATCH_UPLOAD_ENDPOINT
 
     async with NoteAPIClient(session) as client:
         response = await client.post(endpoint, files=files, data=data)
@@ -337,29 +303,12 @@ async def insert_image_via_api(
     Raises:
         NoteAPIError: If image insertion fails
     """
-    # Import here to avoid circular imports
-    from note_mcp.api.articles import (
-        append_image_to_body,
-        generate_image_html,
-        get_article_raw_html,
-        update_article_raw_html,
-    )
-
     # Step 1: Validate file (existence, extension, and size)
     validate_image_file(file_path)
 
-    # Step 2: Validate article_id format
+    # Step 2: Validate article_id format before any request
     # Issue #147: /v3/notes/ endpoint does not support numeric IDs
-    if article_id.isdigit():
-        raise NoteAPIError(
-            code=ErrorCode.INVALID_INPUT,
-            message=(
-                f"Numeric article ID '{article_id}' is not supported. "
-                "Please use the article key format (e.g., 'n1234567890ab'). "
-                "You can get the article key from create_draft() or list_articles()."
-            ),
-            details={"article_id": article_id},
-        )
+    require_article_key(article_id)
 
     # Step 3: Get article with raw HTML body
     try:

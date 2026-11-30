@@ -74,6 +74,34 @@ class NoteClient:
     async def put(self, path: str, data: dict) -> dict
 ```
 
+#### `api/` の構成
+
+1 つのエンドポイントを呼ぶ箇所は 1 つだけです。note.com 側で URL や応答が変わったとき、直す箇所が 1 か所で済みます。
+
+| モジュール | 担当 | 呼ぶエンドポイント |
+|---|---|---|
+| `client.py` | HTTP の送受信、HTTP エラーの変換 | — |
+| `responses.py` | 応答のモデルと検証（下記） | — |
+| `note_ids.py` | 記事キーと数字の ID の判定・変換、記事の取得 | GET `/v3/notes/{key}` |
+| `articles.py` | 記事の作成・更新・取得 | POST `/v1/text_notes`、POST `/v1/text_notes/draft_save` |
+| `publishing.py` | 公開 | PUT `/v1/text_notes/{id}`、POST `/v3/notes` |
+| `listing.py` | 記事の一覧 | GET `/v2/note_list/contents` |
+| `deletion.py` | 下書きの削除 | DELETE `/v1/notes/n/{key}` |
+| `preview.py` | プレビュー用のトークンと HTML | POST `/v2/notes/{key}/access_tokens` |
+| `images.py` | 画像のアップロードと本文への挿入 | POST `/v1/image_upload/note_eyecatch`、POST `/v3/images/upload/presigned_post` |
+| `embeds.py` | 埋め込みのキーの取得 | POST `/v1/embed`、GET `/v2/embed_by_external_api` |
+
+モジュールは次のものだけを import します（循環はありません）。関数の中での import（遅延 import）で循環を避けることはしません。
+
+- `responses.py`: なし（`models` だけ）
+- `client.py`: `responses.py`
+- `note_ids.py`・`embeds.py`・`listing.py`・`preview.py`: `client.py`、`responses.py`
+- `articles.py`: `client.py`・`responses.py` に加えて `note_ids.py`、`embeds.py`
+- `publishing.py`・`images.py`: `client.py`・`responses.py` に加えて `articles.py`、`note_ids.py`
+- `deletion.py`: `client.py`・`responses.py` に加えて `listing.py`、`note_ids.py`
+
+記事キー（例: `n1234567890ab`）と数字の ID の判定は `note_ids.py` にだけ置きます。GET `/v3/notes/{key}` は記事キーしか受け付けないので、数字の ID を渡すと `INVALID_INPUT` になります。
+
 #### 応答の検証（契約層）
 
 note.com の応答は、読む前に `api/responses.py` のモデルで検証します。note.com 側で応答の形が変わると、どこを直せばよいかが分かるエラーで止まります。
