@@ -13,7 +13,7 @@ note-mcpのテスト戦略と実行方法について説明します。
 | 契約テスト | `tests/contract/` | MCP ツールのスキーマと、外部から直接 import される Python のパス |
 | 性能テスト | `tests/performance/` | モックを使った処理時間の測定 |
 
-`tests/e2e/` 以外のテストは、`tests/isolation.py` の遮断の下で走ります。本物のネットワーク・キーリング・セッションファイルに触れると `RuntimeError` で失敗します。テストファイルは遮断のあるディレクトリ（各ディレクトリの `conftest.py` が `tests/isolation.py` を import している）に置きます。`tests/` の直下や新しいディレクトリに置くと、`tests/unit/test_isolation.py` が失敗します。
+`tests/e2e/` 以外のテストは、`tests/isolation.py` の遮断の下で走ります。httpx2 で通信しようとしたり、キーリングを読み書きしようとしたりすると、`RuntimeError` で失敗します。セッションファイルについては、`NOTE_MCP_DATA_DIR` を一時ディレクトリに向け、`USE_FILE_SESSION` を外して、開発者のセッションファイルを読まないようにしています（例外は出しません）。テストファイルは遮断のあるディレクトリ（各ディレクトリの `conftest.py` が `tests/isolation.py` を import している）に置きます。`tests/` の直下や新しいディレクトリに置くと、`tests/unit/test_isolation.py` が失敗します。
 
 ## テストの実行
 

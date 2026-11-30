@@ -689,9 +689,7 @@ class TestNoteGetPreviewHtmlTool:
                 return_value=mock_html,
             ),
         ):
-            # Access the underlying function (not the FunctionTool wrapper)
-            fn = note_get_preview_html
-            result = await fn("n1234567890ab")
+            result = await note_get_preview_html("n1234567890ab")
             assert result == mock_html
 
     @pytest.mark.asyncio
@@ -700,8 +698,7 @@ class TestNoteGetPreviewHtmlTool:
         from note_mcp.server import note_get_preview_html
 
         with patch("note_mcp.decorators._session_manager.load", return_value=None):
-            fn = note_get_preview_html
-            result = await fn("n1234567890ab")
+            result = await note_get_preview_html("n1234567890ab")
             assert "ログイン" in result
 
     @pytest.mark.asyncio
@@ -721,8 +718,7 @@ class TestNoteGetPreviewHtmlTool:
             "note_mcp.decorators._session_manager.load",
             return_value=expired_session,
         ):
-            fn = note_get_preview_html
-            result = await fn("n1234567890ab")
+            result = await note_get_preview_html("n1234567890ab")
             assert "ログイン" in result or "セッション" in result
 
     @pytest.mark.asyncio
@@ -746,8 +742,7 @@ class TestNoteGetPreviewHtmlTool:
                 side_effect=api_error,
             ),
         ):
-            fn = note_get_preview_html
-            result = await fn("n1234567890ab")
+            result = await note_get_preview_html("n1234567890ab")
             assert "エラー" in result
 
 

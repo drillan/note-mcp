@@ -229,8 +229,7 @@ class TestNoteShowPreviewToolE2E:
                 new_callable=AsyncMock,
             ) as mock_show_preview,
         ):
-            fn = note_show_preview
-            result = await fn(article_key)
+            result = await note_show_preview(article_key)
 
             assert "プレビュー" in result
             assert article_key in result
@@ -257,8 +256,7 @@ class TestNoteGetPreviewHtmlToolE2E:
                 return_value=mock_html,
             ),
         ):
-            fn = note_get_preview_html
-            result = await fn(article_key)
+            result = await note_get_preview_html(article_key)
 
             assert result == mock_html
             assert "<html>" in result

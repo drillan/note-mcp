@@ -4,15 +4,17 @@ import ast
 import importlib
 import importlib.util
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
 
 import httpx2
 import pytest
+
+from tests.isolation import _blocked, _blocked_async
 
 # If the block is missing, the request fails with ConnectError instead of reaching a real host
 UNREACHABLE_URL = "http://127.0.0.1:9/"
 
 TESTS_DIR = Path(__file__).resolve().parents[1]
-E2E_DIR = TESTS_DIR / "e2e"
 
 
 async def test_httpx2_async_client_send_is_blocked() -> None:
@@ -26,12 +28,24 @@ def test_httpx2_client_send_is_blocked() -> None:
         client.get(UNREACHABLE_URL)
 
 
-def test_httpx_is_absent_or_aliased_to_httpx2() -> None:
+def _httpx_block_gap(httpx_module: ModuleType | SimpleNamespace) -> str | None:
+    """Describe how httpx can bypass tests/isolation.py, or None when it cannot."""
+    # httpx2.alias_httpx() makes "import httpx" resolve to httpx2, which the block covers
+    if httpx_module is httpx2:
+        return None
+    if httpx_module.AsyncClient.send is _blocked_async and httpx_module.Client.send is _blocked:
+        return None
+    return (
+        "httpx is installed and not blocked: block httpx.AsyncClient.send and httpx.Client.send in tests/isolation.py"
+    )
+
+
+def test_httpx_is_absent_aliased_or_blocked() -> None:
     # tests/isolation.py blocks httpx2 only. If a dependency brings httpx back, a test that
-    # misses a patch could reach note.com through it, so block httpx there again.
-    # httpx2.alias_httpx() makes "import httpx" resolve to httpx2, which the block covers.
+    # misses a patch could reach note.com through it
     if importlib.util.find_spec("httpx") is not None:
-        assert importlib.import_module("httpx") is httpx2, "httpx is installed: block it in tests/isolation.py"
+        gap = _httpx_block_gap(importlib.import_module("httpx"))
+        assert gap is None, gap
 
 
 def _conftest_imports_block(conftest: Path) -> bool:
@@ -44,9 +58,9 @@ def _conftest_imports_block(conftest: Path) -> bool:
     )
 
 
-def _is_isolated(test_file: Path) -> bool:
+def _is_isolated(test_file: Path, tests_dir: Path) -> bool:
     directory = test_file.parent
-    while directory != TESTS_DIR:
+    while directory != tests_dir:
         conftest = directory / "conftest.py"
         if conftest.exists() and _conftest_imports_block(conftest):
             return True
@@ -54,16 +68,74 @@ def _is_isolated(test_file: Path) -> bool:
     return False
 
 
-def test_every_test_file_outside_e2e_is_isolated() -> None:
-    test_files = [path for path in TESTS_DIR.rglob("test_*.py") if E2E_DIR not in path.parents]
-    assert test_files
+def _unisolated_test_files(tests_dir: Path, python_files: list[str]) -> list[str]:
+    """Test files outside tests_dir/e2e that no conftest under tests_dir isolates."""
+    e2e_dir = tests_dir / "e2e"
+    test_files = {path for pattern in python_files for path in tests_dir.rglob(pattern)}
+    return sorted(
+        str(path.relative_to(tests_dir))
+        for path in test_files
+        if e2e_dir not in path.parents and not _is_isolated(path, tests_dir)
+    )
 
-    unisolated = sorted(str(path.relative_to(TESTS_DIR)) for path in test_files if not _is_isolated(path))
 
-    assert unisolated == []
+def test_every_test_file_outside_e2e_is_isolated(pytestconfig: pytest.Config) -> None:
+    # pytest collects by python_files (default: test_*.py and *_test.py), so the check uses the same patterns
+    python_files: list[str] = pytestconfig.getini("python_files")
+    assert python_files
+
+    assert _unisolated_test_files(TESTS_DIR, python_files) == []
 
 
 def test_tests_root_conftest_does_not_import_block() -> None:
     # Importing tests/isolation.py rewrites NOTE_MCP_DATA_DIR for the whole pytest run,
     # so a block in the root conftest would break the e2e environment in the same run
     assert not _conftest_imports_block(TESTS_DIR / "conftest.py")
+
+
+def _fake_httpx(async_send: object, sync_send: object) -> SimpleNamespace:
+    return SimpleNamespace(
+        AsyncClient=type("AsyncClient", (), {"send": async_send}),
+        Client=type("Client", (), {"send": sync_send}),
+    )
+
+
+def _real_send(*_args: object, **_kwargs: object) -> None:
+    return None
+
+
+def test_httpx_gap_reported_when_httpx_is_installed_and_not_blocked() -> None:
+    gap = _httpx_block_gap(_fake_httpx(_real_send, _real_send))
+
+    assert gap is not None
+    assert "block httpx.AsyncClient.send and httpx.Client.send in tests/isolation.py" in gap
+
+
+def test_httpx_gap_closed_by_blocking_httpx_in_isolation() -> None:
+    assert _httpx_block_gap(_fake_httpx(_blocked_async, _blocked)) is None
+
+
+def test_httpx_gap_closed_when_httpx_resolves_to_httpx2() -> None:
+    assert _httpx_block_gap(httpx2) is None
+
+
+def test_unisolated_files_follow_every_python_files_pattern(tmp_path: Path) -> None:
+    block_import = "from tests.isolation import _isolate_external_access\n"
+    files = {
+        "conftest.py": "",
+        "e2e/test_e2e.py": "",
+        "e2e/e2e_test.py": "",
+        "loose/test_prefixed.py": "",
+        "loose/suffixed_test.py": "",
+        "loose/helper.py": "",
+        "safe/conftest.py": block_import,
+        "safe/nested/suffixed_test.py": "",
+    }
+    for relative, content in files.items():
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+
+    unisolated = _unisolated_test_files(tmp_path, ["test_*.py", "*_test.py"])
+
+    assert unisolated == ["loose/suffixed_test.py", "loose/test_prefixed.py"]

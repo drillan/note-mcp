@@ -24,7 +24,7 @@ allowed-tools: Read Edit Write Glob Grep Bash
 
 1. **テストファイルの作成/特定**
    - ファイル命名規則: `test_<機能名>.py`
-   - 配置場所: `tests/` ディレクトリ
+   - 配置場所: `tests/unit/`（単体テスト）。`tests/` の直下には置かない（遮断が効かず、`tests/unit/test_isolation.py` が失敗する）
 
 2. **テストケースの設計**
    - 期待する動作を明確に定義
@@ -33,7 +33,7 @@ allowed-tools: Read Edit Write Glob Grep Bash
 
 3. **テストの実行と失敗確認**
    ```bash
-   uv run pytest tests/test_<機能名>.py -v
+   uv run pytest tests/unit/test_<機能名>.py -v
    ```
 
 4. **ユーザー承認**
@@ -50,7 +50,7 @@ allowed-tools: Read Edit Write Glob Grep Bash
 
 2. **テストの実行と成功確認**
    ```bash
-   uv run pytest tests/test_<機能名>.py -v
+   uv run pytest tests/unit/test_<機能名>.py -v
    ```
 
 3. **品質チェック**
@@ -69,7 +69,7 @@ allowed-tools: Read Edit Write Glob Grep Bash
 
 2. **テストの再実行**
    ```bash
-   uv run pytest tests/test_<機能名>.py -v
+   uv run pytest tests/unit/test_<機能名>.py -v
    ```
 
 3. **全テストの確認**
@@ -83,14 +83,14 @@ allowed-tools: Read Edit Write Glob Grep Bash
 
 | 実装ファイル | テストファイル |
 |-------------|--------------|
-| `src/auth.py` | `tests/test_auth.py` |
-| `src/article.py` | `tests/test_article.py` |
-| `src/session.py` | `tests/test_session.py` |
+| `src/auth.py` | `tests/unit/test_auth.py` |
+| `src/article.py` | `tests/unit/test_article.py` |
+| `src/session.py` | `tests/unit/test_session.py` |
 
 ### テストクラス構成
 
 ```python
-# tests/test_auth.py
+# tests/unit/test_auth.py
 import pytest
 
 class TestLogin:
@@ -125,7 +125,7 @@ class TestLogout:
 **Step 1: テスト作成（Red）**
 
 ```python
-# tests/test_auth.py
+# tests/unit/test_auth.py
 import pytest
 from src.auth import login
 
@@ -145,7 +145,7 @@ class TestLogin:
 **Step 2: テスト失敗確認**
 
 ```bash
-uv run pytest tests/test_auth.py -v
+uv run pytest tests/unit/test_auth.py -v
 # FAILED - ImportError: cannot import name 'login' from 'src.auth'
 ```
 
@@ -176,7 +176,7 @@ def login(username: str, password: str) -> LoginResult:
 **Step 5: テスト成功確認**
 
 ```bash
-uv run pytest tests/test_auth.py -v
+uv run pytest tests/unit/test_auth.py -v
 # PASSED
 ```
 

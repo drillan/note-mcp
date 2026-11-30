@@ -47,7 +47,7 @@ uv run pytest tests/path/to/test_file.py
 uv run pytest -v
 
 # 特定のテストを実行
-uv run pytest tests/test_file.py::TestClass::test_function -v
+uv run pytest tests/unit/test_file.py::TestClass::test_function -v
 ```
 
 ### Code Quality
