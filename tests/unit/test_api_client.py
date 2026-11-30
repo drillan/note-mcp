@@ -6,7 +6,7 @@ import time
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
-import httpx
+import httpx2
 import pytest
 
 from note_mcp.api.client import NoteAPIClient
@@ -71,7 +71,7 @@ class TestNoteAPIClient:
         mock_response.status_code = 200
         mock_response.json.return_value = {"data": {"key": "value"}}
 
-        with patch.object(httpx.AsyncClient, "get", return_value=mock_response):
+        with patch.object(httpx2.AsyncClient, "get", return_value=mock_response):
             async with client:
                 result = await client.get("/test-endpoint")
 
@@ -87,7 +87,7 @@ class TestNoteAPIClient:
         mock_response.status_code = 200
         mock_response.json.return_value = {"data": {"id": "123"}}
 
-        with patch.object(httpx.AsyncClient, "post", return_value=mock_response):
+        with patch.object(httpx2.AsyncClient, "post", return_value=mock_response):
             async with client:
                 result = await client.post("/test-endpoint", json={"name": "test"})
 
@@ -108,7 +108,7 @@ class TestNoteAPIClientErrors:
         mock_response.is_success = False
         mock_response.text = "Unauthorized"
 
-        with patch.object(httpx.AsyncClient, "get", return_value=mock_response):
+        with patch.object(httpx2.AsyncClient, "get", return_value=mock_response):
             async with client:
                 with pytest.raises(NoteAPIError) as exc_info:
                     await client.get("/test-endpoint")
@@ -126,7 +126,7 @@ class TestNoteAPIClientErrors:
         mock_response.is_success = False
         mock_response.text = "Forbidden"
 
-        with patch.object(httpx.AsyncClient, "get", return_value=mock_response):
+        with patch.object(httpx2.AsyncClient, "get", return_value=mock_response):
             async with client:
                 with pytest.raises(NoteAPIError) as exc_info:
                     await client.get("/test-endpoint")
@@ -144,7 +144,7 @@ class TestNoteAPIClientErrors:
         mock_response.is_success = False
         mock_response.text = "Not found"
 
-        with patch.object(httpx.AsyncClient, "get", return_value=mock_response):
+        with patch.object(httpx2.AsyncClient, "get", return_value=mock_response):
             async with client:
                 with pytest.raises(NoteAPIError) as exc_info:
                     await client.get("/test-endpoint")
@@ -162,7 +162,7 @@ class TestNoteAPIClientErrors:
         mock_response.is_success = False
         mock_response.text = "Too Many Requests"
 
-        with patch.object(httpx.AsyncClient, "get", return_value=mock_response):
+        with patch.object(httpx2.AsyncClient, "get", return_value=mock_response):
             async with client:
                 with pytest.raises(NoteAPIError) as exc_info:
                     await client.get("/test-endpoint")
@@ -180,7 +180,7 @@ class TestNoteAPIClientErrors:
         mock_response.is_success = False
         mock_response.text = "Internal Server Error"
 
-        with patch.object(httpx.AsyncClient, "get", return_value=mock_response):
+        with patch.object(httpx2.AsyncClient, "get", return_value=mock_response):
             async with client:
                 with pytest.raises(NoteAPIError) as exc_info:
                     await client.get("/test-endpoint")
@@ -201,7 +201,7 @@ class TestNoteAPIClientRateLimiting:
         mock_response.status_code = 200
         mock_response.json.return_value = {"data": {}}
 
-        with patch.object(httpx.AsyncClient, "get", return_value=mock_response):
+        with patch.object(httpx2.AsyncClient, "get", return_value=mock_response):
             async with client:
                 # Make a request
                 await client.get("/test-endpoint")
@@ -223,7 +223,7 @@ class TestNoteAPIClientRateLimiting:
         mock_response.status_code = 200
         mock_response.json.return_value = {"data": {}}
 
-        with patch.object(httpx.AsyncClient, "get", return_value=mock_response):
+        with patch.object(httpx2.AsyncClient, "get", return_value=mock_response):
             async with client:
                 await client.get("/test-endpoint")
 
@@ -244,15 +244,15 @@ class TestNoteAPIClientNoSession:
         mock_response.status_code = 200
         mock_response.json.return_value = {"data": {"public": True}}
 
-        with patch.object(httpx.AsyncClient, "get", return_value=mock_response):
+        with patch.object(httpx2.AsyncClient, "get", return_value=mock_response):
             async with client:
                 result = await client.get("/public-endpoint")
 
         assert result == {"data": {"public": True}}
 
 
-def _real_response(status: int, content: bytes, content_type: str = "application/json") -> httpx.Response:
-    return httpx.Response(status, content=content, headers={"Content-Type": content_type})
+def _real_response(status: int, content: bytes, content_type: str = "application/json") -> httpx2.Response:
+    return httpx2.Response(status, content=content, headers={"Content-Type": content_type})
 
 
 class TestNoteAPIClientErrorBody:
@@ -262,7 +262,7 @@ class TestNoteAPIClientErrorBody:
     @pytest.mark.parametrize("status", [400, 403, 404, 422, 500])
     async def test_error_object_message_is_included(self, status: int) -> None:
         body = '{"error": {"code": "invalid", "message": "画像の縦横比が正しくありません"}}'.encode()
-        with patch.object(httpx.AsyncClient, "get", return_value=_real_response(status, body)):
+        with patch.object(httpx2.AsyncClient, "get", return_value=_real_response(status, body)):
             async with NoteAPIClient(create_mock_session()) as client:
                 with pytest.raises(NoteAPIError) as exc_info:
                     await client.get("/test-endpoint")
@@ -274,7 +274,7 @@ class TestNoteAPIClientErrorBody:
     async def test_error_string_is_included(self) -> None:
         # Recorded from GET /api/v1/stats/pv without a filter
         response = _real_response(400, b'{"error": "filter is missing"}')
-        with patch.object(httpx.AsyncClient, "get", return_value=response):
+        with patch.object(httpx2.AsyncClient, "get", return_value=response):
             async with NoteAPIClient(create_mock_session()) as client:
                 with pytest.raises(NoteAPIError) as exc_info:
                     await client.get("/test-endpoint")
@@ -284,7 +284,7 @@ class TestNoteAPIClientErrorBody:
     @pytest.mark.asyncio
     async def test_non_json_error_body_keeps_status_code_error(self) -> None:
         html = b"<!DOCTYPE html><title>not found</title>"
-        with patch.object(httpx.AsyncClient, "get", return_value=_real_response(404, html, "text/html")):
+        with patch.object(httpx2.AsyncClient, "get", return_value=_real_response(404, html, "text/html")):
             async with NoteAPIClient(create_mock_session()) as client:
                 with pytest.raises(NoteAPIError) as exc_info:
                     await client.get("/test-endpoint")
@@ -296,7 +296,7 @@ class TestNoteAPIClientNonJsonSuccess:
     @pytest.mark.asyncio
     async def test_non_json_success_body_raises_note_api_error(self) -> None:
         html = b"<!DOCTYPE html><title>note</title>"
-        with patch.object(httpx.AsyncClient, "get", return_value=_real_response(200, html, "text/html")):
+        with patch.object(httpx2.AsyncClient, "get", return_value=_real_response(200, html, "text/html")):
             async with NoteAPIClient(create_mock_session()) as client:
                 with pytest.raises(NoteAPIError) as exc_info:
                     await client.get("/test-endpoint")

@@ -142,9 +142,9 @@ class TestGetPreviewHtmlE2E:
                 "note_mcp.api.preview.build_preview_url",
                 return_value=f"https://note.com/preview/{article_key}?prev_access_key={mock_token}",
             ),
-            patch("httpx.AsyncClient") as mock_client_class,
+            patch("httpx2.AsyncClient") as mock_client_class,
         ):
-            # Mock httpx response
+            # Mock httpx2 response
             mock_response = MagicMock()
             mock_response.status_code = 200
             mock_response.text = mock_html
@@ -187,7 +187,7 @@ class TestGetPreviewHtmlE2E:
                 "note_mcp.api.preview.build_preview_url",
                 return_value="https://note.com/preview/test",
             ),
-            patch("httpx.AsyncClient") as mock_client_class,
+            patch("httpx2.AsyncClient") as mock_client_class,
         ):
             mock_response = MagicMock()
             mock_response.status_code = 200
@@ -229,7 +229,7 @@ class TestNoteShowPreviewToolE2E:
                 new_callable=AsyncMock,
             ) as mock_show_preview,
         ):
-            fn = note_show_preview.fn
+            fn = note_show_preview
             result = await fn(article_key)
 
             assert "プレビュー" in result
@@ -257,7 +257,7 @@ class TestNoteGetPreviewHtmlToolE2E:
                 return_value=mock_html,
             ),
         ):
-            fn = note_get_preview_html.fn
+            fn = note_get_preview_html
             result = await fn(article_key)
 
             assert result == mock_html

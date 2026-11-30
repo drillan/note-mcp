@@ -1,6 +1,8 @@
 """Unit tests cannot reach the network through the HTTP client that src uses."""
 
 import ast
+import importlib
+import importlib.util
 from pathlib import Path
 
 import httpx2
@@ -22,6 +24,14 @@ async def test_httpx2_async_client_send_is_blocked() -> None:
 def test_httpx2_client_send_is_blocked() -> None:
     with httpx2.Client() as client, pytest.raises(RuntimeError, match="must not use the real network"):
         client.get(UNREACHABLE_URL)
+
+
+def test_httpx_is_absent_or_aliased_to_httpx2() -> None:
+    # tests/isolation.py blocks httpx2 only. If a dependency brings httpx back, a test that
+    # misses a patch could reach note.com through it, so block httpx there again.
+    # httpx2.alias_httpx() makes "import httpx" resolve to httpx2, which the block covers.
+    if importlib.util.find_spec("httpx") is not None:
+        assert importlib.import_module("httpx") is httpx2, "httpx is installed: block it in tests/isolation.py"
 
 
 def _conftest_imports_block(conftest: Path) -> bool:

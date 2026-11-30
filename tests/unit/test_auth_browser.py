@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
-import httpx
+import httpx2
 import pytest
 
 from note_mcp.models import NoteAPIError
@@ -71,8 +71,8 @@ class TestLoginWithCorruptedSession:
 _FIXTURES = Path(__file__).parent.parent / "fixtures" / "note_responses"
 
 
-def _json_response(status: int, body: object) -> httpx.Response:
-    return httpx.Response(status, content=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+def _json_response(status: int, body: object) -> httpx2.Response:
+    return httpx2.Response(status, content=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
 
 
 class TestGetCurrentUser:
@@ -89,7 +89,7 @@ class TestGetCurrentUser:
 
         body = self._recorded()
         mock_get = AsyncMock(return_value=_json_response(200, body))
-        with patch.object(httpx.AsyncClient, "get", mock_get):
+        with patch.object(httpx2.AsyncClient, "get", mock_get):
             user = await get_current_user({"_note_session_v5": "s"}, xsrf_token="x")
 
         assert user.id == body["data"]["id"]
@@ -106,7 +106,7 @@ class TestGetCurrentUser:
         body = self._recorded()
         del body["data"][missing]
         with (
-            patch.object(httpx.AsyncClient, "get", AsyncMock(return_value=_json_response(200, body))),
+            patch.object(httpx2.AsyncClient, "get", AsyncMock(return_value=_json_response(200, body))),
             pytest.raises(NoteAPIError) as exc_info,
         ):
             await get_current_user({"_note_session_v5": "s"})
@@ -119,7 +119,7 @@ class TestGetCurrentUser:
 
         body = json.loads((_FIXTURES / "current_user_unauthenticated.json").read_text(encoding="utf-8"))
         with (
-            patch.object(httpx.AsyncClient, "get", AsyncMock(return_value=_json_response(200, body))),
+            patch.object(httpx2.AsyncClient, "get", AsyncMock(return_value=_json_response(200, body))),
             pytest.raises(NoteAPIError) as exc_info,
         ):
             await get_current_user({"_note_session_v5": "s"})
@@ -131,7 +131,7 @@ class TestGetCurrentUser:
         from note_mcp.auth.browser import get_current_user
 
         with (
-            patch.object(httpx.AsyncClient, "get", AsyncMock(return_value=_json_response(500, {}))),
+            patch.object(httpx2.AsyncClient, "get", AsyncMock(return_value=_json_response(500, {}))),
             pytest.raises(NoteAPIError) as exc_info,
         ):
             await get_current_user({"_note_session_v5": "s"})

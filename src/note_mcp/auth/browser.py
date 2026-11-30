@@ -9,7 +9,7 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING, Any
 
-import httpx
+import httpx2
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 from note_mcp.api.responses import CurrentUser, CurrentUserResponse, extract_note_error, parse_response
@@ -103,7 +103,7 @@ async def get_current_user(cookies: dict[str, str], xsrf_token: str | None = Non
     if xsrf_token:
         headers["X-XSRF-TOKEN"] = xsrf_token
 
-    async with httpx.AsyncClient() as client:
+    async with httpx2.AsyncClient() as client:
         response = await client.get(NOTE_CURRENT_USER_URL, headers=headers)
 
     try:

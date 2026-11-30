@@ -11,7 +11,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 
-import httpx
+import httpx2
 from playwright.async_api import Error as PlaywrightError
 
 from note_mcp.models import ErrorCode, NoteAPIError
@@ -22,8 +22,8 @@ logger = logging.getLogger(__name__)
 RETRYABLE_EXCEPTIONS: tuple[type[Exception], ...] = (
     TimeoutError,
     asyncio.TimeoutError,
-    httpx.TimeoutException,
-    httpx.NetworkError,
+    httpx2.TimeoutException,
+    httpx2.NetworkError,
 )
 
 DEFAULT_MAX_ATTEMPTS: int = 3
@@ -131,8 +131,8 @@ async def with_retry[T](
     Example with backoff_base=2.0: 2s, 4s, 8s for attempts 1, 2, 3.
 
     Retryable errors:
-        - Timeout errors (TimeoutError, httpx.TimeoutException)
-        - Network errors (httpx.NetworkError)
+        - Timeout errors (TimeoutError, httpx2.TimeoutException)
+        - Network errors (httpx2.NetworkError)
         - Playwright timeout errors
         - Rate limited errors (429 / ErrorCode.RATE_LIMITED)
         - Transient 403 errors (with "Access denied" in response body)

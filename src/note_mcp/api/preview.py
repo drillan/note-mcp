@@ -10,7 +10,7 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING
 
-import httpx
+import httpx2
 
 from note_mcp.api.client import NoteAPIClient
 from note_mcp.api.responses import AccessTokenResponse, parse_response
@@ -124,7 +124,7 @@ async def get_preview_html(
     # Transient server error codes that trigger backoff retry
     transient_error_codes = {502, 503, 504}
 
-    last_response: httpx.Response | None = None
+    last_response: httpx2.Response | None = None
     auth_retry_used = False
     transient_retry_count = 0
 
@@ -135,8 +135,8 @@ async def get_preview_html(
         # Build preview URL
         preview_url = build_preview_url(article_key, access_token)
 
-        # Fetch HTML via httpx
-        async with httpx.AsyncClient() as client:
+        # Fetch HTML via httpx2
+        async with httpx2.AsyncClient() as client:
             response = await client.get(
                 preview_url,
                 headers=headers,

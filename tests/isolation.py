@@ -19,7 +19,6 @@ import tempfile
 from collections.abc import Generator
 from typing import NoReturn
 
-import httpx
 import httpx2
 import keyring
 import pytest
@@ -31,7 +30,7 @@ os.environ["NOTE_MCP_DATA_DIR"] = tempfile.mkdtemp(prefix="note-mcp-test-")
 
 
 def _blocked(*_args: object, **_kwargs: object) -> NoReturn:
-    raise RuntimeError("Unit and integration tests must not use the real network or keyring. Patch the dependency.")
+    raise RuntimeError("Tests outside e2e must not use the real network or keyring. Patch the dependency.")
 
 
 async def _blocked_async(*_args: object, **_kwargs: object) -> NoReturn:
@@ -42,8 +41,6 @@ async def _blocked_async(*_args: object, **_kwargs: object) -> NoReturn:
 def _isolate_external_access(monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
     monkeypatch.setattr(httpx2.AsyncClient, "send", _blocked_async)
     monkeypatch.setattr(httpx2.Client, "send", _blocked)
-    monkeypatch.setattr(httpx.AsyncClient, "send", _blocked_async)
-    monkeypatch.setattr(httpx.Client, "send", _blocked)
     monkeypatch.setattr(keyring, "get_password", _blocked)
     monkeypatch.setattr(keyring, "set_password", _blocked)
     monkeypatch.setattr(keyring, "delete_password", _blocked)

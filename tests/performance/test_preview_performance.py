@@ -49,7 +49,7 @@ class TestPreviewPerformance:
                 "note_mcp.api.preview.build_preview_url",
                 return_value=f"https://note.com/preview/{article_key}?prev_access_key={mock_token}",
             ),
-            patch("httpx.AsyncClient") as mock_client_class,
+            patch("httpx2.AsyncClient") as mock_client_class,
         ):
             mock_response = MagicMock()
             mock_response.status_code = 200

@@ -255,7 +255,7 @@ class TestUploadBodyImage:
 
         with (
             patch_api_client() as mock_client_class,
-            patch("httpx.AsyncClient") as mock_httpx_class,
+            patch("httpx2.AsyncClient") as mock_httpx2_class,
         ):
             mock_client = AsyncMock()
             mock_client_class.return_value = mock_client
@@ -264,7 +264,7 @@ class TestUploadBodyImage:
             mock_client.post = AsyncMock(return_value=presigned_response)
 
             mock_http_client = AsyncMock()
-            mock_httpx_class.return_value = mock_http_client
+            mock_httpx2_class.return_value = mock_http_client
             mock_http_client.__aenter__ = AsyncMock(return_value=mock_http_client)
             mock_http_client.__aexit__ = AsyncMock()
             mock_http_client.post = AsyncMock(return_value=mock_s3_response)
@@ -306,7 +306,7 @@ class TestUploadBodyImage:
 
         with (
             patch_api_client() as mock_client_class,
-            patch("httpx.AsyncClient") as mock_httpx_class,
+            patch("httpx2.AsyncClient") as mock_httpx2_class,
         ):
             mock_client = AsyncMock()
             mock_client_class.return_value = mock_client
@@ -315,7 +315,7 @@ class TestUploadBodyImage:
             mock_client.post = AsyncMock(return_value=presigned_response)
 
             mock_http_client = AsyncMock()
-            mock_httpx_class.return_value = mock_http_client
+            mock_httpx2_class.return_value = mock_http_client
             mock_http_client.__aenter__ = AsyncMock(return_value=mock_http_client)
             mock_http_client.__aexit__ = AsyncMock()
             mock_http_client.post = AsyncMock(return_value=mock_s3_response)
@@ -357,7 +357,7 @@ class TestUploadBodyImage:
 
         with (
             patch_api_client() as mock_client_class,
-            patch("httpx.AsyncClient") as mock_httpx_class,
+            patch("httpx2.AsyncClient") as mock_httpx2_class,
         ):
             mock_client = AsyncMock()
             mock_client_class.return_value = mock_client
@@ -366,7 +366,7 @@ class TestUploadBodyImage:
             mock_client.post = AsyncMock(return_value=presigned_response)
 
             mock_http_client = AsyncMock()
-            mock_httpx_class.return_value = mock_http_client
+            mock_httpx2_class.return_value = mock_http_client
             mock_http_client.__aenter__ = AsyncMock(return_value=mock_http_client)
             mock_http_client.__aexit__ = AsyncMock()
             mock_http_client.post = AsyncMock(return_value=mock_s3_response)
@@ -628,7 +628,7 @@ class TestUploadBodyImageForwardsAllPostFields:
 
         with (
             patch_api_client() as mock_client_class,
-            patch("httpx.AsyncClient") as mock_httpx_class,
+            patch("httpx2.AsyncClient") as mock_httpx2_class,
         ):
             mock_client = AsyncMock()
             mock_client_class.return_value = mock_client
@@ -637,7 +637,7 @@ class TestUploadBodyImageForwardsAllPostFields:
             mock_client.post = AsyncMock(return_value=presigned_response)
 
             mock_http_client = AsyncMock()
-            mock_httpx_class.return_value = mock_http_client
+            mock_httpx2_class.return_value = mock_http_client
             mock_http_client.__aenter__ = AsyncMock(return_value=mock_http_client)
             mock_http_client.__aexit__ = AsyncMock()
             mock_http_client.post = AsyncMock(return_value=mock_s3_response)
