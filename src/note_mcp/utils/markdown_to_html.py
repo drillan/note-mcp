@@ -39,10 +39,10 @@ _IMG_IN_P_PATTERN = re.compile(
 )
 _LANGUAGE_CLASS_PATTERN = re.compile(r'<code[^>]*class="language-[^"]*"[^>]*>')
 # Pattern to match li elements with direct text content (not already wrapped in p)
-# This matches <li ...>content</li> where content does not start with <p, ignoring
+# This matches <li ...>content</li> where content does not start with a <p> tag (not <pre>), ignoring
 # leading whitespace: markdown-it emits loose list items as "<li>\n<p>..." (Issue #272)
 _LI_CONTENT_PATTERN = re.compile(
-    r"(<li[^>]*>)(?!\s*<p)([^<]+|(?:(?!</li>).)*?)(</li>)",
+    r"(<li[^>]*>)(?!\s*<p[\s>])([^<]+|(?:(?!</li>).)*?)(</li>)",
     re.IGNORECASE | re.DOTALL,
 )
 # Pattern to match blockquote elements and their content

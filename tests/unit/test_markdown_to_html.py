@@ -1083,3 +1083,12 @@ class TestLooseListParagraphs:
         assert len(items) == 2
         for item in items:
             assert len(re.findall(r"<p[\s>]", item)) == 1
+
+    def test_list_item_starting_with_code_block_keeps_paragraph_wrapper(self) -> None:
+        """Only <p> is treated as an existing paragraph; items starting with <pre> are wrapped as before."""
+        result = markdown_to_html("- ```\n  code\n  ```\n- b\n")
+
+        items = re.findall(r"<li[^>]*>(.*?)</li>", result, re.DOTALL)
+        assert len(items) == 2
+        assert re.match(r"<p[\s>]", items[0])
+        assert "<pre" in items[0]
