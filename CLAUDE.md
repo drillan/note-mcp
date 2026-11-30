@@ -308,6 +308,7 @@ issue対応時は以下のワークフローに従う。
 
 ## Recent Changes
 
+- 2026-11-30: Resilient architecture (Issue #280, #281-#286): note.com responses are validated by models in `api/responses.py`; each endpoint is called from one place (`api/note_ids.py`, `listing.py`, `deletion.py`, `publishing.py`); all session tools use `require_session`/`handle_api_error`; conversion rules are pinned by `tests/golden/`; ruff BLE/TRY/RET and the ast-grep rule `rules/no-default-get.yml` run in CI; `scripts/run_e2e_dev.sh` runs e2e on the dev account
 - 2026-01-13: Removed Playwright-based editor helpers (Issue #131), content operations now API-only
 - 2026-01-13: Added Issue Workflow section with branch naming conventions
 - 2025-12-31: Added Available Skills section with api-investigator導線
