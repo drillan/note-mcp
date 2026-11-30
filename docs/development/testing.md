@@ -10,6 +10,10 @@ note-mcpのテスト戦略と実行方法について説明します。
 | 統合テスト | `tests/integration/` | 複数モジュール間の結合テスト |
 | E2Eテスト | `tests/e2e/` | 実環境でのエンドツーエンドテスト |
 | ゴールデンテスト | `tests/golden/` | Markdown ↔ HTML 変換とローカル画像の検出の入力と出力の組（詳細: `tests/golden/cases/README.md`） |
+| 契約テスト | `tests/contract/` | MCP ツールのスキーマと、外部から直接 import される Python のパス |
+| 性能テスト | `tests/performance/` | モックを使った処理時間の測定 |
+
+`tests/e2e/` 以外のテストは、`tests/isolation.py` の遮断の下で走ります。本物のネットワーク・キーリング・セッションファイルに触れると `RuntimeError` で失敗します。テストファイルは遮断のあるディレクトリ（各ディレクトリの `conftest.py` が `tests/isolation.py` を import している）に置きます。`tests/` の直下や新しいディレクトリに置くと、`tests/unit/test_isolation.py` が失敗します。
 
 ## テストの実行
 
