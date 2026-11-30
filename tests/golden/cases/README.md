@@ -15,12 +15,14 @@
 - `markdown_to_html/` と `local_images/` の入力は手で書いた
 - `html_to_markdown/` の入力は、`markdown_to_html/` の同名の入力を開発用アカウントで下書きとして保存し、GET `/v3/notes/{key}` で読み戻した本文をそのまま使った（2026-11-30）。`many_lists.html` だけは手で書いた（リスト変換の旧上限 100 回を超える 105 個のリスト）
 
-## 記録した出力のうち、内容が欠けるもの
+## 往復で元の Markdown に戻らないもの
 
-次の出力は今の振る舞いを記録したもので、正しい変換ではありません。直したときに期待する出力も書き換えます。
+`html_to_markdown/` の出力は、`markdown_to_html/` の同名の入力とほぼ同じ Markdown になります。次の違いは、note.com の制約によるもので、内容は欠けません。
 
-| ケース | 起きていること |
+| ケース | 違い |
 |---|---|
-| `markdown_to_html/list` | 入れ子のリストで、`<p>` の開きと閉じがずれた HTML になる。note.com は入れ子の最初の項目を `<li>温州みかん<p></p></li>` として保存する |
-| `markdown_to_html/list_item_code_block` | コードブロックが `<p>` の中に入る。note.com は前後に空の `<p></p>` を足して保存する |
-| `markdown_to_html/heading` | `<h1>` は note.com に保存されず、「見出し1」が消える |
+| `heading` | `#` は h2 として保存されるので、`##` に戻る（note.com は h2・h3 しか保存しない。Issue #296） |
+| `code_block` | コードブロックの言語名は note.com が保存しないので、戻らない |
+| `list` | 箇条書きと番号付きのリストの間の空行が消える。種類が変わるので、別のリストのまま |
+
+`html_to_markdown/` の `heading`・`list`・`list_item_code_block` の入力は、Issue #296 のあとに保存し直したもの（2026-12-01）。それより前に保存された形（`<li>温州みかん<p></p></li>` など）は `tests/unit/test_html_to_markdown.py` の `TestNoteStoredContentIsKept` で確認している。

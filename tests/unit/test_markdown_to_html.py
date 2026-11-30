@@ -2,6 +2,8 @@
 
 import re
 
+import pytest
+
 from note_mcp.utils.markdown_to_html import has_embed_url, markdown_to_html
 
 
@@ -9,10 +11,10 @@ class TestMarkdownToHtml:
     """Tests for markdown_to_html function."""
 
     def test_heading_conversion(self) -> None:
-        """Test converting headings."""
+        """# becomes h2: note.com drops h1 with its text (Issue #296)."""
         result = markdown_to_html("# Heading 1")
         # note.com format adds name/id attributes
-        assert "<h1 " in result or "<h1>" in result
+        assert "<h2 " in result  # note.com keeps only h2 and h3 (Issue #296)
         assert "Heading 1" in result
 
     def test_heading_level_2(self) -> None:
@@ -247,7 +249,7 @@ def hello():
         """Test converting a large document."""
         markdown = "\n\n".join([f"# Heading {i}\n\nParagraph {i}" for i in range(100)])
         result = markdown_to_html(markdown)
-        assert "<h1 " in result or "<h1>" in result
+        assert "<h2 " in result  # note.com keeps only h2 and h3 (Issue #296)
         assert "Heading 99" in result
 
     def test_special_characters(self) -> None:
@@ -1084,11 +1086,58 @@ class TestLooseListParagraphs:
         for item in items:
             assert len(re.findall(r"<p[\s>]", item)) == 1
 
-    def test_list_item_starting_with_code_block_keeps_paragraph_wrapper(self) -> None:
-        """Only <p> is treated as an existing paragraph; items starting with <pre> are wrapped as before."""
+    def test_list_item_starting_with_code_block_is_not_wrapped(self) -> None:
+        """An item starting with <pre> gets no <p>: note.com stores <p><pre> broken (Issue #296)."""
         result = markdown_to_html("- ```\n  code\n  ```\n- b\n")
 
         items = re.findall(r"<li[^>]*>(.*?)</li>", result, re.DOTALL)
         assert len(items) == 2
-        assert re.match(r"<p[\s>]", items[0])
-        assert "<pre" in items[0]
+        assert items[0].startswith("<pre")
+        assert re.match(r"<p[\s>]", items[1])
+
+
+def _strip_ids(html: str) -> str:
+    return re.sub(r'\s(?:name|id)="[0-9a-f-]{36}"', "", html)
+
+
+class TestNoteCompatibleHtml:
+    """Issue #296: HTML that note.com stores without breaking or dropping content."""
+
+    def test_nested_list_wraps_each_item_text_before_the_nested_list(self) -> None:
+        html = _strip_ids(markdown_to_html("- みかん\n  - 温州みかん\n  - 伊予柑\n- ぶどう\n"))
+
+        assert html == (
+            "<ul><li><p>みかん</p><ul><li><p>温州みかん</p></li><li><p>伊予柑</p></li></ul></li>"
+            "<li><p>ぶどう</p></li></ul>"
+        )
+
+    def test_nested_ordered_list(self) -> None:
+        html = _strip_ids(markdown_to_html("1. 親\n   1. 子\n"))
+
+        assert html == "<ol><li><p>親</p><ol><li><p>子</p></li></ol></li></ol>"
+
+    def test_list_item_starting_with_code_block_is_not_wrapped_in_paragraph(self) -> None:
+        html = _strip_ids(markdown_to_html("- 前\n- ```\n  code first\n  ```\n- 後\n"))
+
+        assert '<li><pre class="codeBlock"><code>code first\n</code></pre></li>' in html
+        assert "<p><pre" not in html
+
+    @pytest.mark.parametrize(
+        ("markdown", "tag"),
+        [
+            ("# 見出し", "h2"),
+            ("## 見出し", "h2"),
+            ("### 見出し", "h3"),
+            ("#### 見出し", "h3"),
+            ("##### 見出し", "h3"),
+            ("###### 見出し", "h3"),
+        ],
+    )
+    def test_headings_use_only_levels_note_keeps(self, markdown: str, tag: str) -> None:
+        # note.com stores only h2 and h3 and drops other headings with their text
+        assert _strip_ids(markdown_to_html(markdown)) == f"<{tag}>見出し</{tag}>"
+
+    def test_heading_tags_in_code_are_not_changed(self) -> None:
+        html = markdown_to_html("```\n<h1>title</h1>\n```\n")
+
+        assert "&lt;h1&gt;title&lt;/h1&gt;" in html
