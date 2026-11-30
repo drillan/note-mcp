@@ -218,7 +218,7 @@
 - [x] T080 [US6] `ast-grep-cli` 0.51.3 を dev 依存に足し、`sgconfig.yml` と `rules/no-default-get.yml`（新）を作る。対象は `src/note_mcp/api/`、`src/note_mcp/auth/browser.py`、`src/note_mcp/models.py`。`uv run ast-grep scan` が 0 件で通ることを確かめる
 - [x] T081 [US6] `.github/workflows/` の品質検査に `uv run ast-grep scan` を足す
 - [x] T082 [US6] `scripts/run_e2e_dev.sh`（新）を作る。データディレクトリは引数か環境変数で受け取り（値をスクリプトに埋め込まない）、`USE_FILE_SESSION=1` を付け、走らせる前にセッションのユーザー名を表示し、結果をタイムスタンプ付きのログに残す
-- [x] T083 [US6] systemd のユーザータイマーで週 1 回 `scripts/run_e2e_dev.sh` を走らせる手順を `docs/development/testing.md` に書く。タイマーを実際に設定するか（プロジェクトの外への書き込み）をユーザーに確認し、断られたら手順の記載だけにする（結果: ユーザーの指示でプロジェクト外には書かず、手順の記載だけにした。タイマーは未設定）
+- [x] T083 [US6] systemd のユーザータイマーで週 1 回 `scripts/run_e2e_dev.sh` を走らせる手順を `docs/development/testing.md` に書く。タイマーを実際に設定するか（プロジェクトの外への書き込み）をユーザーに確認し、断られたら手順の記載だけにする（結果: タイマーは設定していない。2026-12-01 に、e2e をいつ走らせるかは開発者に任せる方針になり、手順は任意の例として残した）
 - [x] T084 [P] [US6] `docs/development/testing.md`、`docs/development/contributing.md`、README に、ast-grep の検査と開発用アカウントでの e2e の手順を書く（ユーザーの承認を得る）
 - [x] T085 [US6] 確認: quickstart.md の 1〜3 を、段階 6 のあとの形（`uv run ast-grep scan`、`scripts/run_e2e_dev.sh`）で通す。PR を出す
 
