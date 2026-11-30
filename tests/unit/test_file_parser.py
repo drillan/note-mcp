@@ -613,3 +613,39 @@ class TestLocalImageCaption:
         result = replace_local_image_path("![b](./images/b.png)", "./images/b.png", "https://assets.st-note.com/b.png")
 
         assert result == "![b](https://assets.st-note.com/b.png)"
+
+    @pytest.mark.parametrize(
+        ("image_markdown", "expected_path"),
+        [
+            ("![a](./my image.png)", "./my image.png"),
+            ('![a](./my image.png "cap")', "./my image.png"),
+            ("![a](./a.png 'cap')", "./a.png"),
+            ("![a](./a.png (cap))", "./a.png"),
+        ],
+    )
+    def test_detect_path_with_spaces_and_title_forms(
+        self, tmp_path: Path, image_markdown: str, expected_path: str
+    ) -> None:
+        """Paths with spaces and all CommonMark title forms (\"\", '', ()) are detected."""
+        from note_mcp.utils.file_parser import parse_markdown_file
+
+        md_file = tmp_path / "test.md"
+        md_file.write_text(f"# Title\n\n{image_markdown}\n", encoding="utf-8")
+
+        result = parse_markdown_file(md_file)
+
+        assert [img.markdown_path for img in result.local_images] == [expected_path]
+
+    @pytest.mark.parametrize(
+        ("body", "expected"),
+        [
+            ("![a](./my image.png)", "![a](https://assets.st-note.com/x.png)"),
+            ("![a](./my image.png 'cap')", "![a](https://assets.st-note.com/x.png 'cap')"),
+            ("![a](./my image.png (cap))", "![a](https://assets.st-note.com/x.png (cap))"),
+        ],
+    )
+    def test_replace_path_with_spaces_and_title_forms(self, body: str, expected: str) -> None:
+        """Replacement handles paths with spaces and keeps any title form."""
+        from note_mcp.utils.file_parser import replace_local_image_path
+
+        assert replace_local_image_path(body, "./my image.png", "https://assets.st-note.com/x.png") == expected

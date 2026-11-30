@@ -53,12 +53,15 @@ class ParsedArticle:
 # Pattern to match YAML frontmatter (must start at beginning of file)
 FRONTMATTER_PATTERN = re.compile(r"^---\n(.*?)\n---\n?", re.DOTALL)
 
-# Optional Markdown image title (caption), e.g. ![alt](./a.png "caption")
-_IMAGE_TITLE = r'(?:\s+"[^"]*")?'
+# Optional Markdown image title (caption) in any CommonMark form:
+# ![alt](./a.png "caption"), ![alt](./a.png 'caption'), ![alt](./a.png (caption))
+_IMAGE_TITLE = r"""(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?"""
 
 # Pattern to match Markdown images: ![alt](path) or ![alt](path "title")
 # Group 1: alt text, group 2: path (the title is excluded from the path)
-IMAGE_PATTERN = re.compile(r"!\[([^\]]*)\]\(\s*(\S+?)" + _IMAGE_TITLE + r"\s*\)")
+# The path is lazy and may contain spaces (e.g. "スクリーンショット 2026-01-01.png"):
+# the uploaded URL replacing it has none, so such images still render after upload.
+IMAGE_PATTERN = re.compile(r"!\[([^\]]*)\]\(\s*([^)]+?)" + _IMAGE_TITLE + r"\s*\)")
 
 # Patterns that indicate a URL (not a local file)
 URL_PREFIXES = ("http://", "https://", "data:")
