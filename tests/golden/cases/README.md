@@ -24,9 +24,3 @@
 | `markdown_to_html/list` | 入れ子のリストで、`<p>` の開きと閉じがずれた HTML になる。note.com は入れ子の最初の項目を `<li>温州みかん<p></p></li>` として保存する |
 | `markdown_to_html/list_item_code_block` | コードブロックが `<p>` の中に入る。note.com は前後に空の `<p></p>` を足して保存する |
 | `markdown_to_html/heading` | `<h1>` は note.com に保存されず、「見出し1」が消える |
-| `html_to_markdown/code_block` | コードブロック内の `&lt;hello&gt;` が消える |
-| `html_to_markdown/embed`、`stock_notation` | 埋め込みの `<figure>` が出力から消える |
-| `html_to_markdown/list` | 段落で包まれていない入れ子の最初の項目（温州みかん）が消える |
-| `html_to_markdown/list_item_code_block` | コードブロックで始まる項目が消える |
-| `html_to_markdown/text_align` | 中央寄せと右寄せの段落が `->中央寄せ右寄せ` の 1 行になる |
-| `html_to_markdown/toc` | 目次（`<table-of-contents>`）が消える |

@@ -53,6 +53,8 @@ _IMAGE_FIGURE_PATTERN_ALT = re.compile(
     r"<figcaption>(.*?)</figcaption>\s*</figure>",
     re.DOTALL | re.IGNORECASE,
 )
+# Boundaries of the paragraphs inside a list item
+_PARAGRAPH_SPLIT_PATTERN = re.compile(r"</?p\b[^>]*>", re.IGNORECASE)
 _UL_PATTERN = re.compile(r"<ul[^>]*>(.*?)</ul>", re.DOTALL | re.IGNORECASE)
 _OL_PATTERN = re.compile(r"<ol[^>]*>(.*?)</ol>", re.DOTALL | re.IGNORECASE)
 # Matches the opening tag of a list; used to check that list conversion makes progress
@@ -82,6 +84,21 @@ _TOC_ELEMENT_SIMPLE_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+# note.com stores the TOC as an empty custom element (Issue #295)
+_TOC_CUSTOM_ELEMENT_PATTERN = re.compile(
+    r"<table-of-contents[^>]*>\s*</table-of-contents>",
+    re.IGNORECASE,
+)
+
+# Embeds are stored as empty figures carrying the source URL (Issue #295)
+_EMBED_FIGURE_PATTERN = re.compile(
+    r'<figure[^>]*\sdata-src="([^"]+)"[^>]*>\s*</figure>',
+    re.IGNORECASE,
+)
+# Stock notation is stored as an embed of these URLs (markdown_to_html._convert_stock_notation)
+_STOCK_JP_URL_PATTERN = re.compile(r"https://money\.note\.com/companies/(\d{4,5})")
+_STOCK_US_URL_PATTERN = re.compile(r"https://money\.note\.com/us-companies/([A-Z]+)")
+
 # Text alignment pattern (Issue #40)
 # Match <p ... style="text-align: center/right/left" ...> with possible other style properties
 _TEXT_ALIGN_P_PATTERN = re.compile(
@@ -90,6 +107,15 @@ _TEXT_ALIGN_P_PATTERN = re.compile(
 )
 
 # Cleanup patterns
+# Only real tags: a "<" followed by a letter or "/". Text "<" is escaped by
+# note.com, and the alignment markers "<-" and "->" must survive (Issue #295).
+_TAG_PATTERN = re.compile(r"</?[a-zA-Z][^>]*>")
+# A code block placeholder at the start of a line, optionally after a list
+# marker; the code block is indented to sit inside the list item
+_CODE_PLACEHOLDER_LINE_PATTERN = re.compile(
+    r"^(?P<prefix>[ ]*(?:- |\d+\. )?)__CODE_BLOCK_(?P<index>\d+)__$",
+    re.MULTILINE,
+)
 _UUID_ATTR_PATTERN = re.compile(
     r'\s(?:name|id)="[a-f0-9-]{36}"',
     re.IGNORECASE,
@@ -141,10 +167,10 @@ def _create_code_block_extractor(code_blocks: list[str]) -> Callable[[re.Match[s
         code = html.unescape(code)
         # Remove any remaining fence markers (``` at start/end)
         code = _strip_fence_markers(code)
-        # Include trailing newlines for proper paragraph separation
-        block = f"```\n{code}\n```\n\n"
-        code_blocks.append(block)
-        return f"__CODE_BLOCK_{len(code_blocks) - 1}__"
+        code_blocks.append(f"```\n{code}\n```")
+        # Restored at the very end, after tags are stripped and entities
+        # decoded, so "<" and ">" in code survive (Issue #295)
+        return f"__CODE_BLOCK_{len(code_blocks) - 1}__\n\n"
 
     return extract_code_block
 
@@ -170,6 +196,32 @@ def _convert_text_align_paragraph(match: re.Match[str]) -> str:
         "left": f"<-{content}\n\n",
     }
     return alignment_formats.get(alignment, f"{content}\n\n")
+
+
+def _convert_embed_figure(match: re.Match[str]) -> str:
+    """Convert an embed figure to its URL line, or a stock embed to stock notation."""
+    url = html.unescape(match.group(1))
+    if jp := _STOCK_JP_URL_PATTERN.fullmatch(url):
+        return f"^{jp.group(1)}\n\n"
+    if us := _STOCK_US_URL_PATTERN.fullmatch(url):
+        return f"${us.group(1)}\n\n"
+    return f"{url}\n\n"
+
+
+def _restore_code_blocks(markdown: str, code_blocks: list[str]) -> str:
+    """Put code blocks back in place of their placeholders.
+
+    A code block that starts a list item is indented under the item's marker,
+    so the fence stays inside the item.
+    """
+
+    def restore(match: re.Match[str]) -> str:
+        prefix = match.group("prefix")
+        block = code_blocks[int(match.group("index"))]
+        indent = " " * len(prefix)
+        return prefix + block.replace("\n", "\n" + indent)
+
+    return _CODE_PLACEHOLDER_LINE_PATTERN.sub(restore, markdown)
 
 
 def _convert_heading(match: re.Match[str]) -> str:
@@ -309,18 +361,18 @@ def _convert_list(html_content: str, ordered: bool = False, indent_level: int = 
     li_contents = _find_matching_li_tags(html_content)
 
     for li_content in li_contents:
-        # Extract text from first <p> tag if present (before any nested lists)
-        p_match = re.search(r"<p[^>]*>(.*?)</p>", li_content, re.DOTALL | re.IGNORECASE)
-        if p_match:
-            text = p_match.group(1).strip()
-        else:
-            # Remove any nested lists before extracting text
-            text = _UL_PATTERN.sub("", li_content)
-            text = _OL_PATTERN.sub("", text)
-            text = text.strip()
-
-        # Clean up any remaining HTML tags from text
-        text = re.sub(r"<[^>]+>", "", text).strip()
+        nested_lists = sorted(
+            [(start, end, False) for _, start, end in _find_matching_tags(li_content, "ul")]
+            + [(start, end, True) for _, start, end in _find_matching_tags(li_content, "ol")]
+        )
+        # The item's own content is everything outside its nested lists. note.com
+        # may store it without a <p> (<li>text<p></p>, Issue #295), so empty
+        # paragraphs are skipped rather than taken as the item's text.
+        own_content = li_content
+        for start, end, _ in reversed(nested_lists):
+            own_content = own_content[:start] + own_content[end:]
+        pieces = [_TAG_PATTERN.sub("", piece).strip() for piece in _PARAGRAPH_SPLIT_PATTERN.split(own_content)]
+        text = ("\n\n" + indent + "  ").join(piece for piece in pieces if piece)
 
         # Add list item
         if text:  # Only add if there's text content
@@ -330,14 +382,11 @@ def _convert_list(html_content: str, ordered: bool = False, indent_level: int = 
             else:
                 lines.append(f"{indent}- {text}")
 
-        # Process nested lists
-        nested_ul = _UL_PATTERN.search(li_content)
-        nested_ol = _OL_PATTERN.search(li_content)
-        if nested_ul:
-            nested_md = _convert_list(nested_ul.group(1), ordered=False, indent_level=indent_level + 1)
-            lines.append(nested_md.rstrip())
-        if nested_ol:
-            nested_md = _convert_list(nested_ol.group(1), ordered=True, indent_level=indent_level + 1)
+        # Process nested lists in document order
+        for start, end, nested_ordered in nested_lists:
+            nested_html = li_content[start:end]
+            inner = nested_html[nested_html.index(">") + 1 : nested_html.rindex("<")]
+            nested_md = _convert_list(inner, ordered=nested_ordered, indent_level=indent_level + 1)
             lines.append(nested_md.rstrip())
 
     return "\n".join(lines) + "\n"
@@ -452,8 +501,10 @@ def html_to_markdown(html_content: str) -> str:
     # 2. TOC要素を[TOC]マーカーに変換
     result = _TOC_ELEMENT_PATTERN.sub("[TOC]\n\n", result)
     result = _TOC_ELEMENT_SIMPLE_PATTERN.sub("[TOC]\n\n", result)
+    result = _TOC_CUSTOM_ELEMENT_PATTERN.sub("[TOC]\n\n", result)
 
-    # 3. figure要素（blockquoteとimageを先に処理）
+    # 3. figure要素（埋め込み、blockquote、image）
+    result = _EMBED_FIGURE_PATTERN.sub(_convert_embed_figure, result)
     result = _BLOCKQUOTE_FIGURE_PATTERN.sub(_convert_blockquote_figure, result)
     result = _IMAGE_FIGURE_PATTERN.sub(lambda m: _convert_image_figure(m, alt_first=False), result)
     result = _IMAGE_FIGURE_PATTERN_ALT.sub(lambda m: _convert_image_figure(m, alt_first=True), result)
@@ -478,21 +529,18 @@ def html_to_markdown(html_content: str) -> str:
 
     # === 最終処理 ===
 
-    # プレースホルダー復元（コードブロック）
-    for i, block in enumerate(code_blocks):
-        result = result.replace(f"__CODE_BLOCK_{i}__", block)
-
     # UUID属性削除（残存する場合のクリーンアップ）
     result = _UUID_ATTR_PATTERN.sub("", result)
 
     # 残存するHTMLタグを削除（エンティティデコード前に実行）
     # これにより、ユーザーコンテンツ内の &lt;tag&gt; が保護される
-    result = re.sub(r"<[^>]+>", "", result)
+    result = _TAG_PATTERN.sub("", result)
 
     # HTMLエンティティデコード
     result = html.unescape(result)
 
-    # 連続する空行を正規化
-    result = re.sub(r"\n{3,}", "\n\n", result)
+    # 連続する空行を正規化（コードブロックの中の空行は保つため、復元より前に行う）
+    result = re.sub(r"\n{3,}", "\n\n", result).strip()
 
-    return result.strip()
+    # プレースホルダー復元（コードブロック）
+    return _restore_code_blocks(result, code_blocks)

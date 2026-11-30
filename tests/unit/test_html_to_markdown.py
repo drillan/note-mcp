@@ -456,3 +456,90 @@ class TestListConversionCompleteness:
         assert exc_info.value.code is ErrorCode.CONVERSION_FAILED
         assert "<ul><li>stuck</li></ul>" in exc_info.value.message
         assert "位置" in exc_info.value.message
+
+
+def _attrs(n: int) -> str:
+    """name/id attributes as note.com stores them."""
+    return f'name="00000000-0000-4000-8000-{n:012d}" id="00000000-0000-4000-8000-{n:012d}"'
+
+
+def _embed_figure(n: int, url: str, service: str) -> str:
+    return (
+        f'<figure {_attrs(n)} data-src="{url}" embedded-service="{service}" '
+        f'embedded-content-key="emb0123456789ab" contenteditable="false"></figure>'
+    )
+
+
+class TestNoteStoredContentIsKept:
+    """Issue #295: HTML stored by note.com converts to Markdown without losing content."""
+
+    @pytest.mark.parametrize(
+        ("url", "service"),
+        [
+            ("https://www.youtube.com/watch?v=NMHcEDcympM", "youtube"),
+            ("https://x.com/patraqushe/status/1326880858007990275", "twitter"),
+            ("https://note.com/drillan/n/n7379c02632c9", "note"),
+            ("https://gist.github.com/drillan/71aab0a37b413be66bedf6c011d7cd37", "gist"),
+        ],
+    )
+    def test_embed_becomes_url_line(self, url: str, service: str) -> None:
+        html = f"<p {_attrs(1)}>前</p>{_embed_figure(2, url, service)}<p {_attrs(3)}>後</p>"
+
+        assert html_to_markdown(html) == f"前\n\n{url}\n\n後"
+
+    def test_embed_url_with_query_is_unescaped(self) -> None:
+        html = _embed_figure(1, "https://www.youtube.com/watch?v=NMHcEDcympM&amp;t=10", "youtube")
+
+        assert html_to_markdown(html) == "https://www.youtube.com/watch?v=NMHcEDcympM&t=10"
+
+    def test_stock_embeds_become_stock_notation(self) -> None:
+        html = _embed_figure(1, "https://money.note.com/companies/7203", "oembed") + _embed_figure(
+            2, "https://money.note.com/us-companies/AAPL", "oembed"
+        )
+
+        assert html_to_markdown(html) == "^7203\n\n$AAPL"
+
+    def test_table_of_contents_element_becomes_toc_marker(self) -> None:
+        html = f"<table-of-contents {_attrs(1)}></table-of-contents><h2 {_attrs(2)}>はじめに</h2>"
+
+        assert html_to_markdown(html) == "[TOC]\n\n## はじめに"
+
+    def test_angle_brackets_in_code_block_are_kept(self) -> None:
+        html = (
+            f'<pre {_attrs(1)} class="codeBlock"><code>print("&lt;hello&gt;")\nif a &lt; b &amp;&amp; c &gt; d:\n'
+            "</code></pre>"
+        )
+
+        assert html_to_markdown(html) == '```\nprint("<hello>")\nif a < b && c > d:\n```'
+
+    def test_consecutive_aligned_paragraphs_stay_separate(self) -> None:
+        html = (
+            f'<p style="text-align: center" {_attrs(1)}>中央寄せ</p>'
+            f'<p style="text-align: right" {_attrs(2)}>右寄せ</p>'
+            f'<p style="text-align: left" {_attrs(3)}>左寄せ</p>'
+        )
+
+        assert html_to_markdown(html) == "->中央寄せ<-\n\n->右寄せ\n\n<-左寄せ"
+
+    def test_list_item_without_paragraph_is_kept(self) -> None:
+        # Stored by note.com for a nested list sent before Issue #296
+        html = (
+            f"<ul {_attrs(1)}><li><p {_attrs(2)}>みかん</p><ul {_attrs(3)}>"
+            f"<li>温州みかん<p></p></li><li><p {_attrs(4)}>伊予柑</p></li></ul></li></ul>"
+        )
+
+        assert html_to_markdown(html) == "- みかん\n  - 温州みかん\n  - 伊予柑"
+
+    @pytest.mark.parametrize(
+        "item",
+        [
+            # Stored by note.com for <li><p><pre>...</pre></p></li> (before Issue #296)
+            f'<li><p {_attrs(2)}></p><pre {_attrs(3)} class="codeBlock"><code>code first\n</code></pre><p></p></li>',
+            # Sent after Issue #296
+            f'<li><pre {_attrs(3)} class="codeBlock"><code>code first\n</code></pre></li>',
+        ],
+    )
+    def test_list_item_starting_with_code_block_is_kept(self, item: str) -> None:
+        html = f"<ul {_attrs(1)}><li><p {_attrs(4)}>前</p></li>{item}<li><p {_attrs(5)}>後</p></li></ul>"
+
+        assert html_to_markdown(html) == "- 前\n- ```\n  code first\n  ```\n- 後"
