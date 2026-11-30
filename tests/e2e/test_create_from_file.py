@@ -176,7 +176,7 @@ More content after math.
 
 
 @pytest.fixture
-def md_with_eyecatch(tmp_path: Path, test_image_path: Path) -> Path:
+def md_with_eyecatch(tmp_path: Path, eyecatch_image_path: Path) -> Path:
     """アイキャッチ画像を指定したMarkdownファイルを作成。
 
     YAMLフロントマターのeyecatchフィールドでローカル画像を指定。
@@ -185,7 +185,7 @@ def md_with_eyecatch(tmp_path: Path, test_image_path: Path) -> Path:
     images_dir = tmp_path / "images"
     images_dir.mkdir()
     eyecatch_image = images_dir / "eyecatch.png"
-    eyecatch_image.write_bytes(test_image_path.read_bytes())
+    eyecatch_image.write_bytes(eyecatch_image_path.read_bytes())
 
     content = """---
 title: "[E2E-TEST] Article with Eyecatch"

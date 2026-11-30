@@ -372,12 +372,24 @@ async def editor_page(
         await playwright.stop()
 
 
+def _asset_path(filename: str) -> Path:
+    """tests/e2e/assets 内のファイルのパスを返す。
+
+    Raises:
+        FileNotFoundError: ファイルが存在しない場合
+    """
+    path = Path(__file__).parent / "assets" / filename
+    if not path.exists():
+        raise FileNotFoundError(f"Test asset not found: {path}")
+    return path
+
+
 @pytest.fixture
 def test_image_path() -> Path:
     """テスト用画像ファイルのパスを返す。
 
     100x100ピクセルのPNG画像へのパスを返す。
-    画像アップロードテストで使用。
+    本文画像のアップロードテストで使用。
 
     Returns:
         Path: テスト画像ファイルのパス
@@ -385,10 +397,22 @@ def test_image_path() -> Path:
     Raises:
         FileNotFoundError: 画像ファイルが存在しない場合
     """
-    path = Path(__file__).parent / "assets" / "test_image.png"
-    if not path.exists():
-        raise FileNotFoundError(f"Test image not found: {path}")
-    return path
+    return _asset_path("test_image.png")
+
+
+@pytest.fixture
+def eyecatch_image_path() -> Path:
+    """アイキャッチ用のテスト画像ファイルのパスを返す。
+
+    note.comは見出し画像に1280:670の縦横比を求めるため、1280x670ピクセルのPNG画像を使う。
+
+    Returns:
+        Path: アイキャッチ用テスト画像ファイルのパス
+
+    Raises:
+        FileNotFoundError: 画像ファイルが存在しない場合
+    """
+    return _asset_path("eyecatch_image.png")
 
 
 @pytest.fixture
