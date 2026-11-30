@@ -549,6 +549,12 @@ note.com の API がエラーを返した場合、すべてのツールが同じ
 エラー [{code}]: {message}
 ```
 
+note.com の応答の形が想定と違う場合（note.com の仕様の変更）は、操作名と項目のパスを含むエラーを返します：
+
+```
+エラー [api_error]: 記事の取得の応答が想定と違います（note.com の仕様が変わった可能性があります）: data.key: Field required
+```
+
 保存済みのセッションが壊れている場合は `エラー [session_corrupted]: ...` を返します。メッセージに従い、`note_logout` で削除してから `note_login` してください（[認証](../guide/authentication.md)）。
 
 ### 処理を続けたうえで失敗を知らせる場合

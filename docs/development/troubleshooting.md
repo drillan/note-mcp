@@ -51,22 +51,23 @@ note_logoutを実行してから、note_loginを実行してください
 note_login(timeout=600)
 ```
 
-### ユーザー名が取得できない
+### ログイン後にユーザー情報を取得できない
 
 **症状**:
 ```
-ユーザー名を取得できませんでした。note_set_usernameで手動設定してください。
+エラー [api_error]: ユーザー情報の取得に失敗しました: ユーザーが見つかりません
 ```
 
 **原因**:
-- ログイン後のリダイレクト処理中にユーザー名を取得できなかった
+- ログインが完了していない（ブラウザを閉じた、別の画面で止まった）
+- note.com のユーザー情報の API（`GET /api/v1/current_user`）の応答が変わった（メッセージに「応答が想定と違います」と項目名が出る）
 
 **解決方法**:
 ```
-note_set_username("your_username")
+note_loginをもう一度実行し、ブラウザでログインを最後まで済ませてください
 ```
 
-ユーザー名はnote.comのプロフィールURL（`https://note.com/your_username`）から確認できます。
+それでも同じエラーになり、メッセージに「応答が想定と違います」と出る場合は、note.com 側の変更です。下記「note.com の応答が想定と違う」を参照してください。
 
 ## ブラウザ関連
 
@@ -143,6 +144,20 @@ export NOTE_MCP_HEADLESS=false
 # 記事一覧で正しいIDを確認
 note_list_articles(status="all")
 ```
+
+### note.com の応答が想定と違う
+
+**症状**:
+```
+エラー [api_error]: 記事の取得の応答が想定と違います（note.com の仕様が変わった可能性があります）: data.key: Field required
+```
+
+**原因**:
+- note.com の API の応答の形が変わった。`data.key` の部分が、欠けた・型の違う項目のパス
+
+**解決方法**:
+- 利用者の操作では直りません。[問題の報告](#問題の報告)の手順で、メッセージ全体を添えて報告してください
+- 開発者は、開発用アカウントで応答を記録し直し、`src/note_mcp/api/responses.py` のモデルと `tests/fixtures/note_responses/` を合わせます（[アーキテクチャ](architecture.md)の「応答の検証（契約層）」）
 
 ### 画像アップロードに失敗
 

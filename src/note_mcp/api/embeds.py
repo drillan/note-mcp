@@ -36,10 +36,11 @@ import logging
 import re
 import uuid
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from note_mcp.api.client import NoteAPIClient
-from note_mcp.models import ErrorCode, NoteAPIError
+from note_mcp.api.responses import ExternalEmbedResponse, NoteEmbedResponse, parse_response
+from note_mcp.models import NoteAPIError
 
 logger = logging.getLogger(__name__)
 
@@ -212,53 +213,6 @@ def generate_embed_html(
     return _build_embed_figure_html(url, embed_key, service)
 
 
-def _extract_and_validate_embed_response(
-    response: dict[str, Any],
-    path: list[str],
-    url: str,
-    article_key: str,
-    service: str,
-) -> tuple[str, str]:
-    """Extract and validate embed key and HTML from API response.
-
-    Internal helper to avoid duplicated response validation logic (DRY principle).
-
-    Args:
-        response: API response dictionary.
-        path: List of keys to navigate to the embed data
-              (e.g., ["data", "embedded_content"] for note.com,
-               ["data"] for external services).
-        url: Original embed URL (for error context).
-        article_key: Article key (for error context).
-        service: Service name for error message (e.g., "note", "youtube").
-
-    Returns:
-        Tuple of (embed_key, html_for_embed).
-
-    Raises:
-        NoteAPIError: If required fields are missing from response.
-    """
-    # Navigate to the embed data following the path
-    data: dict[str, Any] = response
-    for key in path:
-        data = data.get(key, {})
-
-    embed_key = data.get("key")
-    html_for_embed = data.get("html_for_embed")
-
-    # Article 6: Validate required fields - no implicit fallbacks
-    if not embed_key or not html_for_embed:
-        raise NoteAPIError(
-            code=ErrorCode.API_ERROR,
-            message=(
-                f"Failed to fetch {service} embed key: API response missing required field(s) 'key' or 'html_for_embed'"
-            ),
-            details={"url": url, "article_key": article_key, "response": response},
-        )
-
-    return str(embed_key), str(html_for_embed)
-
-
 async def _fetch_note_embed_key(
     session: Session,
     url: str,
@@ -295,14 +249,8 @@ async def _fetch_note_embed_key(
     async with NoteAPIClient(session) as client:
         response = await client.post("/v1/embed", json=payload)
 
-    # Response structure: {"data": {"embedded_content": {"key": ..., "html_for_embed": ...}}}
-    return _extract_and_validate_embed_response(
-        response,
-        path=["data", "embedded_content"],
-        url=url,
-        article_key=article_key,
-        service="note",
-    )
+    content = parse_response(NoteEmbedResponse, response, f"埋め込みキーの取得（note: {url}）").data.embedded_content
+    return content.key, content.html_for_embed
 
 
 async def fetch_embed_key(
@@ -357,14 +305,8 @@ async def fetch_embed_key(
     async with NoteAPIClient(session) as client:
         response = await client.get("/v2/embed_by_external_api", params=params)
 
-    # Response structure: {"data": {"key": ..., "html_for_embed": ...}}
-    return _extract_and_validate_embed_response(
-        response,
-        path=["data"],
-        url=url,
-        article_key=article_key,
-        service=service,
-    )
+    content = parse_response(ExternalEmbedResponse, response, f"埋め込みキーの取得（{service}: {url}）").data
+    return content.key, content.html_for_embed
 
 
 def generate_embed_html_with_key(

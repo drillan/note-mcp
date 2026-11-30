@@ -1,0 +1,18 @@
+{
+ "data": {
+  "url": "https://assets.st-note.com/img/1796046017-UFN4MmX5DpTIKtghn80V2Hw3.png",
+  "path": "img/1796046017-UFN4MmX5DpTIKtghn80V2Hw3.png",
+  "action": "https://note-cakes-web-dev.s3.ap-northeast-1.amazonaws.com",
+  "post": {
+   "key": "img/1796046017-UFN4MmX5DpTIKtghn80V2Hw3.png",
+   "acl": "public-read",
+   "Expires": "Mon, 30 Nov 2026 13:41:17 GMT",
+   "policy": "REDACTED",
+   "x-amz-credential": "REDACTED",
+   "x-amz-algorithm": "AWS4-HMAC-SHA256",
+   "x-amz-date": "20261130T134017Z",
+   "x-amz-security-token": "REDACTED",
+   "x-amz-signature": "REDACTED"
+  }
+ }
+}

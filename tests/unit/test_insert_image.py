@@ -572,7 +572,7 @@ class TestUpdateArticleRawHtml:
                 )
 
             assert exc_info.value.code == ErrorCode.API_ERROR
-            assert "empty response" in exc_info.value.message.lower()
+            assert "data.result" in exc_info.value.message
 
     @pytest.mark.asyncio
     async def test_update_article_response_missing_result_raises_error(self) -> None:
@@ -605,7 +605,7 @@ class TestUpdateArticleRawHtml:
                 )
 
             assert exc_info.value.code == ErrorCode.API_ERROR
-            assert "empty response" in exc_info.value.message.lower()
+            assert "data.result" in exc_info.value.message
 
 
 class TestInsertImageViaApiOnly:

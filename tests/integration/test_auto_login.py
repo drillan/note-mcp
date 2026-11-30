@@ -6,12 +6,16 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from note_mcp.api.responses import CurrentUser
 from note_mcp.auth.browser import (
     _check_login_obstacles,
     _perform_auto_login,
     login_with_browser,
 )
 from note_mcp.models import LoginError
+
+# What GET /api/v1/current_user returns after login (CurrentUserResponse.data)
+_TEST_USER = CurrentUser(id=123456, urlname="testuser")
 
 
 class TestCheckLoginObstacles:
@@ -246,7 +250,7 @@ class TestLoginWithBrowserAutoLogin:
                 mock_session_manager_class.return_value = mock_session_manager
 
                 with patch("note_mcp.auth.browser.get_current_user") as mock_get_user:
-                    mock_get_user.return_value = {"id": "user123", "urlname": "testuser"}
+                    mock_get_user.return_value = _TEST_USER
 
                     session = await login_with_browser(
                         timeout=60,
@@ -254,7 +258,7 @@ class TestLoginWithBrowserAutoLogin:
                     )
 
                     assert session is not None
-                    assert session.user_id == "user123"
+                    assert session.user_id == str(_TEST_USER.id)
                     assert session.username == "testuser"
 
                     # 自動ログインが実行されたことを確認
@@ -353,7 +357,7 @@ class TestLoginWithBrowserAutoLogin:
                 mock_session_manager_class.return_value = mock_session_manager
 
                 with patch("note_mcp.auth.browser.get_current_user") as mock_get_user:
-                    mock_get_user.return_value = {"id": "user123", "urlname": "testuser"}
+                    mock_get_user.return_value = _TEST_USER
 
                     # credentials=None（デフォルト）で呼び出し
                     session = await login_with_browser(timeout=60)

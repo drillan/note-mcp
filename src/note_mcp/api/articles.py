@@ -14,6 +14,17 @@ from typing import TYPE_CHECKING, Any
 from note_mcp.api.client import NoteAPIClient
 from note_mcp.api.embeds import resolve_embed_keys
 from note_mcp.api.images import _resolve_numeric_note_id
+from note_mcp.api.responses import (
+    AccessTokenResponse,
+    CreateNote,
+    CreateNoteResponse,
+    DraftSaveResponse,
+    NoteDetailResponse,
+    NoteListResponse,
+    PublishUpdateResponse,
+    parse_response,
+    raise_for_note_error,
+)
 from note_mcp.models import (
     Article,
     ArticleInput,
@@ -26,7 +37,6 @@ from note_mcp.models import (
     ErrorCode,
     NoteAPIError,
     Session,
-    from_api_response,
 )
 from note_mcp.utils import markdown_to_html
 
@@ -34,6 +44,15 @@ if TYPE_CHECKING:
     pass
 
 logger = logging.getLogger(__name__)
+
+# Operation names shown in response-contract errors
+_OP_GET_NOTE = "記事の取得"
+_OP_CREATE_NOTE = "記事の作成"
+_OP_SAVE_DRAFT = "下書きの保存"
+_OP_PUBLISH = "記事の公開"
+_OP_LIST = "記事の一覧の取得"
+_OP_DELETE = "下書きの削除"
+_OP_PREVIEW_TOKEN = "プレビュー用トークンの取得"
 
 # =============================================================================
 # Issue #174: Generic API Execution Helper Functions
@@ -120,7 +139,9 @@ async def _execute_delete(
         NoteAPIError: If API request fails (401, 403, 404, 429, 5xx)
     """
     async with NoteAPIClient(session) as client:
-        await client.delete(endpoint)
+        response = await client.delete(endpoint)
+    # The success body is not read; only a note.com error wrapper is checked
+    raise_for_note_error(response, _OP_DELETE)
 
 
 # =============================================================================
@@ -308,16 +329,9 @@ def _parse_article_response(response: dict[str, Any]) -> Article:
         Article object parsed from response data
 
     Raises:
-        NoteAPIError: If "data" key is missing from response
+        NoteAPIError: If the response does not match NoteDetailResponse
     """
-    article_data = response.get("data")
-    if article_data is None:
-        raise NoteAPIError(
-            code=ErrorCode.API_ERROR,
-            message="Invalid API response: missing 'data' key",
-            details={"response": response},
-        )
-    return from_api_response(article_data)
+    return parse_response(NoteDetailResponse, response, _OP_GET_NOTE).data.to_article()
 
 
 def _normalize_tags(tags: list[str] | None) -> list[dict[str, Any]] | None:
@@ -402,31 +416,6 @@ def _is_article_key_format(article_id: str) -> bool:
     return article_id.startswith("n") and not article_id.isdigit()
 
 
-def _validate_draft_save_response(
-    response: dict[str, Any],
-    article_id: str,
-) -> None:
-    """Validate draft_save API response.
-
-    Issue #155: draft_save returns {result, note_days_count, updated_at},
-    not full article data. We validate by checking for "result" field.
-
-    Args:
-        response: Raw API response dict
-        article_id: Article ID for error context
-
-    Raises:
-        NoteAPIError: If response is invalid or missing required fields
-    """
-    article_data = response.get("data", {})
-    if not article_data or "result" not in article_data:
-        raise NoteAPIError(
-            code=ErrorCode.API_ERROR,
-            message="Article update failed: API returned empty response",
-            details={"article_id": article_id, "response": response},
-        )
-
-
 def _create_draft_save_parser(
     article_id: str,
     numeric_id: str,
@@ -440,7 +429,7 @@ def _create_draft_save_parser(
     draft_save returns minimal response, so we construct Article from inputs.
 
     Args:
-        article_id: Original article ID (for error context)
+        article_id: Original article ID (used to derive the key)
         numeric_id: Resolved numeric ID
         title: Article title
         html_body: HTML body content
@@ -451,7 +440,8 @@ def _create_draft_save_parser(
     """
 
     def parser(response: dict[str, Any]) -> Article:
-        _validate_draft_save_response(response, article_id)
+        # Issue #155: draft_save returns only the save result, not the article
+        parse_response(DraftSaveResponse, response, _OP_SAVE_DRAFT)
         key = article_key if article_key else (article_id if _is_article_key_format(article_id) else "")
         return Article(
             id=numeric_id,
@@ -464,38 +454,19 @@ def _create_draft_save_parser(
     return parser
 
 
-def _parse_create_response(response: dict[str, Any]) -> tuple[str, str, dict[str, Any]]:
-    """Parse response from article creation endpoint.
-
-    Issue #174: Extract article_id and article_key from create response.
+def _parse_create_response(response: dict[str, Any]) -> CreateNote:
+    """Parse response from article creation endpoint (POST /v1/text_notes).
 
     Args:
-        response: Raw API response from /v1/text_notes
+        response: Raw API response
 
     Returns:
-        Tuple of (article_id, article_key, article_data)
+        The created note's id, key, name and status
 
     Raises:
-        NoteAPIError: If required fields are missing
+        NoteAPIError: If the response does not match CreateNoteResponse
     """
-    article_data = response.get("data", {})
-    article_id = article_data.get("id")
-    article_key = article_data.get("key")
-
-    if not article_id:
-        raise NoteAPIError(
-            code=ErrorCode.API_ERROR,
-            message="Article creation failed: API returned no article ID",
-            details={"response": response},
-        )
-    if not article_key:
-        raise NoteAPIError(
-            code=ErrorCode.API_ERROR,
-            message="Article creation failed: API returned no article key",
-            details={"article_id": article_id, "response": response},
-        )
-
-    return str(article_id), str(article_key), article_data
+    return parse_response(CreateNoteResponse, response, _OP_CREATE_NOTE).data
 
 
 async def create_draft(
@@ -534,12 +505,13 @@ async def create_draft(
 
     # Step 1: Create the article entry (without body)
     # The body is saved separately via draft_save to preserve <br> tags
-    article_id, article_key, article_data = await _execute_post(
+    created = await _execute_post(
         session,
         "/v1/text_notes",
         _parse_create_response,
         payload=create_payload,
     )
+    article_id, article_key = str(created.id), created.key
 
     # Step 2: Resolve embed keys via API
     # Replace random keys with server-registered keys for iframe rendering
@@ -550,24 +522,14 @@ async def create_draft(
     save_payload = _build_article_payload(article_input, resolution.html)
 
     async with NoteAPIClient(session) as client:
-        await client.post(
+        save_response = await client.post(
             f"/v1/text_notes/draft_save?id={article_id}&is_temp_saved=true",
             json=save_payload,
         )
+    parse_response(DraftSaveResponse, save_response, _OP_SAVE_DRAFT)
 
-    # Parse response
-    # Note: POST /v1/text_notes returns empty 'status' field for newly created articles.
-    # Since this function specifically creates drafts, we set status to 'draft' explicitly.
-    # This is Article 6 compliant: we know the expected state from the function's semantics.
-    status_str = article_data.get("status")
-    if not status_str:
-        logger.warning(
-            "create_draft API returned empty status, setting to 'draft'. Response: %s",
-            article_data,
-        )
-        article_data["status"] = ArticleStatus.DRAFT.value
-
-    article = from_api_response(article_data)
+    # The empty status of a new draft is note.com's contract (CreateNote), not a warning
+    article = created.to_article()
     return article.model_copy(update={"failed_embed_urls": resolution.failed_urls})
 
 
@@ -792,28 +754,16 @@ async def list_articles(
     async with NoteAPIClient(session) as client:
         response = await client.get("/v2/note_list/contents", params=params)
 
-    # Parse response
-    data = response.get("data", {})
-
-    # The endpoint returns notes (not contents) in data
-    contents = data.get("notes", [])
-    total_count = data.get("totalCount", len(contents))
-    is_last_page = data.get("isLastPage", True)
-
-    # Convert each article
-    articles: list[Article] = []
-    for item in contents:
-        article = from_api_response(item)
-        articles.append(article)
+    data = parse_response(NoteListResponse, response, _OP_LIST).data
 
     # Apply limit client-side if needed
-    articles = articles[:limit]
+    articles = [item.to_article() for item in data.notes][:limit]
 
     return ArticleListResult(
         articles=articles,
-        total=total_count,
+        total=data.total_count,
         page=page,
-        has_more=not is_last_page,
+        has_more=not data.is_last_page,
     )
 
 
@@ -868,21 +818,10 @@ async def publish_article(
         async with NoteAPIClient(session) as client:
             # Fetch article title (required for both draft_save and PUT)
             article_response = await client.get(f"/v3/notes/{article_id}")
-            article_data = article_response.get("data", {})
-            # For drafts, title is in note_draft.name; for published, it's in name
-            article_title = article_data.get("name", "")
-            if not article_title:
-                note_draft = article_data.get("note_draft")
-                if isinstance(note_draft, dict):
-                    article_title = note_draft.get("name", "")
-            # For drafts, prefer note_draft.body which has full HTML including headings
-            # data.body may be a stripped/sanitized version
-            # Use `or ""` to handle None values (key exists but value is None)
-            note_draft = article_data.get("note_draft")
-            if isinstance(note_draft, dict) and note_draft.get("body"):
-                article_body = note_draft.get("body") or ""
-            else:
-                article_body = article_data.get("body") or ""
+            detail = parse_response(NoteDetailResponse, article_response, _OP_GET_NOTE).data
+            # For drafts, the title and the full HTML (with headings) are in note_draft
+            article_title = detail.title()
+            article_body = detail.draft_body()
 
             # Publish the article
             # Issue #252: PUT /v1/text_notes/{id} requires 'free_body' (not 'body')
@@ -904,8 +843,7 @@ async def publish_article(
             response = await client.put(f"/v1/text_notes/{numeric_id}", json=payload)
 
         # Validate API response for logical failure
-        data = response.get("data", {})
-        if data.get("result") is False:
+        if parse_response(PublishUpdateResponse, response, _OP_PUBLISH).data.result is False:
             raise NoteAPIError(
                 code=ErrorCode.API_ERROR,
                 message="Failed to publish article: API returned failure",
@@ -932,7 +870,7 @@ async def publish_article(
     return await _execute_post(
         session,
         "/v3/notes",
-        _parse_article_response,
+        lambda response: parse_response(NoteDetailResponse, response, _OP_PUBLISH).data.to_article(),
         payload=new_article_payload,
     )
 
@@ -971,21 +909,7 @@ async def get_preview_access_token(
             json={"key": article_key},
         )
 
-    data = response.get("data", {})
-    token = data.get("preview_access_token")
-
-    if not token:
-        raise NoteAPIError(
-            code=ErrorCode.API_ERROR,
-            message=(
-                "Failed to get preview access token. "
-                "Possible causes: article does not exist, article is already published, "
-                "or insufficient permissions."
-            ),
-            details={"article_key": article_key, "response": response},
-        )
-
-    return str(token)
+    return parse_response(AccessTokenResponse, response, _OP_PREVIEW_TOKEN).data.preview_access_token
 
 
 def build_preview_url(article_key: str, preview_access_token: str) -> str:
@@ -1155,39 +1079,22 @@ async def delete_all_drafts(
                 params={"publish_status": "draft", "page": page},
             )
 
-            data = response.get("data", {})
-            notes = data.get("notes", [])
+            # FR-010: an item without id or key stops everything instead of being skipped
+            notes = parse_response(NoteListResponse, response, _OP_LIST).data.notes
 
             # No more notes, stop pagination
             if not notes:
                 break
 
-            # Build article summaries for this page
-            # Article 6: Required fields (id, key) must be present, skip invalid notes
-            for note in notes:
-                note_id = note.get("id")
-                note_key = note.get("key")
-
-                # Skip notes with missing required fields (Article 6 compliance)
-                if not note_id or not note_key:
-                    logger.warning(
-                        "Skipping note with missing required field(s)",
-                        extra={
-                            "note_id": note_id,
-                            "note_key": note_key,
-                            "note_name": note.get("name"),
-                        },
-                    )
-                    continue
-
-                article_summaries.append(
-                    ArticleSummary(
-                        article_id=str(note_id),
-                        article_key=str(note_key),
-                        # title is display-only, empty string is valid
-                        title=str(note.get("name") or ""),
-                    )
+            article_summaries.extend(
+                ArticleSummary(
+                    article_id=str(note.id),
+                    article_key=note.key,
+                    # title is display-only, empty string is valid
+                    title=note.name or "",
                 )
+                for note in notes
+            )
 
             page += 1
 
@@ -1226,7 +1133,8 @@ async def delete_all_drafts(
     async with NoteAPIClient(session) as client:
         for summary in article_summaries:
             try:
-                await client.delete(f"/v1/notes/n/{summary.article_key}")
+                response = await client.delete(f"/v1/notes/n/{summary.article_key}")
+                raise_for_note_error(response, _OP_DELETE)
                 deleted_articles.append(summary)
             except NoteAPIError as e:
                 failed_articles.append(

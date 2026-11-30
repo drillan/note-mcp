@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Self
 
 import httpx
 
+from note_mcp.api.responses import extract_note_error
 from note_mcp.models import ErrorCode, NoteAPIError, Session
 
 if TYPE_CHECKING:
@@ -34,6 +35,9 @@ RATE_LIMIT_WINDOW = 60  # Window size in seconds
 
 # Default timeout for requests (seconds)
 DEFAULT_TIMEOUT = 30
+
+# Characters of a response body kept in error messages and details
+_ERROR_BODY_LIMIT = 500
 
 
 class NoteAPIClient:
@@ -190,7 +194,17 @@ class NoteAPIClient:
         if not response.is_success:
             self._handle_error_response(response)
 
-        result: dict[str, Any] = response.json()
+        try:
+            result: dict[str, Any] = response.json()
+        except ValueError as e:
+            # A non-JSON success body (e.g. an HTML page) means the endpoint changed
+            raise NoteAPIError(
+                code=ErrorCode.API_ERROR,
+                message=(
+                    f"note.com の応答が JSON ではありません（{method.upper()} {path}、HTTP {response.status_code}）"
+                ),
+                details={"status_code": response.status_code, "response": response.text[:_ERROR_BODY_LIMIT]},
+            ) from e
         return result
 
     def _handle_error_response(self, response: httpx.Response) -> None:
@@ -199,46 +213,59 @@ class NoteAPIClient:
         Args:
             response: HTTP response object
 
+        The message carries note.com's own error message when the body has
+        one (FR-004), e.g. the eyecatch aspect-ratio error.
+
         Raises:
             NoteAPIError: With appropriate error code
         """
         status = response.status_code
+        try:
+            note_error = extract_note_error(response.json())
+        except ValueError:
+            # Not JSON (an HTML error page): there is no note.com message to pass on
+            note_error = None
+
+        def with_note_error(message: str) -> str:
+            return f"{message} (note.com: {note_error})" if note_error else message
 
         if status == 401:
             raise NoteAPIError(
                 code=ErrorCode.NOT_AUTHENTICATED,
-                message="Authentication required. Please log in first.",
+                message=with_note_error("Authentication required. Please log in first."),
                 details={"status_code": status},
             )
         elif status == 403:
             raise NoteAPIError(
                 code=ErrorCode.API_ERROR,
-                message="Access denied.",
+                message=with_note_error("Access denied."),
                 details={"status_code": status, "response": response.text},
             )
         elif status == 404:
             raise NoteAPIError(
                 code=ErrorCode.ARTICLE_NOT_FOUND,
-                message="Resource not found.",
+                message=with_note_error("Resource not found."),
                 details={"status_code": status, "response": response.text},
             )
         elif status == 429:
             raise NoteAPIError(
                 code=ErrorCode.RATE_LIMITED,
-                message="Rate limit exceeded. Please wait before making more requests.",
+                message=with_note_error("Rate limit exceeded. Please wait before making more requests."),
                 details={"status_code": status},
             )
         elif status >= 500:
             raise NoteAPIError(
                 code=ErrorCode.API_ERROR,
-                message="Server error. Please try again later.",
+                message=with_note_error("Server error. Please try again later."),
                 details={"status_code": status, "response": response.text},
             )
         else:
             # Include response text in error message for debugging
             raise NoteAPIError(
                 code=ErrorCode.API_ERROR,
-                message=f"API request failed with status {status}. Response: {response.text[:500]}",
+                message=with_note_error(
+                    f"API request failed with status {status}. Response: {response.text[:_ERROR_BODY_LIMIT]}"
+                ),
                 details={"status_code": status, "response": response.text},
             )
 

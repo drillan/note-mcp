@@ -590,8 +590,9 @@ class TestUploadBodyImageArticle6Compliance:
                 await upload_body_image(session, str(file_path), note_id="12345")
 
             assert exc_info.value.code == ErrorCode.API_ERROR
-            # Empty post dict is caught early by "if not post_fields" check
-            assert "presigned URL" in exc_info.value.message
+            # PresignedPostResponse names every missing S3 field
+            assert "data.post" in exc_info.value.message
+            assert "policy" in exc_info.value.message
 
 
 class TestUploadBodyImageForwardsAllPostFields:

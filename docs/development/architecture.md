@@ -74,6 +74,18 @@ class NoteClient:
     async def put(self, path: str, data: dict) -> dict
 ```
 
+#### 応答の検証（契約層）
+
+note.com の応答は、読む前に `api/responses.py` のモデルで検証します。note.com 側で応答の形が変わると、どこを直せばよいかが分かるエラーで止まります。
+
+- エンドポイントごとに Pydantic のモデルがあります（`NoteDetailResponse`、`NoteListResponse`、`PresignedPostResponse` など）。モデルの項目は、開発用アカウントで記録した応答（`tests/fixtures/note_responses/`）に合わせています
+- 必須の項目には既定値を付けません。欠けていれば、`parse_response` が操作名と項目のパス（例: `data.notes.1.key`）を含む `NoteAPIError` を送出します
+- 未知の項目は無視します。note.com が項目を足しても壊れません
+- note.com のエラー（`{"error": {"message": ...}}` または `{"error": "..."}`）は、HTTP 200 で返っても、4xx・5xx の本文に入っていても、そのメッセージをエラーに含めます
+- 応答を `dict` のまま `.get(キー, 既定値)` で読む書き方はしません。既定値で読み進めると、note.com の変化に気付けないためです
+
+新しいエンドポイントを使うときは、開発用アカウントで応答を記録して fixture に加え、モデルとそのテスト（`tests/unit/test_responses.py`）を先に書きます。
+
 ### ブラウザ操作
 
 Playwrightを使用したブラウザ操作は、**ログイン**と**プレビュー表示**のみに限定されています。
@@ -185,6 +197,8 @@ Chromiumブラウザ起動
 ユーザーが手動ログイン
     ↓
 認証Cookie取得
+    ↓
+GET /api/v1/current_user でユーザーの ID と urlname を取得
     ↓
 keyring に保存
 ```
