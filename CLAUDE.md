@@ -301,13 +301,16 @@ issue対応時は以下のワークフローに従う。
 
 - **Runtime**: Python >= 3.11
 - **Package Manager**: uv
+- **MCP**: fastmcp >= 4.2.6（MCP Python SDK 2 系の上に構築）
+- **HTTP Client**: httpx2 >= 2.17.0（httpx は使わない）
 - **Testing**: pytest >= 8.4.1
 - **Linting/Formatting**: ruff >= 0.17.6（BLE・TRY・RET を含む）、ast-grep >= 0.51.3（`rules/`）
-- **Type Checking**: mypy >= 1.19.1
+- **Type Checking**: mypy >= 2.4.1
 - **Documentation**: Sphinx >= 8.2.3, MyST-Parser >= 4.0.1
 
 ## Recent Changes
 
+- 2026-12-01: Dependency update (Issue #300): fastmcp 4, httpx2 (replaces httpx), markdown-it-py 4, mypy 2; every test outside `tests/e2e/` runs under `tests/isolation.py`, and `tests/unit/test_isolation.py` fails for a test file placed where no conftest imports it
 - 2026-11-30: Resilient architecture (Issue #280, #281-#286): note.com responses are validated by models in `api/responses.py`; each endpoint is called from one place (`api/note_ids.py`, `listing.py`, `deletion.py`, `publishing.py`); all session tools use `require_session`/`handle_api_error`; conversion rules are pinned by `tests/golden/`; ruff BLE/TRY/RET and the ast-grep rule `rules/no-default-get.yml` run in CI; `scripts/run_e2e_dev.sh` runs e2e on the dev account
 - 2026-01-13: Removed Playwright-based editor helpers (Issue #131), content operations now API-only
 - 2026-01-13: Added Issue Workflow section with branch naming conventions

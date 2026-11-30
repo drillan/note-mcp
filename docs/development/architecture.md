@@ -65,7 +65,7 @@ Docker環境では`USE_FILE_SESSION=1`でファイルベースストレージを
 
 ### API通信
 
-httpxを使用した非同期HTTPクライアントでnote.com APIと通信します。
+httpx2を使用した非同期HTTPクライアントでnote.com APIと通信します。
 
 ```python
 class NoteClient:
@@ -238,10 +238,11 @@ keyring に保存
 | fastmcp | MCPプロトコル実装 |
 | playwright | ブラウザ自動化 |
 | keyring | セキュアストレージ |
-| httpx | 非同期HTTPクライアント |
+| httpx2 | 非同期HTTPクライアント |
 | markdown-it-py | Markdown解析 |
 | pydantic | データモデル |
 | mitmproxy | HTTPトラフィックキャプチャ（dev） |
+| typer | Investigator の CLI（dev） |
 
 ## 設計方針
 

@@ -293,8 +293,8 @@ result = await with_retry(lambda: update_article(session, article_id, data))
 |------|------|
 | `TimeoutError` | 一時的なタイムアウト |
 | `asyncio.TimeoutError` | 非同期タイムアウト |
-| `httpx.TimeoutException` | HTTPタイムアウト |
-| `httpx.NetworkError` | ネットワーク接続エラー |
+| `httpx2.TimeoutException` | HTTPタイムアウト |
+| `httpx2.NetworkError` | ネットワーク接続エラー |
 | `PlaywrightError`（タイムアウト系） | ブラウザ操作のタイムアウト |
 
 ### いつ使うべきか
@@ -395,16 +395,18 @@ test_image_path = Path(__file__).parent / "assets" / "test_image.png"  # 100x100
 
 ### 技術詳細
 
-#### FunctionToolオブジェクトについて
+#### MCPツール関数の呼び出し
 
-`@mcp.tool()`デコレータは関数を`FunctionTool`オブジェクトにラップします。テストでMCPツール関数を直接呼び出す場合は、`.fn`属性経由で元の関数にアクセスする必要があります：
+fastmcp 4 の`@mcp.tool()`デコレータは、元の関数をそのまま返します。テストではMCPツール関数を直接呼び出します：
 
 ```python
-# ❌ 動作しない（FunctionToolは直接呼び出せない）
 result = await note_check_auth()
+```
 
-# ✅ 正しい呼び出し方法
-result = await note_check_auth.fn()
+登録されたツールの情報（スキーマなど）は、サーバーから取得します：
+
+```python
+tools = await mcp.list_tools()
 ```
 
 詳細は`tests/e2e/test_mcp_tools.py`のdocstringを参照してください。
@@ -577,7 +579,8 @@ open htmlcov/index.html
 
 GitHub Actionsでは以下の構成でテストが実行されます：
 
-- ユニットテスト・統合テスト: 毎コミット
+- ユニットテスト（`tests/unit/`）・統合テスト（`tests/integration/`、`requires_auth` を除く）・契約テスト（`tests/contract/`）・ゴールデンテスト（`tests/golden/`）: main・`001-*` ブランチへの push と、main への pull request のたび
+- 性能テスト（`tests/performance/`）: CI では走らない
 - E2Eテスト: 手動トリガーまたはリリース前
 
 > **Note**: E2EテストはCI環境で実行するには認証情報のSecrets設定が必要です。
