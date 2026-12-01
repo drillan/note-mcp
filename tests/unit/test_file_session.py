@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
-from note_mcp.auth.file_session import FileBasedSessionManager
+from note_mcp.auth.file_session import FileBasedSessionManager, _get_default_data_dir
 from note_mcp.models import ErrorCode, NoteAPIError, Session
 
 
@@ -156,3 +157,77 @@ class TestFileBasedSessionManager:
         assert loaded is not None
         assert loaded.expires_at == expires_at
         assert not loaded.is_expired()
+
+
+DOCKER_DATA_DIR = Path("/app/data")
+
+
+@pytest.fixture
+def writable_docker_data_dir(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make /app/data look like an existing, writable directory without touching it."""
+    real_exists = Path.exists
+    real_access = os.access
+
+    def exists(self: Path, *, follow_symlinks: bool = True) -> bool:
+        if self == DOCKER_DATA_DIR:
+            return True
+        return real_exists(self, follow_symlinks=follow_symlinks)
+
+    def access(path: str | os.PathLike[str], mode: int, **kwargs: bool) -> bool:
+        if Path(path) == DOCKER_DATA_DIR:
+            return True
+        return real_access(path, mode, **kwargs)
+
+    monkeypatch.setattr(Path, "exists", exists)
+    monkeypatch.setattr(os, "access", access)
+
+
+@pytest.fixture
+def home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """Point Path.home() at a temporary directory."""
+    home_dir = tmp_path / "home"
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home_dir))
+    return home_dir
+
+
+class TestDefaultDataDir:
+    """The directory FileBasedSessionManager uses when no data_dir is given (Issue #354)."""
+
+    def test_uses_note_mcp_data_dir(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        monkeypatch.setenv("NOTE_MCP_DATA_DIR", str(tmp_path / "data"))
+
+        assert _get_default_data_dir() == tmp_path / "data"
+
+    @pytest.mark.usefixtures("writable_docker_data_dir")
+    def test_note_mcp_data_dir_wins_over_writable_app_data(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setenv("NOTE_MCP_DATA_DIR", str(tmp_path / "data"))
+
+        assert _get_default_data_dir() == tmp_path / "data"
+
+    def test_uses_home_when_unset(self, monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
+        monkeypatch.delenv("NOTE_MCP_DATA_DIR", raising=False)
+
+        assert _get_default_data_dir() == home / ".note-mcp"
+
+    @pytest.mark.usefixtures("writable_docker_data_dir")
+    def test_ignores_writable_app_data_when_unset(self, monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
+        monkeypatch.delenv("NOTE_MCP_DATA_DIR", raising=False)
+
+        assert _get_default_data_dir() == home / ".note-mcp"
+
+    def test_empty_value_is_treated_as_unset(self, monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
+        monkeypatch.setenv("NOTE_MCP_DATA_DIR", "")
+
+        assert _get_default_data_dir() == home / ".note-mcp"
+
+    @pytest.mark.usefixtures("writable_docker_data_dir")
+    def test_manager_without_data_dir_ignores_writable_app_data(
+        self, monkeypatch: pytest.MonkeyPatch, home: Path
+    ) -> None:
+        monkeypatch.delenv("NOTE_MCP_DATA_DIR", raising=False)
+
+        manager = FileBasedSessionManager()
+
+        assert manager.session_file == home / ".note-mcp" / "session.json"

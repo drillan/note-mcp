@@ -46,23 +46,15 @@ def _get_default_data_dir() -> Path:
     """Get the default data directory for session storage.
 
     Returns:
-        Path to data directory. Priority:
-        1. NOTE_MCP_DATA_DIR environment variable
-        2. /app/data (Docker)
-        3. ~/.note-mcp (local)
+        ``NOTE_MCP_DATA_DIR`` when it is set and not empty; otherwise
+        ``~/.note-mcp``. An empty ``NOTE_MCP_DATA_DIR`` is treated as unset.
+        Whether ``/app/data`` exists does not matter: Docker services pass
+        ``NOTE_MCP_DATA_DIR`` (Issue #354).
     """
-    # Check for environment variable first (Important #4)
     env_dir = os.environ.get("NOTE_MCP_DATA_DIR")
     if env_dir:
         return Path(env_dir)
-
-    # Check for Docker environment
-    if Path("/app/data").exists() and os.access("/app/data", os.W_OK):
-        return Path("/app/data")
-
-    # Fall back to home directory
-    home = Path.home()
-    return home / ".note-mcp"
+    return Path.home() / ".note-mcp"
 
 
 class FileBasedSessionManager:
@@ -81,7 +73,7 @@ class FileBasedSessionManager:
 
         Args:
             data_dir: Session file storage directory.
-                      Default: /app/data (Docker) or ~/.note-mcp (local)
+                      Default: NOTE_MCP_DATA_DIR, or ~/.note-mcp when it is unset or empty
         """
         self.data_dir = data_dir or _get_default_data_dir()
         self.session_file = self.data_dir / SESSION_FILENAME

@@ -211,6 +211,8 @@ keyring.errors.NoKeyringError: No recommended backend was available.
 export USE_FILE_SESSION=1
 ```
 
+セッションファイルは `NOTE_MCP_DATA_DIR` のディレクトリ（未設定か空なら `~/.note-mcp`）に保存されます。
+
 ### Investigatorモードが有効にならない
 
 **症状**:
