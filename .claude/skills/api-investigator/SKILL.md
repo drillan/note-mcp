@@ -187,7 +187,7 @@ uv run python -m note_mcp.investigator analyze auth.flow --pattern "login\|sessi
 | `--output` | `-o` | `traffic.flow` | 出力ファイルパス |
 | `--url` | `-u` | `https://note.com` | 初期表示URL |
 | `--port` | `-p` | `8080` | プロキシポート |
-| `--domain` | `-d` | なし | ホスト名が `~d <domain>` に一致するフローだけを保存（mitmdump の `save_stream_filter`） |
+| `--domain` | `-d` | なし | ホスト名に文字列がそのまま含まれるフローだけを保存（mitmdump の `save_stream_filter`、一致の規則は下の analyze を参照） |
 | `--no-session` | - | `False` | セッション復元を無効化 |
 
 ### analyze コマンド
@@ -195,18 +195,22 @@ uv run python -m note_mcp.investigator analyze auth.flow --pattern "login\|sessi
 | オプション | 短縮形 | 説明 |
 |-----------|--------|------|
 | `--pattern` | `-p` | 正規表現パターンで検索 |
-| `--domain` | `-d` | ホスト名が `~d <domain>` に一致するフローだけを表示 |
+| `--domain` | `-d` | ホスト名に文字列がそのまま含まれるフローだけを表示 |
 | `--method` | `-m` | メソッドが `~m <METHOD>` に一致するフローだけを表示 |
-| `--body` | `-b` | リクエスト/レスポンスボディを表示 |
+| `--body` | `-b` | リクエスト/レスポンスのヘッダーとボディを、切らずに表示（mitmdump の `flow_detail=4`） |
 
-`--domain` と `--method` は ` & ` でつないで mitmdump の `dumper_filter` に渡します（両方を指定すると、両方に一致するフローだけを表示）。`--domain` は正規表現として扱われ、大文字・小文字を区別しません。mitmdump が 0 以外の終了コードで終わったとき（不正なフィルター式など）は、`❌ mitmdump failed reading <ファイル> (exit code <終了コード>): <mitmdump の stderr>` を表示して終了コード 1 で終わります。
+`--domain` と `--method` は ` & ` でつないで mitmdump の `dumper_filter` に渡します（両方を指定すると、両方に一致するフローだけを表示）。`--domain` は capture・analyze・export で同じ規則です。ホスト名（または `Host` ヘッダー）に文字列がそのまま含まれるフローに一致し、大文字・小文字は区別しません。`.` などの記号はその文字として扱います（`api.note.com` は `apixnotexcom` に一致しません）。値は正規表現の記号を逃がしてから mitmproxy のフィルター式 `~d "<逃がした値>"` にします。`--method` の値は逃がさずに `~m` に入れます。
+
+mitmdump は capture と同じく `uv run mitmdump` で起動します。mitmdump が 0 以外の終了コードで終わったとき（不正なフィルター式、仮想環境に mitmdump が無いときの `uv run` の `error: Failed to spawn: mitmdump` など）は、`❌ mitmdump failed reading <ファイル> (exit code <終了コード>): <stderr>` を表示して終了コード 1 で終わります。`uv` 自体が無いときは `❌ uv not found. Install uv first.` を表示して終了コード 1 で終わります。
+
+`Found N matching request(s)` の N はフローの数ではなく、mitmdump の出力の行数です。`--pattern` は出力を 1 行ずつ照らすので、`--body` と併用すると、パターンに一致しないヘッダーやボディの行は表示されません。
 
 ### export コマンド
 
 | オプション | 短縮形 | デフォルト | 説明 |
 |-----------|--------|-----------|------|
 | `--output` | `-o` | `traffic.json` | 出力JSONファイル |
-| `--domain` | `-d` | なし | ドメインでフィルタ |
+| `--domain` | `-d` | なし | ホスト名に文字列がそのまま含まれるフローだけを書き出す（analyze と同じ規則で、mitmproxy のフィルターで判定） |
 
 ## MCPツール（AI自律調査用）
 

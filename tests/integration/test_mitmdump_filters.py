@@ -12,6 +12,9 @@ from pathlib import Path
 import pytest
 
 from tests.mitmdump import (
+    FLOWS,
+    REQUEST_BODY_FORMAT,
+    RESPONSE_BODY_FORMAT,
     analyze_command,
     mitmdump_option_names,
     proxy_start_command,
@@ -22,6 +25,7 @@ from tests.mitmdump import (
 
 # A request line of `mitmdump -r ... --set flow_detail=1` for a flow written by write_flows
 REQUEST_LINE_MARK = "http://"
+NO_MATCH_MESSAGE = "No matching requests found."
 
 
 @pytest.fixture(scope="module")
@@ -40,6 +44,11 @@ def _request_lines(output: str) -> list[str]:
     return [line for line in output.splitlines() if REQUEST_LINE_MARK in line]
 
 
+def _request_paths(output: str) -> list[str]:
+    """Return the last path segment ("<host>-<method>") of each request line."""
+    return [line.rsplit("/", 1)[1] for line in _request_lines(output)]
+
+
 class TestOptionNamesAreKnown:
     """mitmdump silently drops a `--set` name it does not know, so each name is checked against its list."""
 
@@ -50,10 +59,10 @@ class TestOptionNamesAreKnown:
         assert set(names) <= known_options
 
     def test_analyze_command(self, capture_file: Path, known_options: set[str]) -> None:
-        cmd, _ = analyze_command([str(capture_file), "--domain", "note.com", "--method", "POST"])
+        cmd, _ = analyze_command([str(capture_file), "--domain", "note.com", "--method", "POST", "--body"])
         names = set_option_names(cmd)
 
-        assert names
+        assert set(names) == {"dumper_filter", "flow_detail"}
         assert set(names) <= known_options
 
 
@@ -73,17 +82,47 @@ class TestAnalyzeReadsCaptureFile:
         result = run_analyze([str(capture_file), "--domain", "note.com"])
 
         assert result.exit_code == 0, result.output
-        lines = _request_lines(result.stdout)
-        assert [line.rsplit("/", 1)[1] for line in lines] == ["note.com-GET", "note.com-POST"]
+        assert _request_paths(result.stdout) == ["note.com-GET", "note.com-POST", "api.note.com-GET"]
+
+    def test_dot_in_domain_matches_only_a_dot(self, capture_file: Path) -> None:
+        result = run_analyze([str(capture_file), "--domain", "api.note.com"])
+
+        assert result.exit_code == 0, result.output
+        assert _request_paths(result.stdout) == ["api.note.com-GET"]
+
+    def test_domain_with_filter_syntax_characters(self, capture_file: Path) -> None:
+        result = run_analyze([str(capture_file), "--domain", "(("])
+
+        assert result.exit_code == 0, result.output
+        assert NO_MATCH_MESSAGE in result.stdout
 
     def test_no_filter_shows_every_flow(self, capture_file: Path) -> None:
         result = run_analyze([str(capture_file)])
 
         assert result.exit_code == 0, result.output
-        assert len(_request_lines(result.stdout)) == 3
+        assert len(_request_lines(result.stdout)) == len(FLOWS)
 
     def test_invalid_filter_is_an_error(self, capture_file: Path) -> None:
-        result = run_analyze([str(capture_file), "--domain", "(("])
+        result = run_analyze([str(capture_file), "--method", "(("])
 
         assert result.exit_code == 1
         assert "Invalid filter expression" in result.stderr
+
+
+class TestAnalyzeBody:
+    """--body prints the request and response bodies of the flows shown."""
+
+    def test_body_shows_bodies(self, capture_file: Path) -> None:
+        result = run_analyze([str(capture_file), "--domain", "api.note.com", "--body"])
+
+        assert result.exit_code == 0, result.output
+        flow_path = "/api.note.com-GET"
+        assert REQUEST_BODY_FORMAT.format(path=flow_path) in result.stdout
+        assert RESPONSE_BODY_FORMAT.format(path=flow_path) in result.stdout
+        assert RESPONSE_BODY_FORMAT.format(path="/note.com-GET") not in result.stdout
+
+    def test_without_body_no_body_is_shown(self, capture_file: Path) -> None:
+        result = run_analyze([str(capture_file), "--domain", "api.note.com"])
+
+        assert result.exit_code == 0, result.output
+        assert RESPONSE_BODY_FORMAT.format(path="/api.note.com-GET") not in result.stdout

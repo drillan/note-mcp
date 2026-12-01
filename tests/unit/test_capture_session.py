@@ -18,6 +18,7 @@ from note_mcp.investigator.core import (
     CaptureSession,
     ProxyManager,
 )
+from note_mcp.investigator.filters import domain_filter_expression
 from note_mcp.models import ErrorCode, NoteAPIError, Session
 from tests.mitmdump import SET_FLAG, proxy_start_command, set_option_names
 
@@ -485,7 +486,7 @@ class TestProxyStartFilter:
     def test_domain_filter_is_the_save_stream_filter(self) -> None:
         cmd = proxy_start_command("note.com")
 
-        index = cmd.index("save_stream_filter=~d note.com")
+        index = cmd.index(f"save_stream_filter={domain_filter_expression('note.com')}")
         assert cmd[index - 1] == SET_FLAG
         assert set_option_names(cmd) == ["flow_detail", "save_stream_filter"]
 
