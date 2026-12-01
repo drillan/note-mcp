@@ -85,8 +85,6 @@ _CITATION_PATTERN = re.compile(
 # Pattern to extract URL from citation: "Text (URL)"
 _CITATION_URL_PATTERN = re.compile(r"^(.+?)\s+\((\S+)\)\s*$")
 
-# Pattern to find URLs that are alone on a line (potential embed URLs)
-_STANDALONE_URL_PATTERN = re.compile(r"^(https?://\S+)$", re.MULTILINE)
 
 # Pattern to match <p> content inside blockquotes (for html_transformer)
 _P_IN_BLOCKQUOTE_PATTERN = re.compile(
@@ -129,30 +127,6 @@ def html_transformer(
         return pattern.sub(transformer, html)
 
     return transform
-
-
-def has_embed_url(content: str) -> bool:
-    """Check if content contains URLs that should be embedded.
-
-    Detects YouTube, Twitter/X, note.com article, GitHub Gist, GitHub Repository,
-    noteマネー, Zenn.dev, Google Slides, and SpeakerDeck URLs that appear alone on
-    a line (indicating they should be embedded, not linked).
-
-    Uses get_embed_service() for URL detection (Issue #235: DRY principle).
-
-    Args:
-        content: Markdown content to check.
-
-    Returns:
-        True if content contains embed-worthy URLs.
-    """
-    # Find all standalone URLs (URLs alone on their own line)
-    for match in _STANDALONE_URL_PATTERN.finditer(content):
-        url = match.group(1)
-        # Check if this URL matches any embed pattern (using api.embeds patterns)
-        if get_embed_service(url) is not None:
-            return True
-    return False
 
 
 # Pattern to match standalone embed URLs in HTML paragraphs

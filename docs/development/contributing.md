@@ -118,7 +118,7 @@ Docker環境用の環境変数：
 |------|------|
 | `INVESTIGATOR_MODE=1` | Investigatorモード有効化 |
 | `USE_FILE_SESSION=1` | ファイルベースセッション |
-| `NOTE_MCP_HEADLESS=true` | ヘッドレスモード |
+| `NOTE_MCP_TEST_HEADLESS=false` | プレビュー表示でブラウザウィンドウを表示（未設定なら headless。ログインは常にウィンドウを表示） |
 
 ## プロジェクト構造
 

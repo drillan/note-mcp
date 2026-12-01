@@ -365,9 +365,8 @@ async def note_insert_body_image(
     # insert_image_via_api always returns {"success": True} on success
     # or raises NoteAPIError on failure, so we can assume success here
     caption_info = f"、キャプション: {result['caption']}" if result.get("caption") else ""
-    fallback_info = "（フォールバック使用）" if result.get("fallback_used") else ""
     return (
-        f"画像を挿入しました。{fallback_info}\n"
+        "画像を挿入しました。\n"
         f"記事ID: {result['article_id']}、キー: {result['article_key']}{caption_info}\n"
         f"画像URL: {result['image_url']}"
     )

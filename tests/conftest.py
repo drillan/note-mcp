@@ -9,7 +9,7 @@ import json
 import time
 from collections.abc import Generator
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -168,77 +168,3 @@ def mock_browser_manager() -> Generator[tuple[MagicMock, AsyncMock]]:
         mock_manager.get_page = AsyncMock(return_value=mock_page)
 
         yield mock_manager, mock_page
-
-
-# ============================================================================
-# Test Data Factories
-# ============================================================================
-
-
-def create_article_response(
-    article_id: str = "123456",
-    key: str = "n1234567890ab",
-    title: str = "Test Article",
-    body: str = "<p>Test content</p>",
-    status: str = "draft",
-    tags: list[str] | None = None,
-    url: str | None = None,
-) -> dict[str, Any]:
-    """Create a mock API response for an article.
-
-    Args:
-        article_id: The article ID.
-        key: The article key.
-        title: The article title.
-        body: The article body (HTML).
-        status: The article status (draft/published).
-        tags: List of tag names.
-        url: The article URL.
-
-    Returns:
-        A dictionary matching the note.com API response format.
-    """
-    response: dict[str, Any] = {
-        "data": {
-            "id": article_id,
-            "key": key,
-            "name": title,
-            "body": body,
-            "status": status,
-            "hashtags": [{"hashtag": {"name": tag}} for tag in (tags or [])],
-        }
-    }
-
-    if url:
-        response["data"]["noteUrl"] = url
-
-    return response
-
-
-def create_article_list_response(
-    articles: list[dict[str, Any]] | None = None,
-    total_count: int | None = None,
-    is_last_page: bool = True,
-) -> dict[str, Any]:
-    """Create a mock API response for article listing.
-
-    Args:
-        articles: List of article data dictionaries.
-        total_count: Total number of articles (defaults to len(articles)).
-        is_last_page: Whether this is the last page.
-
-    Returns:
-        A dictionary matching the note.com API list response format.
-    """
-    if articles is None:
-        articles = []
-
-    return {
-        "data": {
-            "notesByAuthor": {
-                "contents": articles,
-                "totalCount": total_count if total_count is not None else len(articles),
-                "isLastPage": is_last_page,
-            }
-        }
-    }

@@ -285,6 +285,7 @@ https://example.com/interesting-article
 | `note_logout` | ログアウト（セッション削除） |
 | `note_set_username` | ユーザー名を設定（セッション復元時に必要） |
 | `note_create_draft` | 下書き記事を作成 |
+| `note_create_from_file` | Markdownファイルから下書き記事を作成（ローカル画像・アイキャッチ画像をアップロード） |
 | `note_get_article` | 記事内容を取得（タイトル、本文、タグ、ステータス等） |
 | `note_update_article` | 記事を更新（先にnote_get_articleで内容取得を推奨） |
 | `note_publish_article` | 記事を公開 |
