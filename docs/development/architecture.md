@@ -21,6 +21,7 @@ src/note_mcp/
 │   ├── preview.py     # プレビュー表示
 │   └── url_helpers.py # URL操作ヘルパー
 ├── utils/             # ユーティリティ
+│   ├── cleanup.py     # 複数のリソースを閉じる（1 つの失敗で残りを開いたままにしない）
 │   ├── file_parser.py # Markdownファイル解析（フロントマター・ローカル画像）
 │   ├── html_to_markdown.py # HTML→Markdown変換
 │   ├── markdown.py    # Markdown共通処理
@@ -125,12 +126,14 @@ BrowserManager (Singleton)
 ├── get_page()         # ページ取得（なければブラウザを起動）
 └── close()            # ブラウザを閉じ、Playwright を停止（失敗は例外）
 
-close_browser_on_exit (server.py の lifespan)
-└── サーバーの停止時に BrowserManager.close() を await
+close_resources_on_exit (server.py の lifespan)
+└── サーバーの停止時に BrowserManager.close() と CaptureSessionManager.close() を await
 ```
 
 シングルトンパターンにより、複数の操作間でブラウザインスタンスを再利用します。
-ブラウザは MCP サーバーの lifespan の終わりで閉じます。Playwright のオブジェクトはサーバーのイベントループに属し、atexit の時点ではそのループが閉じているため、atexit では閉じません。
+ブラウザと、API 調査用のツールのキャプチャのセッション（mitmdump とそのブラウザ）は、MCP サーバーの lifespan の終わりで閉じます。Playwright のオブジェクトはサーバーのイベントループに属し、atexit の時点ではそのループが閉じているため、atexit では閉じません。キャプチャのセッションは investigator モードかどうかに関係なく `CaptureSessionManager.close()` を呼び、セッションが無ければ何もしません。
+
+閉じる処理は `utils/cleanup.py` の `close_all` で順に実行します。途中で失敗しても残りを閉じ、最初の失敗を送出し、2 つ目以降はその例外の note に足します。サーバー自体が例外で止まったときは、その例外を送出し、閉じる処理の失敗はすべてその例外の note に足します。
 
 ### Markdown変換
 
