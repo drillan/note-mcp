@@ -4,6 +4,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx2
 import pytest
 
 from note_mcp.models import (
@@ -1020,6 +1021,113 @@ class TestCreateFromFileImageFailures:
         assert "⚠️ 画像アップロード失敗: 2件" in result
         assert "./ng.png: S3 403" in result
         assert "./missing.png: ファイルが見つかりません" in result
+
+
+_KEY = "n1234567890ab"
+_UPLOADED_BODY_IMAGE = Image(
+    key="k",
+    url="https://assets.st-note.com/ok.png",
+    original_path="p",
+    uploaded_at=1,
+    image_type=ImageType.BODY,
+)
+
+
+class TestCreateFromFileFailureAfterDraft:
+    """下書きを作った後の失敗は、記事キーと下書きが残っていることを伝える（Issue #316）."""
+
+    @staticmethod
+    def _write_article(tmp_path: Path, *, eyecatch: bool = False) -> Path:
+        (tmp_path / "ok.png").write_bytes(b"\x89PNG")
+        (tmp_path / "next.png").write_bytes(b"\x89PNG")
+        front_matter = "---\ntitle: タイトル\neyecatch: ./ok.png\n---\n" if eyecatch else "# タイトル\n"
+        md = tmp_path / "a.md"
+        md.write_text(f"{front_matter}\n![](./ok.png)\n\n![](./next.png)\n", encoding="utf-8")
+        return md
+
+    @pytest.mark.asyncio
+    async def test_body_image_connect_timeout_reports_the_draft(self, tmp_path: Path) -> None:
+        md = self._write_article(tmp_path)
+        with (
+            patch("note_mcp.decorators._session_manager") as manager,
+            patch("note_mcp.server.create_draft", new_callable=AsyncMock) as create,
+            patch("note_mcp.server.upload_body_image", new_callable=AsyncMock) as upload,
+            patch("note_mcp.server.update_article", new_callable=AsyncMock) as update,
+        ):
+            manager.load.return_value = _valid_session()
+            create.return_value = _article_with_failed_embeds([])
+            upload.side_effect = [_UPLOADED_BODY_IMAGE, httpx2.ConnectTimeout("timed out")]
+            result = await _tool_fn("note_create_from_file")(file_path=str(md))
+
+        assert result.startswith("エラー [api_error]: ConnectTimeout: timed out")
+        assert "本文の画像（./next.png）のアップロードに失敗しました" in result
+        assert f"下書き（{_KEY}）は作成済み" in result
+        assert "ローカルのパスのまま" in result
+        assert f"note_delete_draft(article_key={_KEY!r})" in result
+        update.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_body_save_api_error_keeps_code_and_reports_the_draft(self, tmp_path: Path) -> None:
+        md = self._write_article(tmp_path)
+        with (
+            patch("note_mcp.decorators._session_manager") as manager,
+            patch("note_mcp.server.create_draft", new_callable=AsyncMock) as create,
+            patch("note_mcp.server.upload_body_image", new_callable=AsyncMock) as upload,
+            patch("note_mcp.server.update_article", new_callable=AsyncMock) as update,
+        ):
+            manager.load.return_value = _valid_session()
+            create.return_value = _article_with_failed_embeds([])
+            upload.return_value = _UPLOADED_BODY_IMAGE
+            update.side_effect = NoteAPIError(code=ErrorCode.RATE_LIMITED, message="Too many requests")
+            result = await _tool_fn("note_create_from_file")(file_path=str(md))
+
+        assert result.startswith("エラー [rate_limited]: Too many requests")
+        assert "画像の URL を入れた本文の保存に失敗しました" in result
+        assert f"下書き（{_KEY}）は作成済み" in result
+        assert "ローカルのパスのまま" in result
+
+    @pytest.mark.asyncio
+    async def test_body_save_connect_timeout_reports_the_draft(self, tmp_path: Path) -> None:
+        md = self._write_article(tmp_path)
+        with (
+            patch("note_mcp.decorators._session_manager") as manager,
+            patch("note_mcp.server.create_draft", new_callable=AsyncMock) as create,
+            patch("note_mcp.server.upload_body_image", new_callable=AsyncMock) as upload,
+            patch("note_mcp.server.update_article", new_callable=AsyncMock) as update,
+        ):
+            manager.load.return_value = _valid_session()
+            create.return_value = _article_with_failed_embeds([])
+            upload.return_value = _UPLOADED_BODY_IMAGE
+            update.side_effect = httpx2.ConnectTimeout("timed out")
+            result = await _tool_fn("note_create_from_file")(file_path=str(md))
+
+        assert result.startswith("エラー [api_error]: ConnectTimeout: timed out")
+        assert "画像の URL を入れた本文の保存に失敗しました" in result
+        assert f"下書き（{_KEY}）は作成済み" in result
+
+    @pytest.mark.asyncio
+    async def test_eyecatch_connect_timeout_reports_the_saved_body(self, tmp_path: Path) -> None:
+        md = self._write_article(tmp_path, eyecatch=True)
+        with (
+            patch("note_mcp.decorators._session_manager") as manager,
+            patch("note_mcp.server.create_draft", new_callable=AsyncMock) as create,
+            patch("note_mcp.server.upload_body_image", new_callable=AsyncMock) as upload,
+            patch("note_mcp.server.update_article", new_callable=AsyncMock) as update,
+            patch("note_mcp.server.upload_eyecatch_image", new_callable=AsyncMock) as eyecatch,
+        ):
+            manager.load.return_value = _valid_session()
+            create.return_value = _article_with_failed_embeds([])
+            upload.return_value = _UPLOADED_BODY_IMAGE
+            update.return_value = _article_with_failed_embeds([])
+            eyecatch.side_effect = httpx2.ConnectTimeout("timed out")
+            result = await _tool_fn("note_create_from_file")(file_path=str(md))
+
+        assert result.startswith("エラー [api_error]: ConnectTimeout: timed out")
+        assert "アイキャッチ画像（ok.png）のアップロードに失敗しました" in result
+        assert f"下書き（{_KEY}）は作成済み" in result
+        assert "本文は保存済み" in result
+        assert "note_upload_eyecatch(note_id='123')" in result
+        assert f"note_delete_draft(article_key={_KEY!r})" in result
 
 
 # --- Issue #324: 下書きのツールはタグを受け付けない ---

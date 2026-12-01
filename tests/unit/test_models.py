@@ -2,6 +2,8 @@
 
 import time
 
+import httpx2
+
 from note_mcp.models import (
     Article,
     ArticleInput,
@@ -11,6 +13,7 @@ from note_mcp.models import (
     NoteAPIError,
     Session,
     Tag,
+    with_article_key,
 )
 
 
@@ -281,3 +284,25 @@ class TestNoteAPIError:
             message="Rate limited, please wait",
         )
         assert str(error) == "Rate limited, please wait"
+
+
+class TestWithArticleKey:
+    """記事を作った後の失敗を、記事キー付きの NoteAPIError にする（Issue #322, #316）."""
+
+    def test_note_api_error_keeps_code_and_details(self) -> None:
+        error = NoteAPIError(code=ErrorCode.RATE_LIMITED, message="Too many requests", details={"status": 429})
+
+        result = with_article_key(error, "n1234567890ab", "下書きは残っています。")
+
+        assert result.code == ErrorCode.RATE_LIMITED
+        assert result.message == "Too many requests 下書きは残っています。"
+        assert result.details == {"status": 429, "article_key": "n1234567890ab"}
+
+    def test_other_error_becomes_api_error_with_cause_type(self) -> None:
+        error = httpx2.ConnectTimeout("timed out")
+
+        result = with_article_key(error, "n1234567890ab", "下書きは残っています。")
+
+        assert result.code == ErrorCode.API_ERROR
+        assert result.message == "ConnectTimeout: timed out。下書きは残っています。"
+        assert result.details == {"article_key": "n1234567890ab", "cause_type": "ConnectTimeout"}
