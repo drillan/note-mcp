@@ -22,7 +22,7 @@ from note_mcp.auth.session import SessionManager
 from note_mcp.browser.preview import show_preview
 from note_mcp.decorators import handle_api_error, require_session
 from note_mcp.investigator import register_investigator_tools
-from note_mcp.models import ArticleInput, ArticleStatus, NoteAPIError, Session
+from note_mcp.models import ArticleInput, ArticleStatus, ErrorCode, NoteAPIError, Session
 from note_mcp.utils.file_parser import parse_markdown_file, replace_local_image_path
 
 # Create MCP server instance
@@ -40,6 +40,25 @@ def _failed_embed_lines(failed_urls: list[str], indent: str = "") -> list[str]:
     if not failed_urls:
         return []
     return [f"{indent}{_FAILED_EMBED_HEADER}", *(f"{indent}  - {url}" for url in failed_urls)]
+
+
+_DRAFT_TAGS_REJECTED = (
+    "下書きの作成・保存ではタグを付けられません（note.com が下書きにタグを保存しないため）。"
+    "タグは note_publish_article の tags で付けてください。"
+)
+_DRAFT_TAGS_ARG = "指定しないでください。指定するとエラーになります（タグは note_publish_article の tags で付けます）"
+
+
+def _reject_draft_tags(tags: list[str] | None) -> None:
+    """Raise for tags given to a draft tool: note.com saves no tags on a draft (Issue #324).
+
+    An empty list carries no tag, so nothing is lost and it is accepted.
+
+    Raises:
+        NoteAPIError: INVALID_INPUT when tags is not empty
+    """
+    if tags:
+        raise NoteAPIError(code=ErrorCode.INVALID_INPUT, message=_DRAFT_TAGS_REJECTED, details={"tags": tags})
 
 
 @mcp.tool()
@@ -145,26 +164,25 @@ async def note_create_draft(
     session: Session,
     title: Annotated[str, "記事のタイトル"],
     body: Annotated[str, "記事の本文（Markdown形式）"],
-    tags: Annotated[list[str] | None, "記事のタグ（#なしでも可）"] = None,
+    tags: Annotated[list[str] | None, _DRAFT_TAGS_ARG] = None,
 ) -> str:
     """note.comに下書き記事を作成します。
 
     Markdown形式の本文をHTMLに変換してnote.comに送信します。
     blockquote内の引用（— 出典名）はfigcaptionに自動入力されます。
+    note.com は下書きにタグを保存しないため、タグは付けられません。
+    タグは公開するときに note_publish_article の tags で付けます。
 
     Args:
         title: 記事のタイトル
         body: 記事の本文（Markdown形式）
-        tags: 記事のタグ（オプション）
+        tags: 指定しない。空でないタグを指定するとエラー（invalid_input）を返し、下書きは作らない
 
     Returns:
         作成結果のメッセージ（記事IDを含む）
     """
-    article_input = ArticleInput(
-        title=title,
-        body=body,
-        tags=tags or [],
-    )
+    _reject_draft_tags(tags)
+    article_input = ArticleInput(title=title, body=body)
 
     article = await create_draft(session, article_input)
 
@@ -219,32 +237,30 @@ async def note_update_article(
     article_id: Annotated[str, "更新する記事のID"],
     title: Annotated[str, "新しいタイトル"],
     body: Annotated[str, "新しい本文（Markdown形式）"],
-    tags: Annotated[list[str] | None, "新しいタグ（#なしでも可）"] = None,
+    tags: Annotated[list[str] | None, _DRAFT_TAGS_ARG] = None,
 ) -> str:
     """既存の記事を更新します。
 
     編集前にnote_get_articleで既存内容を取得することを推奨します。
     Markdown形式の本文をHTMLに変換してnote.comに送信します。
+    更新は下書きとして保存され、note.com は下書きにタグを保存しないため、タグは変えられません。
+    タグは公開するときに note_publish_article の tags で付けます。
 
     Args:
         article_id: 更新する記事のID
         title: 新しいタイトル
         body: 新しい本文（Markdown形式）
-        tags: 新しいタグ（オプション）
+        tags: 指定しない。空でないタグを指定するとエラー（invalid_input）を返し、保存しない
 
     Returns:
         更新結果のメッセージ
     """
-    article_input = ArticleInput(
-        title=title,
-        body=body,
-        tags=tags or [],
-    )
+    _reject_draft_tags(tags)
+    article_input = ArticleInput(title=title, body=body)
 
     article = await update_article(session, article_id, article_input)
 
-    tag_info = f"、タグ: {', '.join(article.tags)}" if article.tags else ""
-    lines = [f"記事を更新しました。ID: {article.id}{tag_info}"]
+    lines = [f"記事を更新しました。ID: {article.id}"]
     return "\n".join([*lines, *_failed_embed_lines(article.failed_embed_urls)])
 
 
@@ -523,7 +539,8 @@ async def note_create_from_file(
 
     YAMLフロントマターがある場合:
     - titleフィールドからタイトルを取得
-    - tagsフィールドからタグを取得
+    - tagsフィールドからタグを取得（note.com は下書きにタグを保存しないため、下書きには送らない。
+      公開するときに note_publish_article へ article_id と file_path を渡すと付く）
     - eyecatchフィールドからアイキャッチ画像パスを取得
 
     フロントマターがない場合:
@@ -553,11 +570,8 @@ async def note_create_from_file(
     except ValueError as e:
         return f"ファイル解析エラー: {e}"
 
-    article_input = ArticleInput(
-        title=parsed.title,
-        body=parsed.body,
-        tags=parsed.tags,
-    )
+    # The front matter tags are set by note_publish_article(file_path=...), not here (Issue #324)
+    article_input = ArticleInput(title=parsed.title, body=parsed.body)
 
     article = await create_draft(session, article_input)
 
@@ -588,11 +602,7 @@ async def note_create_from_file(
 
     # Update article with image URLs
     if uploaded_count > 0:
-        updated_input = ArticleInput(
-            title=parsed.title,
-            body=updated_body,
-            tags=parsed.tags,
-        )
+        updated_input = ArticleInput(title=parsed.title, body=updated_body)
         updated = await update_article(session, article.key, updated_input)
         # The update re-resolves every embed, so its result supersedes the first save.
         failed_embed_urls = updated.failed_embed_urls
@@ -622,6 +632,12 @@ async def note_create_from_file(
         f"   記事ID: {article.id}",
         f"   記事キー: {article.key}",
     ]
+
+    if parsed.tags:
+        result_lines.append(
+            f"   タグ: {', '.join(parsed.tags)}（下書きには保存されません。"
+            "note_publish_article で article_id と file_path を渡すと、公開するときに付きます）"
+        )
 
     if uploaded_count > 0:
         result_lines.append(f"   アップロードした画像: {uploaded_count}件")

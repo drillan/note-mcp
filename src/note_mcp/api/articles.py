@@ -119,10 +119,9 @@ def append_image_to_body(existing_body: str, image_html: str) -> str:
 
 
 def _normalize_tags(tags: list[str] | None) -> list[dict[str, Any]] | None:
-    """Normalize tags to API format for draft_save.
+    """Normalize tags to the dict format of POST /v3/notes (create and publish).
 
     Removes leading '#' and converts to hashtag dict format.
-    This format is used by POST /v1/text_notes/draft_save.
 
     Args:
         tags: List of tags (may include '#' prefix)
@@ -161,8 +160,12 @@ def _saved_draft(article_id: str, numeric_id: str, title: str, html_body: str) -
     )
 
 
-def _draft_payload(title: str, html_body: str | None, tags: list[str] | None) -> dict[str, Any]:
-    """Build the payload shared by article creation and draft_save."""
+def _draft_payload(title: str, html_body: str | None) -> dict[str, Any]:
+    """Build the payload shared by article creation and draft_save.
+
+    It carries no hashtags: note.com saves no tags on a draft and still returns
+    success, in either format (Issue #324). Tags are set when publishing.
+    """
     payload: dict[str, Any] = {
         "name": title,
         "index": False,
@@ -171,9 +174,6 @@ def _draft_payload(title: str, html_body: str | None, tags: list[str] | None) ->
     if html_body is not None:
         payload["body"] = html_body
         payload["body_length"] = len(html_body)
-    hashtags = _normalize_tags(tags)
-    if hashtags:
-        payload["hashtags"] = hashtags
     return payload
 
 
@@ -190,9 +190,9 @@ def _build_article_payload(
         include_body: Whether to include body in payload
 
     Returns:
-        Payload dict for note.com API
+        Payload dict for note.com API. article_input.tags is not sent (Issue #324).
     """
-    return _draft_payload(article_input.title, html_body if include_body else None, article_input.tags)
+    return _draft_payload(article_input.title, html_body if include_body else None)
 
 
 def _parse_create_response(response: dict[str, Any]) -> CreateNote:
@@ -240,7 +240,6 @@ async def update_article_raw_html(
     article_id: str,
     title: str,
     html_body: str,
-    tags: list[str] | None = None,
 ) -> Article:
     """Update article with raw HTML body (no Markdown conversion).
 
@@ -252,7 +251,6 @@ async def update_article_raw_html(
         article_id: Article key or numeric ID of the article to update
         title: Article title
         html_body: HTML body content (not Markdown)
-        tags: Optional list of tags
 
     Returns:
         Updated Article object
@@ -261,7 +259,7 @@ async def update_article_raw_html(
         NoteAPIError: If API request fails
     """
     numeric_id = await resolve_numeric_id(session, article_id)
-    await _save_draft(session, numeric_id, _draft_payload(title, html_body, tags))
+    await _save_draft(session, numeric_id, _draft_payload(title, html_body))
     return _saved_draft(article_id, numeric_id, title, html_body)
 
 
@@ -285,11 +283,13 @@ async def create_draft(
 
     Args:
         session: Authenticated session
-        article_input: Article content and metadata
+        article_input: Article content and metadata. Its tags are not sent:
+            note.com saves no tags on a draft (Issue #324). Set them with
+            publish_article(tags=...).
 
     Returns:
         Created Article object. Its tags are empty: the creation response
-        does not return tags, even when they were sent (Issue #321).
+        does not return tags (Issue #321).
 
     Raises:
         NoteAPIError: If API request fails
@@ -339,7 +339,9 @@ async def update_article(
         session: Authenticated session
         article_id: Article key, or numeric ID (note-writing passes numeric IDs).
             A body with embeds needs the article key.
-        article_input: New article content and metadata
+        article_input: New article content and metadata. Its tags are not
+            sent: note.com saves no tags on a draft (Issue #324). Set them
+            with publish_article(tags=...).
 
     Returns:
         Updated Article object. failed_embed_urls lists embeds whose key could

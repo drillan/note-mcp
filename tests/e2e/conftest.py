@@ -207,7 +207,6 @@ async def draft_article(
     article_input = ArticleInput(
         title=title,
         body="# Test Article\n\nThis is a test article created by E2E tests.",
-        tags=["e2e-test"],
     )
 
     # Use retry wrapper to handle transient 403 errors (Issue #166)

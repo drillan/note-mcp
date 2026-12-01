@@ -85,33 +85,18 @@ class TestBuildArticlePayload:
 
         assert payload["name"] == "My Test Title"
 
-    def test_payload_includes_tags_when_provided(self) -> None:
-        """Payload should include hashtags when tags are provided."""
+    @pytest.mark.parametrize("include_body", [True, False])
+    def test_tags_are_not_sent(self, include_body: bool) -> None:
+        """Creation and draft_save get no hashtags: note.com does not save them on a draft (Issue #324)."""
         article_input = ArticleInput(
             title="Test Article",
             body="Content",
-            tags=["python", "testing"],
+            tags=["python", "#testing"],
         )
 
-        payload = _build_article_payload(article_input, "<p>Content</p>")
+        payload = _build_article_payload(article_input, "<p>Content</p>", include_body=include_body)
 
-        assert "hashtags" in payload
-        assert len(payload["hashtags"]) == 2
-        assert payload["hashtags"][0] == {"hashtag": {"name": "python"}}
-        assert payload["hashtags"][1] == {"hashtag": {"name": "testing"}}
-
-    def test_tags_with_hash_prefix_are_normalized(self) -> None:
-        """Tags with # prefix should have prefix removed."""
-        article_input = ArticleInput(
-            title="Test Article",
-            body="Content",
-            tags=["#python", "#testing"],
-        )
-
-        payload = _build_article_payload(article_input, "<p>Content</p>")
-
-        assert payload["hashtags"][0] == {"hashtag": {"name": "python"}}
-        assert payload["hashtags"][1] == {"hashtag": {"name": "testing"}}
+        assert "hashtags" not in payload
 
     def test_body_not_included_when_html_body_is_none(self) -> None:
         """body and body_length should not be set when html_body is None.
@@ -433,7 +418,13 @@ class TestCreateDraftResponses:
             created_at=1700000000,
         )
 
-    async def _create(self, create_body: dict[str, Any], save_body: dict[str, Any]) -> Article:
+    async def _create(
+        self,
+        create_body: dict[str, Any],
+        save_body: dict[str, Any],
+        article_input: ArticleInput | None = None,
+        mock_client: AsyncMock | None = None,
+    ) -> Article:
         from note_mcp.api.articles import create_draft
         from note_mcp.api.embeds import EmbedResolution
 
@@ -444,12 +435,12 @@ class TestCreateDraftResponses:
                 AsyncMock(return_value=EmbedResolution(html="<p>本文</p>", failed_urls=[])),
             ),
         ):
-            mock_client = AsyncMock()
-            mock_client.__aenter__.return_value = mock_client
-            mock_client.__aexit__.return_value = None
-            mock_client.post.side_effect = [create_body, save_body]
-            mock_client_cls.return_value = mock_client
-            return await create_draft(self._session(), ArticleInput(title="タイトル", body="本文"))
+            client = mock_client or AsyncMock()
+            client.__aenter__.return_value = client
+            client.__aexit__.return_value = None
+            client.post.side_effect = [create_body, save_body]
+            mock_client_cls.return_value = client
+            return await create_draft(self._session(), article_input or ArticleInput(title="タイトル", body="本文"))
 
     @pytest.mark.asyncio
     async def test_empty_status_is_draft_without_warning(self, caplog: pytest.LogCaptureFixture) -> None:
@@ -469,6 +460,23 @@ class TestCreateDraftResponses:
             await self._create(create_body, {"data": {}})
 
         assert "data.result" in exc_info.value.message
+
+    @pytest.mark.asyncio
+    async def test_tags_are_sent_in_neither_request(self) -> None:
+        """Neither the creation nor draft_save carries the tags (Issue #324)."""
+        create_body = {"data": {"id": 1, "key": "n1234567890ab", "name": "タイトル", "status": ""}}
+        client = AsyncMock()
+
+        await self._create(
+            create_body,
+            {"data": {"result": True}},
+            ArticleInput(title="タイトル", body="本文", tags=["a"]),
+            client,
+        )
+
+        payloads = [call.kwargs["json"] for call in client.post.call_args_list]
+        assert len(payloads) == 2
+        assert all("hashtags" not in payload for payload in payloads)
 
 
 def create_mock_session() -> Session:
@@ -683,3 +691,24 @@ class TestUpdateArticleIdResolution:
             assert result.title == "Test Article"
             # Failed embed URLs are reported on the result (Issue #282, FR-007)
             assert result.failed_embed_urls == ["https://www.youtube.com/watch?v=failed"]
+
+
+class TestUpdateArticleTags:
+    """update_article does not send the tags: note.com does not save them on a draft (Issue #324)."""
+
+    @pytest.mark.asyncio
+    async def test_tags_are_not_sent_to_draft_save(self) -> None:
+        from note_mcp.api.articles import update_article
+
+        article_input = ArticleInput(title="Test Article", body="本文", tags=["a", "#b"])
+
+        with patch_api_client() as mock_client_class:
+            mock_client = MagicMock()
+            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+            mock_client.__aexit__ = AsyncMock(return_value=None)
+            mock_client.post = AsyncMock(return_value={"data": {"result": True}})
+            mock_client_class.return_value = mock_client
+
+            await update_article(create_mock_session(), "12345", article_input)
+
+        assert "hashtags" not in mock_client.post.call_args.kwargs["json"]

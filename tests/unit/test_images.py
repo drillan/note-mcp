@@ -1153,49 +1153,6 @@ class TestUpdateArticleRawHtml:
             assert result.body == html_body
 
     @pytest.mark.asyncio
-    async def test_update_article_with_tags(self) -> None:
-        """Test update_article_raw_html with tags."""
-        from note_mcp.api.articles import update_article_raw_html
-
-        session = create_mock_session()
-
-        # Issue #155: draft_save API returns {result, note_days_count, updated_at}, not article data
-        mock_response = {
-            "data": {
-                "result": True,
-                "note_days_count": 1,
-                "updated_at": "2026-01-13T00:00:00Z",
-            }
-        }
-
-        with (
-            patch_api_client() as mock_client_class,
-            patch("note_mcp.api.articles.resolve_numeric_id") as mock_resolve,
-        ):
-            mock_client = AsyncMock()
-            mock_client_class.return_value = mock_client
-            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-            mock_client.__aexit__ = AsyncMock()
-            mock_client.post = AsyncMock(return_value=mock_response)
-            mock_resolve.return_value = "12345"
-
-            await update_article_raw_html(
-                session=session,
-                article_id="12345",
-                title="Title",
-                html_body="<p>Content</p>",
-                tags=["tag1", "#tag2"],
-            )
-
-            call_args = mock_client.post.call_args
-            payload = call_args.kwargs.get("json") or call_args[1].get("json")
-            # Tags should be normalized (# removed)
-            assert payload["hashtags"] == [
-                {"hashtag": {"name": "tag1"}},
-                {"hashtag": {"name": "tag2"}},
-            ]
-
-    @pytest.mark.asyncio
     async def test_update_article_empty_response_raises_error(self) -> None:
         """Test that empty API response raises NoteAPIError."""
         from note_mcp.api.articles import update_article_raw_html

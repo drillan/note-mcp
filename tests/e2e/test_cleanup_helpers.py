@@ -35,7 +35,6 @@ class TestDeleteDraftWithRetry:
         article_input = ArticleInput(
             title=title,
             body="# Test Article\n\nThis is a test article for cleanup testing.",
-            tags=["e2e-test", "cleanup-test"],
         )
         article = await create_draft(real_session, article_input)
         return article.key
@@ -79,7 +78,6 @@ class TestPreviewPageContextWithCleanup:
         article_input = ArticleInput(
             title=title,
             body="# Test\n\nCleanup test content.",
-            tags=["e2e-test"],
         )
         article = await create_draft(real_session, article_input)
         article_key = article.key

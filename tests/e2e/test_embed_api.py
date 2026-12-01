@@ -61,7 +61,6 @@ The video should appear above."""
         result = await note_create_draft(
             title="[E2E-TEST] YouTube Embed via API",
             body=body,
-            tags=["e2e-test", "embed-api"],
         )
 
         # Assert - API response
@@ -102,7 +101,6 @@ The tweet should appear above."""
         result = await note_create_draft(
             title="[E2E-TEST] Twitter Embed via API",
             body=body,
-            tags=["e2e-test", "embed-api"],
         )
 
         # Assert - API response
@@ -141,7 +139,6 @@ The post should appear above."""
         result = await note_create_draft(
             title="[E2E-TEST] X Embed via API",
             body=body,
-            tags=["e2e-test", "embed-api"],
         )
 
         # Assert - API response
@@ -180,7 +177,6 @@ The article card should appear above."""
         result = await note_create_draft(
             title="[E2E-TEST] Note Embed via API",
             body=body,
-            tags=["e2e-test", "embed-api"],
         )
 
         # Assert - API response
@@ -223,7 +219,6 @@ Both should appear as embed cards."""
         result = await note_create_draft(
             title="[E2E-TEST] Multiple Embeds via API",
             body=body,
-            tags=["e2e-test", "embed-api"],
         )
 
         # Assert - API response
@@ -259,7 +254,6 @@ Both should appear as embed cards."""
         result = await note_create_draft(
             title="[E2E-TEST] Embed in Paragraph",
             body=body,
-            tags=["e2e-test", "embed-api"],
         )
 
         # Assert - API response
@@ -298,7 +292,6 @@ Both should appear as embed cards."""
         result = await note_create_draft(
             title="[E2E-TEST] Embed as Link",
             body=body,
-            tags=["e2e-test", "embed-api"],
         )
 
         # Assert - API response
@@ -340,7 +333,6 @@ class TestEmbedPreviewRendering:
         result = await note_create_draft(
             title="[E2E-TEST] YouTube Embed Preview",
             body=body,
-            tags=["e2e-test", "embed-api"],
         )
 
         # Assert - API response
@@ -386,7 +378,6 @@ class TestMoneyEmbedApiConversion:
         result = await note_create_draft(
             title="[E2E-TEST] noteマネー Embed via API",
             body=body,
-            tags=["e2e-test", "embed-api"],
         )
 
         # Assert - API response
@@ -427,7 +418,6 @@ class TestMoneyEmbedApiConversion:
         result = await note_create_draft(
             title="[E2E-TEST] noteマネー Index Embed via API",
             body=body,
-            tags=["e2e-test", "embed-api"],
         )
 
         # Assert - API response
@@ -466,7 +456,6 @@ class TestMoneyEmbedApiConversion:
         result = await note_create_draft(
             title="[E2E-TEST] noteマネー Investment Embed via API",
             body=body,
-            tags=["e2e-test", "embed-api"],
         )
 
         # Assert - API response
@@ -509,7 +498,6 @@ class TestStockNotationEmbedApiConversion:
         result = await note_create_draft(
             title="[E2E-TEST] 日本株記法 Embed via API",
             body=body,
-            tags=["e2e-test", "embed-api"],
         )
 
         # Assert - API response
@@ -550,7 +538,6 @@ $GOOG
         result = await note_create_draft(
             title="[E2E-TEST] 米国株記法 Embed via API",
             body=body,
-            tags=["e2e-test", "embed-api"],
         )
 
         # Assert - API response
@@ -594,7 +581,6 @@ $GOOG
         result = await note_create_draft(
             title="[E2E-TEST] 複合株価記法 Embed via API",
             body=body,
-            tags=["e2e-test", "embed-api"],
         )
 
         # Assert - API response
@@ -636,7 +622,6 @@ $GOOG
         result = await note_create_draft(
             title="[E2E-TEST] コードブロック内株価記法",
             body=body,
-            tags=["e2e-test", "embed-api"],
         )
 
         # Assert - API response
@@ -682,7 +667,6 @@ class TestConnpassEmbedApiConversion:
         result = await note_create_draft(
             title="[E2E-TEST] connpass Embed via API",
             body=body,
-            tags=["e2e-test", "embed-api"],
         )
 
         # Assert - API response

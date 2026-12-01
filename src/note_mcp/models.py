@@ -106,7 +106,9 @@ class ArticleInput(BaseModel):
     Attributes:
         title: Article title
         body: Article body content (Markdown format)
-        tags: List of hashtags (# prefix optional, will be normalized)
+        tags: List of hashtags (# prefix optional, will be normalized). Sent only
+            when creating and publishing at once; create_draft and update_article
+            do not send them, as note.com saves no tags on a draft (Issue #324)
         eyecatch_image_path: Local path to eyecatch image (optional)
     """
 
