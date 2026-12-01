@@ -1141,3 +1141,92 @@ class TestNoteCompatibleHtml:
         html = markdown_to_html("```\n<h1>title</h1>\n```\n")
 
         assert "&lt;h1&gt;title&lt;/h1&gt;" in html
+
+
+_TOC = "<table-of-contents></table-of-contents>"
+
+
+def _aligned(alignment: str, text: str) -> str:
+    return f'<p style="text-align: {alignment}">{text}</p>'
+
+
+def _quoted(paragraph: str) -> str:
+    return f"<figure><blockquote><p>{paragraph}</p></blockquote><figcaption></figcaption></figure>"
+
+
+class TestBlockNotationWithoutBlankLine:
+    """Issue #330: a [TOC] or alignment line at the start of a line is a block of its own.
+
+    Without a blank line before or after it, the line used to join the
+    paragraph, list item, blockquote or heading next to it, and the internal
+    markers (§§TOC§§, §§ALIGN_...§§) were left in the HTML.
+    """
+
+    @pytest.mark.parametrize(
+        ("markdown", "expected"),
+        [
+            ("- 項目 1\n- 項目 2\n[TOC]\n", f"<ul><li><p>項目 1</p></li><li><p>項目 2</p></li></ul>{_TOC}"),
+            ("1. 項目\n[TOC]\n", f"<ol><li><p>項目</p></li></ol>{_TOC}"),
+            ("段落\n[TOC]\n", f"<p>段落</p>{_TOC}"),
+            ("[TOC]\n続き\n", f"{_TOC}<p>続き</p>"),
+            ("前\n[TOC]\n後\n", f"<p>前</p>{_TOC}<p>後</p>"),
+            ("[TOC]\n===\n", f"{_TOC}<p>===</p>"),
+            ("> 引用\n[TOC]\n", f"{_quoted('引用')}{_TOC}"),
+            ("- a\n[TOC]\n\n[TOC]\n", f"<ul><li><p>a</p></li></ul>{_TOC}"),
+        ],
+    )
+    def test_toc_line_ends_the_block_before_it(self, markdown: str, expected: str) -> None:
+        assert _strip_ids(markdown_to_html(markdown)) == expected
+
+    @pytest.mark.parametrize(
+        ("markdown", "expected"),
+        [
+            (
+                "- 項目 1\n- 項目 2\n->中央<-\n",
+                f"<ul><li><p>項目 1</p></li><li><p>項目 2</p></li></ul>{_aligned('center', '中央')}",
+            ),
+            ("- 項目 1\n->右\n", f"<ul><li><p>項目 1</p></li></ul>{_aligned('right', '右')}"),
+            ("- 項目 1\n<-左\n", f"<ul><li><p>項目 1</p></li></ul>{_aligned('left', '左')}"),
+            ("段落\n->中央<-\n", f"<p>段落</p>{_aligned('center', '中央')}"),
+            ("->中央<-\n続き\n", f"{_aligned('center', '中央')}<p>続き</p>"),
+            ("->a<-\n->b<-\n", f"{_aligned('center', 'a')}{_aligned('center', 'b')}"),
+            ("->a<-\n===\n", f"{_aligned('center', 'a')}<p>===</p>"),
+            ("> 引用\n->中央<-\n", f"{_quoted('引用')}{_aligned('center', '中央')}"),
+        ],
+    )
+    def test_alignment_line_is_a_paragraph_of_its_own(self, markdown: str, expected: str) -> None:
+        assert _strip_ids(markdown_to_html(markdown)) == expected
+
+    @pytest.mark.parametrize(
+        ("markdown", "expected"),
+        [
+            ("~~~\n[TOC]\n->中央<-\n~~~\n", '<pre class="codeBlock"><code>[TOC]\n-&gt;中央&lt;-\n</code></pre>'),
+            ("<div>\n[TOC]\n->中央<-\n</div>\n", "<div>[TOC]->中央<-</div>"),
+            ("<!--\n[TOC]\n-->\n", "<!--[TOC]-->"),
+        ],
+    )
+    def test_notation_in_code_and_html_blocks_is_kept_as_text(self, markdown: str, expected: str) -> None:
+        assert _strip_ids(markdown_to_html(markdown)) == expected
+
+    @pytest.mark.parametrize(
+        "text",
+        ["§§TOC§§", "§§ALIGN_CENTER§§中央§§/ALIGN§§"],
+    )
+    def test_text_that_looks_like_an_internal_marker_is_kept_as_text(self, text: str) -> None:
+        assert _strip_ids(markdown_to_html(f"{text}\n")) == f"<p>{text}</p>"
+
+    @pytest.mark.parametrize(
+        ("markdown", "expected"),
+        [
+            ("- 項目\n\n  [TOC]\n", "<ul><li><p>項目</p><p>[TOC]</p></li></ul>"),
+            ("- 項目\n  [TOC]\n", "<ul><li><p>項目[TOC]</p></li></ul>"),
+            ("- ->中央<-\n", "<ul><li><p>-&gt;中央&lt;-</p></li></ul>"),
+            ("> ->中央<-\n", _quoted("-&gt;中央&lt;-")),
+            ("> [TOC]\n", _quoted("[TOC]")),
+            ("[TOC] \n", "<p>[TOC]</p>"),
+            (" [TOC]\n", "<p>[TOC]</p>"),
+            ("    [TOC]\n", '<pre class="codeBlock"><code>[TOC]\n</code></pre>'),
+        ],
+    )
+    def test_notation_not_at_the_start_of_a_line_is_not_converted(self, markdown: str, expected: str) -> None:
+        assert _strip_ids(markdown_to_html(markdown)) == expected
