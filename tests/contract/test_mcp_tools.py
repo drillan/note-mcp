@@ -6,16 +6,16 @@ Tests the schema and structure of all MCP tools without making actual API calls.
 from __future__ import annotations
 
 import asyncio
-from typing import Any
 
 import pytest
+from fastmcp.tools import Tool
 
 from note_mcp.server import mcp
 
 
-def get_tools() -> dict[str, Any]:
+def get_tools() -> dict[str, Tool]:
     """Get all registered tools synchronously."""
-    return asyncio.run(mcp._tool_manager.get_tools())
+    return {tool.name: tool for tool in asyncio.run(mcp.list_tools())}
 
 
 class TestMCPServerConfiguration:

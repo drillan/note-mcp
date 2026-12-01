@@ -1,4 +1,4 @@
-"""note.com API client using httpx.
+"""note.com API client using httpx2.
 
 Provides authenticated access to note.com API endpoints
 with rate limiting and error handling.
@@ -10,7 +10,7 @@ import time
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, Self
 
-import httpx
+import httpx2
 
 from note_mcp.api.responses import extract_note_error
 from note_mcp.models import ErrorCode, NoteAPIError, Session
@@ -57,14 +57,14 @@ class NoteAPIClient:
             session: User session for authentication (optional for public endpoints)
         """
         self.session = session
-        self._client: httpx.AsyncClient | None = None
+        self._client: httpx2.AsyncClient | None = None
         self._request_times: list[float] = []
 
     async def __aenter__(self) -> Self:
         """Enter async context manager."""
-        self._client = httpx.AsyncClient(
+        self._client = httpx2.AsyncClient(
             base_url=NOTE_API_BASE,
-            timeout=httpx.Timeout(DEFAULT_TIMEOUT),
+            timeout=httpx2.Timeout(DEFAULT_TIMEOUT),
         )
         return self
 
@@ -207,7 +207,7 @@ class NoteAPIClient:
             ) from e
         return result
 
-    def _handle_error_response(self, response: httpx.Response) -> None:
+    def _handle_error_response(self, response: httpx2.Response) -> None:
         """Handle error responses from the API.
 
         Args:

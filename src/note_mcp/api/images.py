@@ -203,7 +203,7 @@ async def upload_body_image(
     Raises:
         NoteAPIError: If validation fails or API request fails
     """
-    import httpx
+    import httpx2
 
     # Validate file before upload
     validate_image_file(file_path)
@@ -241,7 +241,7 @@ async def upload_body_image(
     # Add file last (S3 requirement)
     files_data["file"] = (path.name, file_content, content_type)
 
-    async with httpx.AsyncClient() as http_client:
+    async with httpx2.AsyncClient() as http_client:
         s3_response = await http_client.post(s3_url, files=files_data)
 
         if not s3_response.is_success:

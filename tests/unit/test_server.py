@@ -63,8 +63,7 @@ class TestNoteListArticles:
 
             from note_mcp.server import note_list_articles
 
-            fn = note_list_articles.fn
-            result = await fn()
+            result = await note_list_articles()
 
             # 出力にキーが含まれることを確認
             assert "キー: n1234567890ab" in result
@@ -141,11 +140,8 @@ class TestNoteCreateFromFile:
             # Import after patching
             from note_mcp.server import note_create_from_file
 
-            # Access the underlying function (not the FunctionTool wrapper)
-            fn = note_create_from_file.fn
-
             # Execute
-            result = await fn(str(md_file), upload_images=True)
+            result = await note_create_from_file(str(md_file), upload_images=True)
 
             # Verify update_article was called with article.key, not article.id
             mock_update.assert_called_once()
@@ -203,9 +199,7 @@ class TestNoteCreateFromFile:
 
             from note_mcp.server import note_create_from_file
 
-            # Access the underlying function (not the FunctionTool wrapper)
-            fn = note_create_from_file.fn
-            result = await fn(str(md_file), upload_images=True)
+            result = await note_create_from_file(str(md_file), upload_images=True)
 
             # update_article should NOT be called when no images uploaded
             mock_update.assert_not_called()
@@ -265,8 +259,7 @@ class TestNoteCreateFromFile:
 
             from note_mcp.server import note_create_from_file
 
-            fn = note_create_from_file.fn
-            result = await fn(str(md_file), upload_images=True)
+            result = await note_create_from_file(str(md_file), upload_images=True)
 
             # upload_eyecatch_imageが呼ばれることを確認
             mock_upload_eyecatch.assert_called_once()
@@ -319,8 +312,7 @@ class TestNoteCreateFromFile:
 
             from note_mcp.server import note_create_from_file
 
-            fn = note_create_from_file.fn
-            result = await fn(str(md_file), upload_images=False)
+            result = await note_create_from_file(str(md_file), upload_images=False)
 
             # upload_eyecatch_imageが呼ばれないことを確認
             mock_upload_eyecatch.assert_not_called()
@@ -370,8 +362,7 @@ class TestNoteCreateFromFile:
 
             from note_mcp.server import note_create_from_file
 
-            fn = note_create_from_file.fn
-            result = await fn(str(md_file), upload_images=True)
+            result = await note_create_from_file(str(md_file), upload_images=True)
 
             # upload_eyecatch_imageが呼ばれないことを確認
             mock_upload_eyecatch.assert_not_called()
@@ -424,8 +415,7 @@ class TestNoteCreateFromFile:
 
             from note_mcp.server import note_create_from_file
 
-            fn = note_create_from_file.fn
-            result = await fn(str(md_file), upload_images=True)
+            result = await note_create_from_file(str(md_file), upload_images=True)
 
             # 記事作成自体は成功
             assert "✅" in result
@@ -468,8 +458,7 @@ class TestNotePublishArticle:
 
             from note_mcp.server import note_publish_article
 
-            fn = note_publish_article.fn
-            result = await fn(article_id="123456789", file_path=str(md_file))
+            result = await note_publish_article(article_id="123456789", file_path=str(md_file))
 
             # publish_article should be called with tags from file
             mock_publish.assert_called_once()
@@ -511,9 +500,8 @@ class TestNotePublishArticle:
 
             from note_mcp.server import note_publish_article
 
-            fn = note_publish_article.fn
             # Specify both tags and file_path
-            result = await fn(
+            result = await note_publish_article(
                 article_id="123456789",
                 tags=["ExplicitTag1", "ExplicitTag2"],
                 file_path=str(md_file),
@@ -559,8 +547,7 @@ class TestNotePublishArticle:
 
             from note_mcp.server import note_publish_article
 
-            fn = note_publish_article.fn
-            result = await fn(article_id="123456789", file_path=str(md_file))
+            result = await note_publish_article(article_id="123456789", file_path=str(md_file))
 
             # publish_article should be called with empty tags list
             mock_publish.assert_called_once()
@@ -588,8 +575,7 @@ class TestNotePublishArticle:
 
             from note_mcp.server import note_publish_article
 
-            fn = note_publish_article.fn
-            result = await fn(article_id="123456789", file_path=str(non_existent_file))
+            result = await note_publish_article(article_id="123456789", file_path=str(non_existent_file))
 
             # publish_article should NOT be called
             mock_publish.assert_not_called()
@@ -629,9 +615,8 @@ class TestNotePublishArticle:
 
             from note_mcp.server import note_publish_article
 
-            fn = note_publish_article.fn
             # New article creation (no article_id)
-            result = await fn(
+            result = await note_publish_article(
                 title="New Title",
                 body="New Body",
                 file_path=str(md_file),
@@ -669,8 +654,7 @@ class TestNotePublishArticle:
 
             from note_mcp.server import note_publish_article
 
-            fn = note_publish_article.fn
-            result = await fn(article_id="123456789", file_path=str(md_file))
+            result = await note_publish_article(article_id="123456789", file_path=str(md_file))
 
             # publish_article should NOT be called
             mock_publish.assert_not_called()
@@ -720,7 +704,7 @@ class TestNoteCreateFromFileImageCaption:
 
             from note_mcp.server import note_create_from_file
 
-            result = await note_create_from_file.fn(str(md_file), upload_images=True)
+            result = await note_create_from_file(str(md_file), upload_images=True)
 
             mock_upload.assert_called_once()
             assert mock_upload.call_args[0][1] == str(test_image)
@@ -759,7 +743,7 @@ _SESSION_TOOL_NAMES = [name for name, _, _ in _SESSION_TOOLS_WITH_API] + [
 def _tool_fn(name: str) -> Callable[..., Awaitable[str]]:
     import note_mcp.server as server
 
-    fn: Callable[..., Awaitable[str]] = getattr(server, name).fn
+    fn: Callable[..., Awaitable[str]] = getattr(server, name)
     return fn
 
 

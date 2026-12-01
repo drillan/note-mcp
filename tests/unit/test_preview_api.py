@@ -136,12 +136,12 @@ class TestGetPreviewHtml:
                 new_callable=AsyncMock,
             ) as mock_get_token,
             patch("note_mcp.api.preview.build_preview_url") as mock_build_url,
-            patch("httpx.AsyncClient") as mock_client_class,
+            patch("httpx2.AsyncClient") as mock_client_class,
         ):
             mock_get_token.return_value = "token123"
             mock_build_url.return_value = "https://note.com/preview/test?prev_access_key=token123"
 
-            # Mock httpx response
+            # Mock httpx2 response
             mock_response = MagicMock()
             mock_response.status_code = 200
             mock_response.text = mock_html
@@ -190,7 +190,7 @@ class TestGetPreviewHtml:
                 new_callable=AsyncMock,
             ) as mock_get_token,
             patch("note_mcp.api.preview.build_preview_url") as mock_build_url,
-            patch("httpx.AsyncClient") as mock_client_class,
+            patch("httpx2.AsyncClient") as mock_client_class,
         ):
             mock_get_token.return_value = "token123"
             mock_build_url.return_value = "https://note.com/preview/test"
@@ -233,7 +233,7 @@ class TestGetPreviewHtmlRetry:
                 side_effect=mock_get_token,
             ),
             patch("note_mcp.api.preview.build_preview_url") as mock_build_url,
-            patch("httpx.AsyncClient") as mock_client_class,
+            patch("httpx2.AsyncClient") as mock_client_class,
         ):
             mock_build_url.side_effect = lambda key, token: f"https://note.com/preview/{key}?prev_access_key={token}"
 
@@ -285,7 +285,7 @@ class TestGetPreviewHtmlRetry:
                 side_effect=mock_get_token,
             ),
             patch("note_mcp.api.preview.build_preview_url") as mock_build_url,
-            patch("httpx.AsyncClient") as mock_client_class,
+            patch("httpx2.AsyncClient") as mock_client_class,
         ):
             mock_build_url.side_effect = lambda key, token: f"https://note.com/preview/{key}?prev_access_key={token}"
 
@@ -335,7 +335,7 @@ class TestGetPreviewHtmlRetry:
                 side_effect=mock_get_token,
             ),
             patch("note_mcp.api.preview.build_preview_url", return_value="https://note.com/preview/test"),
-            patch("httpx.AsyncClient") as mock_client_class,
+            patch("httpx2.AsyncClient") as mock_client_class,
         ):
             mock_response_500 = MagicMock()
             mock_response_500.status_code = 500
@@ -371,7 +371,7 @@ class TestGetPreviewHtmlRetry:
                 side_effect=mock_get_token,
             ),
             patch("note_mcp.api.preview.build_preview_url", return_value="https://note.com/preview/test"),
-            patch("httpx.AsyncClient") as mock_client_class,
+            patch("httpx2.AsyncClient") as mock_client_class,
         ):
             # Both attempts return 401
             mock_response_401 = MagicMock()
@@ -414,7 +414,7 @@ class TestGetPreviewHtmlTransientErrorRetry:
                 return_value="token123",
             ),
             patch("note_mcp.api.preview.build_preview_url", return_value="https://note.com/preview/test"),
-            patch("httpx.AsyncClient") as mock_client_class,
+            patch("httpx2.AsyncClient") as mock_client_class,
             patch("note_mcp.api.preview.asyncio.sleep", side_effect=mock_sleep),
         ):
             # First call returns 503, second call succeeds
@@ -463,7 +463,7 @@ class TestGetPreviewHtmlTransientErrorRetry:
                 return_value="token123",
             ),
             patch("note_mcp.api.preview.build_preview_url", return_value="https://note.com/preview/test"),
-            patch("httpx.AsyncClient") as mock_client_class,
+            patch("httpx2.AsyncClient") as mock_client_class,
             patch("note_mcp.api.preview.asyncio.sleep", new_callable=AsyncMock),
         ):
             mock_response_502 = MagicMock()
@@ -509,7 +509,7 @@ class TestGetPreviewHtmlTransientErrorRetry:
                 return_value="token123",
             ),
             patch("note_mcp.api.preview.build_preview_url", return_value="https://note.com/preview/test"),
-            patch("httpx.AsyncClient") as mock_client_class,
+            patch("httpx2.AsyncClient") as mock_client_class,
             patch("note_mcp.api.preview.asyncio.sleep", new_callable=AsyncMock),
         ):
             mock_response_504 = MagicMock()
@@ -554,7 +554,7 @@ class TestGetPreviewHtmlTransientErrorRetry:
                 return_value="token123",
             ),
             patch("note_mcp.api.preview.build_preview_url", return_value="https://note.com/preview/test"),
-            patch("httpx.AsyncClient") as mock_client_class,
+            patch("httpx2.AsyncClient") as mock_client_class,
             patch("note_mcp.api.preview.asyncio.sleep", new_callable=AsyncMock),
         ):
             mock_response_503 = MagicMock()
@@ -598,7 +598,7 @@ class TestGetPreviewHtmlTransientErrorRetry:
                 return_value="token123",
             ),
             patch("note_mcp.api.preview.build_preview_url", return_value="https://note.com/preview/test"),
-            patch("httpx.AsyncClient") as mock_client_class,
+            patch("httpx2.AsyncClient") as mock_client_class,
             patch("note_mcp.api.preview.asyncio.sleep", side_effect=mock_sleep),
         ):
             mock_response_503 = MagicMock()
@@ -640,7 +640,7 @@ class TestGetPreviewHtmlTransientErrorRetry:
                 return_value="token123",
             ),
             patch("note_mcp.api.preview.build_preview_url", return_value="https://note.com/preview/test"),
-            patch("httpx.AsyncClient") as mock_client_class,
+            patch("httpx2.AsyncClient") as mock_client_class,
             patch("note_mcp.api.preview.asyncio.sleep", new_callable=AsyncMock) as mock_sleep,
         ):
             mock_response_500 = MagicMock()
@@ -689,9 +689,7 @@ class TestNoteGetPreviewHtmlTool:
                 return_value=mock_html,
             ),
         ):
-            # Access the underlying function (not the FunctionTool wrapper)
-            fn = note_get_preview_html.fn
-            result = await fn("n1234567890ab")
+            result = await note_get_preview_html("n1234567890ab")
             assert result == mock_html
 
     @pytest.mark.asyncio
@@ -700,8 +698,7 @@ class TestNoteGetPreviewHtmlTool:
         from note_mcp.server import note_get_preview_html
 
         with patch("note_mcp.decorators._session_manager.load", return_value=None):
-            fn = note_get_preview_html.fn
-            result = await fn("n1234567890ab")
+            result = await note_get_preview_html("n1234567890ab")
             assert "ログイン" in result
 
     @pytest.mark.asyncio
@@ -721,8 +718,7 @@ class TestNoteGetPreviewHtmlTool:
             "note_mcp.decorators._session_manager.load",
             return_value=expired_session,
         ):
-            fn = note_get_preview_html.fn
-            result = await fn("n1234567890ab")
+            result = await note_get_preview_html("n1234567890ab")
             assert "ログイン" in result or "セッション" in result
 
     @pytest.mark.asyncio
@@ -746,8 +742,7 @@ class TestNoteGetPreviewHtmlTool:
                 side_effect=api_error,
             ),
         ):
-            fn = note_get_preview_html.fn
-            result = await fn("n1234567890ab")
+            result = await note_get_preview_html("n1234567890ab")
             assert "エラー" in result
 
 

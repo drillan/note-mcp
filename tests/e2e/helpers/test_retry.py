@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from unittest.mock import AsyncMock, patch
 
-import httpx
+import httpx2
 import pytest
 from playwright.async_api import Error as PlaywrightError
 
@@ -121,13 +121,13 @@ class TestIsRetryable:
         """
         assert is_retryable(TimeoutError())
 
-    def test_httpx_timeout_exception_is_retryable(self) -> None:
-        """httpx.TimeoutException should be retryable."""
-        assert is_retryable(httpx.TimeoutException("timeout"))
+    def test_httpx2_timeout_exception_is_retryable(self) -> None:
+        """httpx2.TimeoutException should be retryable."""
+        assert is_retryable(httpx2.TimeoutException("timeout"))
 
-    def test_httpx_network_error_is_retryable(self) -> None:
-        """httpx.NetworkError should be retryable."""
-        assert is_retryable(httpx.NetworkError("network error"))
+    def test_httpx2_network_error_is_retryable(self) -> None:
+        """httpx2.NetworkError should be retryable."""
+        assert is_retryable(httpx2.NetworkError("network error"))
 
     def test_playwright_timeout_error_is_retryable(self) -> None:
         """PlaywrightError with timeout message should be retryable."""
@@ -220,9 +220,9 @@ class TestWithRetry:
         assert mock_func.call_count == 2
 
     @pytest.mark.asyncio
-    async def test_retry_on_httpx_timeout(self) -> None:
-        """Should retry on httpx.TimeoutException and succeed."""
-        mock_func = AsyncMock(side_effect=[httpx.TimeoutException("timeout"), "success"])
+    async def test_retry_on_httpx2_timeout(self) -> None:
+        """Should retry on httpx2.TimeoutException and succeed."""
+        mock_func = AsyncMock(side_effect=[httpx2.TimeoutException("timeout"), "success"])
 
         with patch("tests.e2e.helpers.retry.asyncio.sleep", new_callable=AsyncMock):
             result = await with_retry(mock_func)
@@ -330,9 +330,9 @@ class TestWithRetry:
         assert "No more retries" in caplog.text
 
     @pytest.mark.asyncio
-    async def test_retry_on_httpx_network_error(self) -> None:
-        """Should retry on httpx.NetworkError and succeed."""
-        mock_func = AsyncMock(side_effect=[httpx.NetworkError("connection reset"), "success"])
+    async def test_retry_on_httpx2_network_error(self) -> None:
+        """Should retry on httpx2.NetworkError and succeed."""
+        mock_func = AsyncMock(side_effect=[httpx2.NetworkError("connection reset"), "success"])
 
         with patch("tests.e2e.helpers.retry.asyncio.sleep", new_callable=AsyncMock):
             result = await with_retry(mock_func)
@@ -466,5 +466,5 @@ class TestConstants:
         """RETRYABLE_EXCEPTIONS should contain expected types."""
         assert TimeoutError in RETRYABLE_EXCEPTIONS
         assert asyncio.TimeoutError in RETRYABLE_EXCEPTIONS
-        assert httpx.TimeoutException in RETRYABLE_EXCEPTIONS
-        assert httpx.NetworkError in RETRYABLE_EXCEPTIONS
+        assert httpx2.TimeoutException in RETRYABLE_EXCEPTIONS
+        assert httpx2.NetworkError in RETRYABLE_EXCEPTIONS

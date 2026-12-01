@@ -82,7 +82,7 @@ uv run pytest
 uv run pytest -v
 
 # 特定のテストを実行
-uv run pytest tests/test_file.py::test_function -v
+uv run pytest tests/unit/test_file.py::test_function -v
 ```
 
 ### テストのマーカー
