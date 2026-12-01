@@ -135,9 +135,8 @@ services:
     environment:
       - USE_XVFB=1
       - DISPLAY=:99
-    # セッション情報の永続化
-    volumes:
-      - note-mcp-data:/app/data
+    # 空にして base の ./src・./tests の取り付けを受け継がない（イメージに焼いたソースで動かす）
+    volumes: []
     command: ["uv", "run", "python", "-m", "note_mcp"]
 
   # ===========================================================================
@@ -193,7 +192,6 @@ services:
     command: ["uv", "run", "python", "-m", "note_mcp", "--investigator", "--http", "--port", "9000"]
 
 volumes:
-  note-mcp-data:
   # Chrome拡張機能・設定の永続化用
   chrome-data:
   # Investigatorセッション・キャプチャデータ

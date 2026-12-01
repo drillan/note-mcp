@@ -126,7 +126,7 @@ COPY src/ ./src/
 COPY tests/ ./tests/
 
 # Create data directory for session/capture data persistence
-# This directory will be used by named volumes (investigator-data, note-mcp-data)
+# This directory will be used by the named volume investigator-data
 # Creating it here ensures correct ownership when volume is first mounted
 RUN mkdir -p /app/data
 
