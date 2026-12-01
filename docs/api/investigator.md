@@ -62,6 +62,8 @@ Capture session started for domain: api.note.com, port: 8080
 Error: Failed to start capture session: APP_DATA_DIR が設定されていません。キャプチャの保存先のディレクトリを APP_DATA_DIR で指定してください（Docker の investigator サービスは docker-compose.yml で /app/data を設定しています）
 ```
 
+プロキシやブラウザの起動が途中で失敗したときは、それまでに起動したプロキシとブラウザを終了してからエラーを返します。失敗したセッションは残らないので、次の `investigator_start_capture` で新しく開始できます。エラーの形は例外の種類で変わり、`RuntimeError`（プロキシがポートで接続を受け付けない、など）は `Error: Failed to start capture session: <内容>`、それ以外は `Error: <例外の型名>: <内容>` です。
+
 ---
 
 ### investigator_stop_capture
@@ -87,6 +89,8 @@ Error: Failed to start capture session: APP_DATA_DIR が設定されていませ
 ```
 Capture session stopped
 ```
+
+ブラウザやプロキシの終了に失敗したときは `Error: Failed to stop capture session: <内容>` を返します。このときもセッションは終了したものとして扱うので、次の `investigator_start_capture` で新しく開始できます。
 
 ---
 
