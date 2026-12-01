@@ -82,7 +82,9 @@ Error: Failed to start capture session: APP_DATA_DIR が設定されていませ
 
 1. ブラウザを閉じる
 2. プロキシを停止
-3. キャプチャデータをメモリに保持
+3. セッションを終了
+
+記録はキャプチャ中にプロキシが `$APP_DATA_DIR/capture_<UNIX 時刻>.flow` へ書き込んでおり、停止後もこのファイルは残ります。停止するとセッションが無くなるので、`investigator_get_traffic`・`investigator_analyze`・`investigator_export` などは `Error: No active capture session. Start one first.` を返します。トラフィックの取得や書き出しは停止する前に行ってください。
 
 **戻り値**
 

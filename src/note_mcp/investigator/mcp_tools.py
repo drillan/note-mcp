@@ -49,7 +49,9 @@ def register_investigator_tools(mcp: FastMCP) -> None:
     async def investigator_stop_capture() -> str:
         """キャプチャセッションを停止します。
 
-        ブラウザとプロキシを終了し、キャプチャデータを保存します。
+        ブラウザとプロキシを終了します。記録はキャプチャ中に .flow ファイルへ
+        書き込まれており、停止後も残ります。停止後はトラフィックの取得・分析・
+        書き出しのツールが使えなくなります。
         """
         try:
             await CaptureSessionManager.close()
