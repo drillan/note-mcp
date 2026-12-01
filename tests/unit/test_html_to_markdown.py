@@ -3,6 +3,8 @@
 Tests for html_to_markdown function that converts note.com HTML format back to Markdown.
 """
 
+import re
+
 import pytest
 
 from note_mcp.utils.html_to_markdown import html_to_markdown
@@ -543,3 +545,83 @@ class TestNoteStoredContentIsKept:
         html = f"<ul {_attrs(1)}><li><p {_attrs(4)}>前</p></li>{item}<li><p {_attrs(5)}>後</p></li></ul>"
 
         assert html_to_markdown(html) == "- 前\n- ```\n  code first\n  ```\n- 後"
+
+
+# Attributes that carry content; element IDs and sizes differ between note.com and markdown_to_html
+_CONTENT_ATTRIBUTES = ("data-src", "src", "alt", "style")
+_TAG_WITH_ATTRIBUTES = re.compile(r"<(/?[a-zA-Z][a-zA-Z0-9-]*)([^>]*?)\s*/?>")
+_ATTRIBUTE = re.compile(r'([a-zA-Z-]+)="([^"]*)"')
+
+
+def _structure(html: str) -> str:
+    """The HTML with only the attributes that carry content."""
+
+    def keep_content_attributes(match: re.Match[str]) -> str:
+        kept = "".join(
+            f' {name}="{value}"' for name, value in _ATTRIBUTE.findall(match.group(2)) if name in _CONTENT_ATTRIBUTES
+        )
+        return f"<{match.group(1)}{kept}>"
+
+    return _TAG_WITH_ATTRIBUTES.sub(keep_content_attributes, html)
+
+
+_LIST = f"<ul {_attrs(1)}><li><p {_attrs(2)}>項目 1</p></li><li><p {_attrs(3)}>項目 2</p></li></ul>"
+_LIST_MARKDOWN = "- 項目 1\n- 項目 2"
+
+
+class TestBlockAfterListIsKept:
+    """Issue #328: a blank line separates a list from the next block, so the block survives a round trip."""
+
+    @pytest.mark.parametrize(
+        ("block", "block_markdown"),
+        [
+            pytest.param(
+                _embed_figure(4, "https://www.youtube.com/watch?v=NMHcEDcympM", "youtube"),
+                "https://www.youtube.com/watch?v=NMHcEDcympM",
+                id="embed",
+            ),
+            pytest.param(_embed_figure(4, "https://money.note.com/companies/7203", "oembed"), "^7203", id="stock"),
+            pytest.param(f"<p {_attrs(4)}>段落</p>", "段落", id="paragraph"),
+            pytest.param(
+                f'<figure {_attrs(4)}><img src="https://example.com/a.png" alt="画像" width="620" height="457" '
+                'contenteditable="false" draggable="false"><figcaption></figcaption></figure>',
+                "![画像](https://example.com/a.png)",
+                id="image",
+            ),
+            pytest.param(f"<table-of-contents {_attrs(4)}></table-of-contents>", "[TOC]", id="toc"),
+            pytest.param(f'<p style="text-align: center" {_attrs(4)}>中央</p>', "->中央<-", id="text_align"),
+            pytest.param(f"<h2 {_attrs(4)}>見出し</h2>", "## 見出し", id="heading"),
+            pytest.param(
+                f"<figure {_attrs(4)}><blockquote><p {_attrs(5)}>引用</p></blockquote>"
+                "<figcaption></figcaption></figure>",
+                "> 引用",
+                id="blockquote",
+            ),
+            pytest.param(
+                f'<pre {_attrs(4)} class="codeBlock"><code>x = 1\n</code></pre>', "```\nx = 1\n```", id="code_block"
+            ),
+            pytest.param(
+                f"<ol {_attrs(4)}><li><p {_attrs(5)}>一</p></li><li><p {_attrs(6)}>二</p></li></ol>",
+                "1. 一\n2. 二",
+                id="ordered_list",
+            ),
+        ],
+    )
+    def test_block_after_list_round_trips(self, block: str, block_markdown: str) -> None:
+        html = _LIST + block
+
+        markdown = html_to_markdown(html)
+
+        assert markdown == f"{_LIST_MARKDOWN}\n\n{block_markdown}"
+        assert _structure(markdown_to_html(markdown)) == _structure(html)
+
+    def test_paragraph_after_nested_list_round_trips(self) -> None:
+        html = (
+            f"<ul {_attrs(1)}><li><p {_attrs(2)}>a</p><ul {_attrs(3)}><li><p {_attrs(4)}>b</p></li></ul></li></ul>"
+            f"<p {_attrs(5)}>段落</p>"
+        )
+
+        markdown = html_to_markdown(html)
+
+        assert markdown == "- a\n  - b\n\n段落"
+        assert _structure(markdown_to_html(markdown)) == _structure(html)

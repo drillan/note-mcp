@@ -425,15 +425,13 @@ def _convert_all_lists(html_content: str) -> str:
             break
 
         if ul_match is not None and (ol_match is None or ul_match[1] < ol_match[1]):
-            # Process ul
-            content, start, end = ul_match
-            md = _convert_list(content, ordered=False)
-            result = result[:start] + md + result[end:]
+            (content, start, end), ordered = ul_match, False
         elif ol_match is not None:
-            # Process ol
-            content, start, end = ol_match
-            md = _convert_list(content, ordered=True)
-            result = result[:start] + md + result[end:]
+            (content, start, end), ordered = ol_match, True
+        # The blank line ends the list; without it the next block is read as
+        # a lazy continuation of the last item (Issue #328)
+        md = _convert_list(content, ordered=ordered) + "\n"
+        result = result[:start] + md + result[end:]
 
         if len(_LIST_OPEN_TAG.findall(result)) >= lists_before:
             remaining = _LIST_OPEN_TAG.search(result)
