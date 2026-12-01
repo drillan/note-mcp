@@ -108,7 +108,7 @@ class TestGetCurrentUser:
             patch.object(httpx2.AsyncClient, "get", AsyncMock(return_value=_json_response(200, body))),
             pytest.raises(NoteAPIError) as exc_info,
         ):
-            await get_current_user({"_note_session_v5": "s"}, xsrf_token="x")
+            await get_current_user({"_note_session_v5": "s"})
 
         assert f"data.{missing}" in exc_info.value.message
 
@@ -121,7 +121,7 @@ class TestGetCurrentUser:
             patch.object(httpx2.AsyncClient, "get", AsyncMock(return_value=_json_response(200, body))),
             pytest.raises(NoteAPIError) as exc_info,
         ):
-            await get_current_user({"_note_session_v5": "s"}, xsrf_token="x")
+            await get_current_user({"_note_session_v5": "s"})
 
         assert "ユーザーが見つかりません" in exc_info.value.message
 
@@ -133,7 +133,7 @@ class TestGetCurrentUser:
             patch.object(httpx2.AsyncClient, "get", AsyncMock(return_value=_json_response(500, {}))),
             pytest.raises(NoteAPIError) as exc_info,
         ):
-            await get_current_user({"_note_session_v5": "s"}, xsrf_token="x")
+            await get_current_user({"_note_session_v5": "s"})
 
         assert exc_info.value.details["status_code"] == 500
 
@@ -410,8 +410,8 @@ class TestLoginCloseFailure:
         assert exc_info.value is close_error
 
 
-class TestLoginRequiresXsrfToken:
-    """ログインは XSRF-TOKEN の cookie が無ければ、ユーザー情報を取得せずに失敗する（Issue #349）."""
+class TestLoginXsrfToken:
+    """ログインは XSRF-TOKEN の cookie が無くても通り、あれば get_current_user に渡す（Issue #392）."""
 
     @staticmethod
     async def _login(browser_cookies: list[dict[str, str]], get_current_user: AsyncMock, events: list[str]) -> Session:
@@ -433,31 +433,19 @@ class TestLoginRequiresXsrfToken:
             return await login_with_browser(timeout=1, credentials=(_EMAIL, _PASSWORD))
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        "browser_cookies",
-        [
-            pytest.param([{"name": "_note_session_v5", "value": _SESSION_VALUE}], id="no-cookie"),
-            pytest.param(
-                [{"name": "_note_session_v5", "value": _SESSION_VALUE}, {"name": "XSRF-TOKEN", "value": ""}],
-                id="empty-value",
-            ),
-        ],
-    )
-    async def test_missing_token_raises_login_error_before_reading_the_user(
-        self, browser_cookies: list[dict[str, str]]
-    ) -> None:
-        from note_mcp.models import LoginError
-
+    async def test_login_without_the_cookie_reads_the_user_without_a_token(self) -> None:
         events: list[str] = []
         get_current_user = AsyncMock(return_value=_LOGGED_IN_USER)
 
-        with pytest.raises(LoginError) as exc_info:
-            await self._login(browser_cookies, get_current_user, events)
+        session = await self._login(
+            [{"name": "_note_session_v5", "value": _SESSION_VALUE}],
+            get_current_user,
+            events,
+        )
 
-        assert exc_info.value.code == "XSRF_TOKEN_MISSING"
-        assert "XSRF-TOKEN" in exc_info.value.message
-        assert exc_info.value.resolution is not None
-        get_current_user.assert_not_awaited()
+        get_current_user.assert_awaited_once_with({"_note_session_v5": _SESSION_VALUE}, xsrf_token=None)
+        assert session.cookies == {"_note_session_v5": _SESSION_VALUE}
+        assert session.user_id == str(_LOGGED_IN_USER.id)
         assert events == ["close", "get_page", "close"]
 
     @pytest.mark.asyncio
@@ -477,8 +465,8 @@ class TestLoginRequiresXsrfToken:
         assert session.cookies["XSRF-TOKEN"] == _XSRF_VALUE
 
 
-class TestGetCurrentUserSendsXsrfToken:
-    """get_current_user は X-XSRF-TOKEN を必ず付ける（Issue #349）."""
+class TestGetCurrentUserXsrfHeader:
+    """get_current_user は トークンがあるときだけ X-XSRF-TOKEN を付ける（Issue #392）."""
 
     @pytest.mark.asyncio
     async def test_header_carries_the_token(self) -> None:
@@ -486,15 +474,22 @@ class TestGetCurrentUserSendsXsrfToken:
 
         mock_get = AsyncMock(return_value=_json_response(200, load_note_response("current_user.json")))
         with patch.object(httpx2.AsyncClient, "get", mock_get):
-            await get_current_user({"_note_session_v5": "s"}, xsrf_token="token-349")
+            await get_current_user({"_note_session_v5": "s"}, xsrf_token="token-392")
 
         assert mock_get.await_args is not None
-        assert mock_get.await_args.kwargs["headers"]["X-XSRF-TOKEN"] == "token-349"
+        assert mock_get.await_args.kwargs["headers"]["X-XSRF-TOKEN"] == "token-392"
 
-    def test_token_is_a_required_argument(self) -> None:
-        import inspect
-
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "token_kwargs",
+        [pytest.param({}, id="omitted"), pytest.param({"xsrf_token": None}, id="none")],
+    )
+    async def test_no_header_without_a_token(self, token_kwargs: dict[str, None]) -> None:
         from note_mcp.auth.browser import get_current_user
 
-        parameter = inspect.signature(get_current_user).parameters["xsrf_token"]
-        assert parameter.default is inspect.Parameter.empty
+        mock_get = AsyncMock(return_value=_json_response(200, load_note_response("current_user.json")))
+        with patch.object(httpx2.AsyncClient, "get", mock_get):
+            await get_current_user({"_note_session_v5": "s"}, **token_kwargs)
+
+        assert mock_get.await_args is not None
+        assert "X-XSRF-TOKEN" not in mock_get.await_args.kwargs["headers"]

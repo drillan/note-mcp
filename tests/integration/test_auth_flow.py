@@ -45,7 +45,6 @@ class TestLoginFlow:
             mock_page.context.cookies = AsyncMock(
                 return_value=[
                     {"name": "_note_session_v5", "value": "session456"},
-                    {"name": "XSRF-TOKEN", "value": "xsrf789"},
                 ]
             )
             mock_page.context.add_cookies = AsyncMock()
@@ -89,7 +88,6 @@ class TestLoginFlow:
             mock_page.context.cookies = AsyncMock(
                 return_value=[
                     {"name": "_note_session_v5", "value": "session456"},
-                    {"name": "XSRF-TOKEN", "value": "xsrf789"},
                 ]
             )
             mock_page.context.add_cookies = AsyncMock()
@@ -134,7 +132,6 @@ class TestLoginFlow:
                 return_value=[
                     {"name": "note_gql_auth_token", "value": "token123"},
                     {"name": "_note_session_v5", "value": "session456"},
-                    {"name": "XSRF-TOKEN", "value": "xsrf789"},
                 ]
             )
             mock_page.evaluate = AsyncMock(return_value=None)
@@ -175,7 +172,6 @@ class TestLoginFlow:
                 return_value=[
                     {"name": "note_gql_auth_token", "value": "token123"},
                     {"name": "_note_session_v5", "value": "session456"},
-                    {"name": "XSRF-TOKEN", "value": "xsrf789"},
                 ]
             )
             mock_page.evaluate = AsyncMock(return_value=None)

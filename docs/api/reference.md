@@ -23,7 +23,7 @@ note_loginを実行してください
 1. Chromiumブラウザが起動
 2. note.comのログインページを表示
 3. ユーザーが手動でログイン情報を入力
-4. 認証Cookieを取得（`XSRF-TOKEN` の cookie が無い・値が空のときは、ユーザー情報を取得せずに `LoginError`（`XSRF_TOKEN_MISSING`）で失敗し、セッションを保存しない。ツールのエラー `Error calling tool 'note_login': ログイン後のブラウザに XSRF-TOKEN の cookie がありません` として返る）
+4. 認証Cookieを取得
 5. ブラウザを閉じる（ログインに失敗したときも閉じる）
 6. セッション情報を保存
 
