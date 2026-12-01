@@ -12,7 +12,10 @@ Investigatorモードを有効にするには、環境変数を設定します�
 
 ```bash
 export INVESTIGATOR_MODE=1
+export APP_DATA_DIR=/path/to/captures  # キャプチャの保存先（必須）
 ```
+
+`APP_DATA_DIR` はキャプチャのファイル（`capture_<UNIX 時刻>.flow`）を保存するディレクトリです。無ければ `investigator_start_capture` が作ります。未設定または空のときは、キャプチャを開始せずにエラーを返します。Docker の investigator サービスは `docker-compose.yml` で `/app/data`（ボリューム `investigator-data`）を設定しています。
 
 ### 用途
 
@@ -45,10 +48,18 @@ api.note.comドメインのトラフィックキャプチャを開始してく�
 2. Playwrightブラウザをプロキシ経由で起動
 3. 指定ドメインへのHTTPトラフィックをキャプチャ開始
 
+キャプチャは `$APP_DATA_DIR/capture_<UNIX 時刻>.flow` に保存されます。
+
 **戻り値**
 
 ```
 Capture session started for domain: api.note.com, port: 8080
+```
+
+`APP_DATA_DIR` が未設定または空のときは、ブラウザもプロキシも起動せずに次のエラーを返します。
+
+```
+Error: Failed to start capture session: APP_DATA_DIR が設定されていません。キャプチャの保存先のディレクトリを APP_DATA_DIR で指定してください（Docker の investigator サービスは docker-compose.yml で /app/data を設定しています）
 ```
 
 ---
@@ -367,10 +378,9 @@ Error: Navigation to https://... timed out.
 
 ## Docker環境での使用
 
-Docker環境では、investigatorモードは専用のDocker Compose設定で起動します：
+Docker環境では、investigatorモードは専用のDocker Compose設定で起動します。`docker-compose.yml` はリポジトリの直下にあるので、リポジトリの直下で実行します：
 
 ```bash
-cd docker
 docker compose up --build
 ```
 

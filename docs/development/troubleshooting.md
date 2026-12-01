@@ -224,6 +224,23 @@ export USE_FILE_SESSION=1
 export INVESTIGATOR_MODE=1
 ```
 
+### キャプチャを開始できない（APP_DATA_DIR）
+
+**症状**:
+```
+Error: Failed to start capture session: APP_DATA_DIR が設定されていません。…
+```
+
+**原因**:
+- キャプチャの保存先を決める環境変数 `APP_DATA_DIR` が設定されていない、または空
+
+**解決方法**:
+```bash
+export APP_DATA_DIR=/path/to/captures
+```
+
+Docker の investigator サービスは `docker-compose.yml` で `APP_DATA_DIR=/app/data` を設定しています。
+
 ### ポートが使用中
 
 **症状**:
