@@ -159,7 +159,7 @@ NOTE_MCP_E2E_DEV_USER=<開発用アカウントのユーザー名> scripts/run_e
 E2Eテストは以下のパターンで記事を管理します：
 
 1. **作成**: テスト開始時に、題が`[E2E-TEST-{timestamp}] <ラベル>`の下書きを作成
-2. **検証**: プレビューページのHTML要素でMarkdown変換を検証
+2. **検証**: ツールが返す文字列、note.com に保存された本文の HTML（`tests/e2e/helpers/article_helpers.py` の `get_article_html`）、プレビューの HTML のどれかで確かめる（どれを見るかはテストによって異なる）
 3. **削除**: テスト終了後に自動クリーンアップ（ベストエフォート）
 
 e2e が作る下書きの題は、すべて `tests/e2e/helpers/titles.py` の `e2e_title(label)` で作ります（Markdown ファイルの front matter や H1 に書く題も同じ）。そのため、題が `[E2E-TEST-`（`E2E_TEST_PREFIX`）で始まる下書きが、e2e の作った下書きのすべてです。`tests/e2e/` で `[E2E-TEST` を含む文字列を直接書くと、ast-grep の規則 `rules/no-literal-e2e-title.yml` が `uv run ast-grep scan` を失敗させます。
@@ -331,7 +331,7 @@ tools = await mcp.list_tools()
 
 ## ファイルベース記事作成テスト
 
-`note_create_from_file` MCPツールの動作を検証するE2Eテストです。Markdownファイルから記事を作成し、プレビューページで実際の表示を確認します。
+`note_create_from_file` MCP ツールを呼ぶ E2E テストです（12 件）。Markdown ファイルから下書きを作り、ツールが返す文字列を確かめます。目次・数式・画像を含む 4 件は、プレビューページの表示も確かめます。作った下書きは、各テストが記事キーで削除します。
 
 ### テストファイル
 
@@ -343,14 +343,20 @@ tools = await mcp.list_tools()
 
 ### テストケース
 
-| テストケース | 検証内容 |
-|-------------|----------|
-| `test_create_from_frontmatter_file` | YAMLフロントマター付きファイルから記事作成 |
-| `test_create_from_h1_only_file` | H1のみのファイルからタイトル抽出して記事作成 |
-| `test_create_from_toc_file` | [TOC]マーカー付きファイルから目次生成 |
-| `test_create_from_math_file` | 数式付きファイルからKaTeXレンダリング検証 |
-| `test_create_with_local_image_upload` | ローカル画像をアップロードしてプレビュー検証 |
-| `test_create_from_toc_and_image_file` | TOC + 画像の組み合わせ検証 |
+| クラス | テストケース | 検証内容 |
+|---|---|---|
+| `TestCreateFromFile` | `test_create_from_frontmatter_file` | YAML フロントマターの `title` を題にして下書きを作る。返す文字列に題・記事 ID・記事キーがある |
+| | `test_create_from_h1_only_file` | H1 を題にして下書きを作る。返す文字列に題と記事 ID がある |
+| | `test_create_from_toc_file` | `[TOC]` を含むファイル。プレビューに目次がある |
+| | `test_create_from_math_file` | `$${...}$$` の数式を含むファイル。プレビューに KaTeX の要素があり、`E = mc` を含む数式がある |
+| | `test_create_with_local_image_upload` | ローカル画像 1 枚を `upload_images=True` でアップロード。返す文字列に `アップロードした画像: 1件` があり、プレビューに画像が 1 枚以上あって、`src` が `assets.st-note.com` を含む |
+| | `test_create_without_image_upload` | 同じファイルを `upload_images=False` で。返す文字列に `アップロードした画像` が無い |
+| | `test_create_from_toc_and_image_file` | `[TOC]` と画像 1 枚を含むファイル。目次と画像の両方を、上の 2 つのテストと同じように確かめる |
+| | `test_create_with_eyecatch_image` | フロントマターの `eyecatch` にローカル画像。返す文字列に `アイキャッチ画像: アップロード完了` がある |
+| `TestCreateFromFileErrors` | `test_file_not_found` | 存在しないパス。返す文字列に `ファイルが見つかりません` がある |
+| | `test_file_without_title` | フロントマターにも H1 にも題が無いファイル。返す文字列に `ファイル解析エラー` か `タイトル` がある |
+| | `test_missing_local_image` | 存在しない画像を参照し、`upload_images=True` で。下書きは作られ、返す文字列に `画像アップロード失敗` か `ファイルが見つかりません` がある |
+| `TestCreateFromFileNotAuthenticated` | `test_not_authenticated` | セッションを消した状態で呼ぶ。返す文字列に `ログイン` がある。終わると元のセッションを保存し直す |
 
 ### プレビュー検証
 
@@ -453,6 +459,45 @@ Expected element not found: h2#heading-text
 - note.comのエディタ仕様変更の可能性
 - プレビューURLをログで確認し、ブラウザで目視確認
 - セレクタが最新のDOM構造と一致しているか確認
+
+(embed-api-tests)=
+
+## 埋め込みテスト
+
+`tests/e2e/test_embed_api.py` は、埋め込みにする URL や株価記法を本文に入れて `note_create_draft` で下書きを作り、note.com に保存された本文の HTML（`tests/e2e/helpers/article_helpers.py` の `get_article_html`）に埋め込みの `figure` 要素の属性があるかを確かめる E2E テストです（16 件）。プレビューを開くのは `TestEmbedPreviewRendering` の 1 件だけです。作った下書きは、各テストが記事キーで削除します。
+
+### テストケース
+
+| クラス | テストケース | 本文に入れるもの | 検証内容 |
+|---|---|---|---|
+| `TestEmbedUrlApiConversion` | `test_youtube_embed_via_api` | 単独の行の YouTube の URL | `embedded-service="youtube"`・`data-src="<URL>"`・`embedded-content-key=` がある |
+| | `test_twitter_embed_via_api` | twitter.com の投稿の URL | `embedded-service="twitter"`・`data-src` がある |
+| | `test_x_embed_via_api` | x.com の投稿の URL | `embedded-service="twitter"`・`data-src` がある |
+| | `test_note_embed_via_api` | note.com の記事の URL | `embedded-service="note"`・`data-src` がある |
+| | `test_multiple_embeds_via_api` | YouTube と twitter.com の URL を別の行に | youtube と twitter の両方があり、`embedded-service="` が 2 つ以上ある |
+| | `test_embed_in_paragraph_not_converted` | 文中の YouTube の URL | youtube の埋め込みが無く、URL が文字のまま残り、`href="<URL>"` が無い |
+| | `test_embed_as_markdown_link_not_converted` | `[テキスト](<YouTube の URL>)` | youtube の埋め込みが無く、リンクのテキストが残る |
+| `TestEmbedPreviewRendering` | `test_youtube_embed_renders_in_preview` | 単独の行の YouTube の URL | プレビューに `figure[embedded-service="youtube"]` が 10 秒以内に現れる（ブラウザを使う） |
+| `TestMoneyEmbedApiConversion` | `test_money_companies_embed_via_api` | `https://money.note.com/companies/5243` | `embedded-service="oembed"`・`data-src`・`embedded-content-key=` がある |
+| | `test_money_indices_embed_via_api` | `https://money.note.com/indices/NKY` | `embedded-service="oembed"`・`data-src` がある |
+| | `test_money_investments_embed_via_api` | `https://money.note.com/investments/0331418A` | `embedded-service="oembed"`・`data-src` がある |
+| `TestStockNotationEmbedApiConversion` | `test_jp_stock_notation_embed_via_api` | `^5243` | `embedded-service="oembed"`・`data-src="https://money.note.com/companies/5243"`・`embedded-content-key=` がある |
+| | `test_us_stock_notation_embed_via_api` | `$GOOG` | `embedded-service="oembed"`・`data-src="https://money.note.com/us-companies/GOOG"` がある |
+| | `test_mixed_stock_notations_embed_via_api` | 見出しの下に `^5243` と `$GOOG` | `embedded-service="oembed"` が 2 つ以上あり、両方の `data-src` がある |
+| | `test_stock_notation_in_code_block_not_converted` | コードブロックの中の `^5243` と `$GOOG` | `embedded-service="oembed"` が無く、`^5243`・`$GOOG` が残る |
+| `TestConnpassEmbedApiConversion` | `test_connpass_embed_via_api` | connpass のイベントの URL | `embedded-service="external-article"`・`data-src`・`embedded-content-key=` がある |
+
+[埋め込み機能](../features/embed.md)の対応サービスのうち、GitHub Gist・GitHub Repository・Zenn.dev・Qiita・Google Slides・SpeakerDeck の e2e はありません。
+
+### テストの実行
+
+```bash
+# すべての埋め込みテストを実行
+scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v -k test_embed_api
+
+# 株価記法のテストのみ
+scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v -k 'test_embed_api and TestStockNotationEmbedApiConversion'
+```
 
 ## Docker環境でのテスト
 
