@@ -32,6 +32,12 @@ from tests.e2e.helpers.constants import (
     LOGIN_TIMEOUT_SECONDS,
     NOTE_EDITOR_URL,
 )
+from tests.e2e.helpers.dev_account import (
+    E2E_REFUSED_EXIT_CODE,
+    DevAccountError,
+    require_dev_environment,
+    require_dev_session,
+)
 from tests.e2e.helpers.html_validator import HtmlValidator
 from tests.e2e.helpers.retry import with_retry
 
@@ -105,8 +111,29 @@ def event_loop() -> Generator[asyncio.AbstractEventLoop]:
     loop.close()
 
 
+@pytest.fixture(scope="session", autouse=True)
+def dev_user() -> str:
+    """Stop the whole run unless e2e uses the dev account's file session.
+
+    Runs before the first e2e test. Tests that call MCP tools without
+    real_session reach note.com through the session backend selected by
+    USE_FILE_SESSION, so the check covers every test, not only real_session.
+
+    Returns:
+        The dev account's urlname (NOTE_MCP_E2E_DEV_USER).
+    """
+    try:
+        expected = require_dev_environment(os.environ)
+        session = SessionManager().load()
+        if session is not None:
+            require_dev_session(session, expected)
+    except DevAccountError as e:
+        pytest.exit(str(e), returncode=E2E_REFUSED_EXIT_CODE)
+    return expected
+
+
 @pytest_asyncio.fixture(scope="session")
-async def real_session() -> AsyncGenerator[Session]:
+async def real_session(dev_user: str) -> AsyncGenerator[Session]:
     """Get a real authenticated session.
 
     Session acquisition priority:
@@ -145,6 +172,10 @@ async def real_session() -> AsyncGenerator[Session]:
             timeout=LOGIN_TIMEOUT_SECONDS,
             credentials=credentials,
         )
+        try:
+            require_dev_session(session, dev_user)
+        except DevAccountError as e:
+            pytest.exit(str(e), returncode=E2E_REFUSED_EXIT_CODE)
         session_manager.save(session)
         yield session
     except LoginError as e:

@@ -7,7 +7,8 @@ Requires:
 - Valid note.com session (login first if not authenticated)
 - Network access to note.com
 
-Run with: uv run pytest tests/e2e/test_insert_body_image.py -v
+Run with NOTE_MCP_E2E_DEV_USER set:
+    scripts/run_e2e_dev.sh <dev data dir> -v -k 'test_insert_body_image and not test_mcp_tools'
 """
 
 from __future__ import annotations

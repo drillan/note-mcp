@@ -7,7 +7,8 @@ Note: These tests import and call the tool functions directly,
 bypassing MCP protocol for E2E testing purposes.
 The @mcp.tool() decorator returns the original function, so it is called as is.
 
-Run with: uv run pytest tests/e2e/test_mcp_tools.py -v
+Run with NOTE_MCP_E2E_DEV_USER set:
+    scripts/run_e2e_dev.sh <dev data dir> -v -k test_mcp_tools
 """
 
 from __future__ import annotations

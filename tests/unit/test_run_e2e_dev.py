@@ -111,6 +111,7 @@ class TestRunsE2e:
         assert result.returncode == 0, result.stderr
         record = Path(env["FAKE_RECORD"]).read_text()
         assert "tests/e2e" in record
+        assert "--run-e2e" in record
         assert "USE_FILE_SESSION=1" in record
         assert f"NOTE_MCP_DATA_DIR={env['NOTE_MCP_DATA_DIR']}" in record
         assert DEV_USER in result.stdout
@@ -137,3 +138,10 @@ class TestRunsE2e:
         result = _run(env)
 
         assert result.returncode == 3
+
+    def test_no_e2e_collected_is_not_success(self, env: dict[str, str]) -> None:
+        env["FAKE_PYTEST_EXIT"] = str(int(pytest.ExitCode.NO_TESTS_COLLECTED))
+
+        result = _run(env)
+
+        assert result.returncode == pytest.ExitCode.NO_TESTS_COLLECTED
