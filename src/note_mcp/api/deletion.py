@@ -20,8 +20,8 @@ from note_mcp.models import (
     Session,
 )
 
-# Maximum pages to fetch when listing all drafts (safety limit for pagination)
-# 1 page = ~10 articles, so 100 pages = ~1000 articles
+# Pages read before the draft list is given up as unfinished (stops a list that
+# never reports its last page). The number of drafts per page is not recorded.
 DELETE_ALL_DRAFTS_MAX_PAGES: int = 100
 # Number of articles to show in preview when confirm=False
 DELETE_ALL_DRAFTS_PREVIEW_LIMIT: int = 10
@@ -111,7 +111,7 @@ async def delete_all_drafts(
     Implements a two-step confirmation flow for safety.
 
     This function:
-    1. Fetches all drafts using list_articles(status=DRAFT)
+    1. Fetches every page of the draft list, up to the page marked last
     2. When confirm=False: Returns a BulkDeletePreview listing all drafts
     3. When confirm=True: Sequentially deletes each draft
 
@@ -123,6 +123,12 @@ async def delete_all_drafts(
         BulkDeletePreview when confirm=False (shows what will be deleted)
         BulkDeleteResult when confirm=True (deletion results with success/failure counts)
 
+    Raises:
+        NoteAPIError: If the draft list cannot be read to its last page (an
+            empty page not marked last, or DELETE_ALL_DRAFTS_MAX_PAGES pages
+            without the last one), in both modes and before anything is
+            deleted, or if a list request fails
+
     Example:
         # Step 1: Preview what will be deleted
         preview = await delete_all_drafts(session, confirm=False)
@@ -132,30 +138,9 @@ async def delete_all_drafts(
         result = await delete_all_drafts(session, confirm=True)
         print(f"Deleted: {result.deleted_count}, Failed: {result.failed_count}")
     """
-    # Step 1: Get all drafts (paginate through all pages)
-    article_summaries: list[ArticleSummary] = []
-    page = 1
-
+    # Step 1: Get all drafts, before anything is deleted
     async with NoteAPIClient(session) as client:
-        while page <= DELETE_ALL_DRAFTS_MAX_PAGES:
-            # FR-010: an item without id or key stops everything instead of being skipped
-            notes = (await fetch_note_list(client, {"publish_status": "draft", "page": page})).notes
-
-            # No more notes, stop pagination
-            if not notes:
-                break
-
-            article_summaries.extend(
-                ArticleSummary(
-                    article_id=str(note.id),
-                    article_key=note.key,
-                    # title is display-only, empty string is valid
-                    title=note.name or "",
-                )
-                for note in notes
-            )
-
-            page += 1
+        article_summaries = await _list_all_drafts(client)
 
     total_count = len(article_summaries)
 
@@ -224,6 +209,47 @@ async def delete_all_drafts(
         deleted_articles=deleted_articles,
         failed_articles=failed_articles,
         message=message,
+    )
+
+
+async def _list_all_drafts(client: NoteAPIClient) -> list[ArticleSummary]:
+    """Read the draft list page by page until the page marked last (Issue #307).
+
+    Raises:
+        NoteAPIError: If a page is empty but not marked last, or the last page
+            is not reached within DELETE_ALL_DRAFTS_MAX_PAGES pages
+    """
+    summaries: list[ArticleSummary] = []
+    for page in range(1, DELETE_ALL_DRAFTS_MAX_PAGES + 1):
+        # FR-010: an item without id or key stops everything instead of being skipped
+        data = await fetch_note_list(client, {"publish_status": "draft", "page": page})
+        summaries.extend(
+            ArticleSummary(
+                article_id=str(note.id),
+                article_key=note.key,
+                # title is display-only, empty string is valid
+                title=note.name or "",
+            )
+            for note in data.notes
+        )
+        if data.is_last_page:
+            return summaries
+        if not data.notes:
+            raise NoteAPIError(
+                code=ErrorCode.API_ERROR,
+                message=(
+                    f"下書きの一覧の{page}ページ目が空なのに最後のページではないため、"
+                    "すべての下書きを対象にできません。削除は行っていません。"
+                ),
+                details={"page": page, "listed_count": len(summaries)},
+            )
+    raise NoteAPIError(
+        code=ErrorCode.API_ERROR,
+        message=(
+            f"下書きの一覧が{DELETE_ALL_DRAFTS_MAX_PAGES}ページを超えたため、すべての下書きを対象にできません。"
+            "削除は行っていません。note_delete_draft で個別に削除してください。"
+        ),
+        details={"max_pages": DELETE_ALL_DRAFTS_MAX_PAGES, "listed_count": len(summaries)},
     )
 
 

@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from note_mcp.api.deletion import delete_all_drafts, delete_draft
+from note_mcp.api.deletion import DELETE_ALL_DRAFTS_MAX_PAGES, delete_all_drafts, delete_draft
 from note_mcp.models import (
     ArticleStatus,
     BulkDeletePreview,
@@ -638,7 +638,7 @@ class TestDeleteAllDraftsArticle6Compliance:
 
     Article 6 requires:
     - No implicit fallback to default values for required fields
-    - Missing id/key stops the whole operation (tests/unit/test_delete_all_drafts.py)
+    - Missing id/key stops the whole operation (TestDeleteAllDraftsIncompleteListItem)
     """
 
     @pytest.fixture
@@ -681,3 +681,104 @@ class TestDeleteAllDraftsArticle6Compliance:
             assert isinstance(result, BulkDeletePreview)
             assert result.articles[0].title == "Has Title"
             assert result.articles[1].title == ""
+
+
+def _patch_list_pages(mock_client_cls: Any, pages: list[dict[str, Any]]) -> AsyncMock:
+    """Make the patched client return the given list pages in order."""
+    mock_client = AsyncMock()
+    mock_client.__aenter__.return_value = mock_client
+    mock_client.__aexit__.return_value = None
+    mock_client.get.side_effect = pages
+    mock_client.delete.return_value = {"success": True}
+    mock_client_cls.return_value = mock_client
+    return mock_client
+
+
+class TestDeleteAllDraftsLastPage:
+    """Issue #307: the list ends at the page with isLastPage, and an unfinished list raises."""
+
+    @pytest.mark.asyncio
+    async def test_stops_at_first_page_marked_last(self) -> None:
+        page = create_mock_article_list_response(
+            [create_mock_draft_article("111", "n1111111111aa", "下書き1")], is_last_page=True
+        )
+
+        with patch_api_client() as mock_client_cls:
+            mock_client = _patch_list_pages(mock_client_cls, [page])
+
+            result = await delete_all_drafts(create_mock_session(), confirm=False)
+
+        assert isinstance(result, BulkDeletePreview)
+        assert result.total_count == 1
+        assert mock_client.get.call_count == 1
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("confirm", [False, True])
+    async def test_collects_every_page_until_the_last(self, confirm: bool) -> None:
+        pages = [
+            create_mock_article_list_response(
+                [create_mock_draft_article("111", "n1111111111aa", "下書き1")], total_count=2, is_last_page=False
+            ),
+            create_mock_article_list_response(
+                [create_mock_draft_article("222", "n2222222222bb", "下書き2")], total_count=2, is_last_page=True
+            ),
+        ]
+
+        with patch_api_client() as mock_client_cls:
+            mock_client = _patch_list_pages(mock_client_cls, pages)
+
+            result = await delete_all_drafts(create_mock_session(), confirm=confirm)
+
+        assert result.total_count == 2
+        assert mock_client.get.call_count == 2
+        assert [call.kwargs["params"]["page"] for call in mock_client.get.call_args_list] == [1, 2]
+        if confirm:
+            assert isinstance(result, BulkDeleteResult)
+            assert [a.article_key for a in result.deleted_articles] == ["n1111111111aa", "n2222222222bb"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("confirm", [False, True])
+    async def test_raises_without_deleting_when_max_pages_reached(self, confirm: bool) -> None:
+        pages = [
+            create_mock_article_list_response(
+                [create_mock_draft_article(str(n), f"n{n:012d}", f"下書き{n}")], is_last_page=False
+            )
+            for n in range(1, DELETE_ALL_DRAFTS_MAX_PAGES + 1)
+        ]
+
+        with patch_api_client() as mock_client_cls:
+            mock_client = _patch_list_pages(mock_client_cls, pages)
+
+            with pytest.raises(NoteAPIError) as exc_info:
+                await delete_all_drafts(create_mock_session(), confirm=confirm)
+
+        mock_client.delete.assert_not_called()
+        assert mock_client.get.call_count == DELETE_ALL_DRAFTS_MAX_PAGES
+        assert exc_info.value.code == ErrorCode.API_ERROR
+        assert f"{DELETE_ALL_DRAFTS_MAX_PAGES}ページ" in exc_info.value.message
+        assert "削除は行っていません" in exc_info.value.message
+        assert exc_info.value.details == {
+            "max_pages": DELETE_ALL_DRAFTS_MAX_PAGES,
+            "listed_count": DELETE_ALL_DRAFTS_MAX_PAGES,
+        }
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("confirm", [False, True])
+    async def test_raises_without_deleting_on_empty_page_not_marked_last(self, confirm: bool) -> None:
+        pages = [
+            create_mock_article_list_response(
+                [create_mock_draft_article("111", "n1111111111aa", "下書き1")], total_count=2, is_last_page=False
+            ),
+            create_mock_article_list_response([], total_count=2, is_last_page=False),
+        ]
+
+        with patch_api_client() as mock_client_cls:
+            mock_client = _patch_list_pages(mock_client_cls, pages)
+
+            with pytest.raises(NoteAPIError) as exc_info:
+                await delete_all_drafts(create_mock_session(), confirm=confirm)
+
+        mock_client.delete.assert_not_called()
+        assert exc_info.value.code == ErrorCode.API_ERROR
+        assert "削除は行っていません" in exc_info.value.message
+        assert exc_info.value.details == {"page": 2, "listed_count": 1}
