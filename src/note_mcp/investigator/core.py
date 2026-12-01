@@ -554,6 +554,23 @@ def _capture_data_dir() -> Path:
     return Path(value)
 
 
+async def _close_after_failed_start(session: CaptureSession, start_error: BaseException) -> None:
+    """Close a session whose start failed, keeping start_error as the error to raise.
+
+    Args:
+        session: Session whose start raised.
+        start_error: Exception raised by start.
+    """
+    try:
+        await session.close()
+    except Exception as close_error:
+        # Not raised in place of start_error: the caller needs why the start failed, so the close failure is attached
+        logger.exception("Failed to close the capture session after its start failed")
+        start_error.add_note(
+            f"Closing the session after the failed start also failed: {type(close_error).__name__}: {close_error}"
+        )
+
+
 class CaptureSessionManager:
     """Singleton manager for sharing CaptureSession across MCP tools.
 
@@ -580,20 +597,32 @@ class CaptureSessionManager:
 
         Returns:
             Active CaptureSession instance
+
+        Raises:
+            RuntimeError: If APP_DATA_DIR is not set or is empty.
+            BaseException: Whatever CaptureSession.start raised, after the
+                partly started session is closed. Nothing is kept, so the
+                next call creates a new session.
         """
         async with cls._lock:
             if cls._instance is None:
-                # Resolved before the session exists, so a missing directory leaves no unstarted session behind
                 data_dir = _capture_data_dir()
                 data_dir.mkdir(parents=True, exist_ok=True)
-                cls._instance = CaptureSession(port)
+                session = CaptureSession(port)
+                output_file = data_dir / f"capture_{int(time.time())}.flow"
+                try:
+                    await session.start(
+                        output=output_file,
+                        domain_filter=domain,
+                        restore_session=True,
+                    )
+                except BaseException as start_error:
+                    # Includes CancelledError: the proxy and browser started so far must not outlive the request
+                    await _close_after_failed_start(session, start_error)
+                    raise
+                cls._instance = session
                 cls._domain = domain
-                cls._output_file = data_dir / f"capture_{int(time.time())}.flow"
-                await cls._instance.start(
-                    output=cls._output_file,
-                    domain_filter=domain,
-                    restore_session=True,
-                )
+                cls._output_file = output_file
             return cls._instance
 
     @classmethod
@@ -608,13 +637,19 @@ class CaptureSessionManager:
 
     @classmethod
     async def close(cls) -> None:
-        """Close active session if exists."""
+        """Close active session if exists.
+
+        The session is forgotten even when its close raises, and the
+        exception is propagated; a half-closed session is never reused.
+        """
         async with cls._lock:
             if cls._instance:
-                await cls._instance.close()
-                cls._instance = None
-                cls._domain = None
-                cls._output_file = None
+                try:
+                    await cls._instance.close()
+                finally:
+                    cls._instance = None
+                    cls._domain = None
+                    cls._output_file = None
 
     @classmethod
     def get_status(cls) -> dict[str, Any]:
