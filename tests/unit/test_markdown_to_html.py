@@ -4,7 +4,7 @@ import re
 
 import pytest
 
-from note_mcp.utils.markdown_to_html import has_embed_url, markdown_to_html
+from note_mcp.utils.markdown_to_html import markdown_to_html
 
 
 class TestMarkdownToHtml:
@@ -779,87 +779,6 @@ https://twitter.com/user/status/123"""
         assert "<figure" not in result
         assert "embedded-service" not in result
         assert "https://vimeo.com/123456" in result
-
-
-class TestHasEmbedUrl:
-    """has_embed_url関数のテスト"""
-
-    def test_youtube_url_detected(self) -> None:
-        """YouTubeのURLが検出される"""
-        assert has_embed_url("https://www.youtube.com/watch?v=dQw4w9WgXcQ") is True
-        assert has_embed_url("https://youtu.be/dQw4w9WgXcQ") is True
-
-    def test_twitter_url_detected(self) -> None:
-        """Twitter/XのURLが検出される"""
-        assert has_embed_url("https://twitter.com/user/status/123") is True
-        assert has_embed_url("https://x.com/user/status/123") is True
-
-    def test_note_url_detected(self) -> None:
-        """note.comのURLが検出される"""
-        assert has_embed_url("https://note.com/user/n/n123") is True
-
-    def test_gist_url_detected(self) -> None:
-        """GitHub GistのURLが検出される"""
-        assert has_embed_url("https://gist.github.com/defunkt/2059") is True
-        assert has_embed_url("https://gist.github.com/user-name/abc123") is True
-
-    def test_unsupported_url_not_detected(self) -> None:
-        """サポートされていないURLは検出されない"""
-        assert has_embed_url("https://vimeo.com/123456") is False
-        assert has_embed_url("https://example.com") is False
-
-    def test_url_in_text_detected(self) -> None:
-        """テキスト内の埋め込みURLも検出される"""
-        content = """テスト文章です。
-
-https://gist.github.com/defunkt/2059
-
-テスト続きです。"""
-        assert has_embed_url(content) is True
-
-    def test_no_url_returns_false(self) -> None:
-        """URLがない場合はFalseを返す"""
-        assert has_embed_url("単なるテキスト") is False
-
-    def test_money_url_detected(self) -> None:
-        """noteマネーのURLが検出される"""
-        assert has_embed_url("https://money.note.com/companies/5243") is True
-        assert has_embed_url("https://money.note.com/us-companies/GOOG") is True
-        assert has_embed_url("https://money.note.com/indices/NKY") is True
-        assert has_embed_url("https://money.note.com/investments/0331418A") is True
-
-    def test_zenn_url_detected(self) -> None:
-        """Zenn.devのURLが検出される (Issue #222)"""
-        assert has_embed_url("https://zenn.dev/zenn/articles/markdown-guide") is True
-        assert has_embed_url("https://zenn.dev/user/articles/abc123") is True
-
-    def test_google_slides_url_detected(self) -> None:
-        """Google SlidesのURLが検出される (Issue #224)."""
-        # /edit suffix
-        assert (
-            has_embed_url("https://docs.google.com/presentation/d/1W543BSd_0cL-Y3p7eRn-JWvr2_Dfo7wZGKJp6RbP4Qw/edit")
-            is True
-        )
-        # /pub suffix
-        assert (
-            has_embed_url("https://docs.google.com/presentation/d/1W543BSd_0cL-Y3p7eRn-JWvr2_Dfo7wZGKJp6RbP4Qw/pub")
-            is True
-        )
-        # /view suffix
-        assert (
-            has_embed_url("https://docs.google.com/presentation/d/1W543BSd_0cL-Y3p7eRn-JWvr2_Dfo7wZGKJp6RbP4Qw/view")
-            is True
-        )
-        # /embed suffix
-        assert (
-            has_embed_url("https://docs.google.com/presentation/d/1W543BSd_0cL-Y3p7eRn-JWvr2_Dfo7wZGKJp6RbP4Qw/embed")
-            is True
-        )
-
-    def test_speakerdeck_url_detected(self) -> None:
-        """SpeakerDeckのURLが検出される (Issue #223)."""
-        assert has_embed_url("https://speakerdeck.com/user/slide-name") is True
-        assert has_embed_url("https://speakerdeck.com/tomohisa/introducing-decider-pattern-with-event-sourcing") is True
 
 
 class TestZennEmbedUrlConversion:
