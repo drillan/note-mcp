@@ -150,6 +150,11 @@ services:
       - NOTE_MCP_DATA_DIR=/app/data
     volumes:
       - note-mcp-data:/app/data
+
+volumes:
+  note-mcp-data:
 ```
+
+リポジトリの `docker-compose.yml` の `mcp-server` サービスは `USE_FILE_SESSION` を設定しておらず、セッション用のボリュームも付けていません。ファイルにセッションを保存するときは、上の例のように設定を足します。以前の `mcp-server` が付けていたボリューム（`note-mcp_note-mcp-data`）は compose から外しても残ります。要らなければ `docker volume rm note-mcp_note-mcp-data` で消せます。
 
 詳細は[開発ガイド](../development/contributing.md)を参照してください。
