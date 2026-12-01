@@ -134,7 +134,7 @@ $${x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}}$$
 - タイトル
 - 本文（Markdown形式）
 - ステータス（draft/published）
-- タグ
+- タグ（`#` なし）
 
 公開済みの記事に`note_update_article`で保存した未公開の変更があるときは、公開中の内容ではなく、その変更（`note_publish_article`で公開される内容）のタイトルと本文を返します。
 
@@ -190,6 +190,8 @@ $${x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}}$$
 ## 記事一覧
 
 `note_list_articles`ツールで自分の記事一覧を取得します。
+
+公開済みの記事に`note_update_article`で保存した未公開の変更があるときは、その変更のタイトルを表示します。
 
 ### 全記事を取得
 

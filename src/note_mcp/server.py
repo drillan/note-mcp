@@ -472,6 +472,8 @@ async def note_list_articles(
     """自分の記事一覧を取得します。
 
     ステータスでフィルタリングできます。
+    公開済みの記事に note_update_article で保存した未公開の変更があるときは、
+    その変更のタイトルを表示します。
 
     Args:
         status: フィルタするステータス（draft/published/all、省略時はall）
