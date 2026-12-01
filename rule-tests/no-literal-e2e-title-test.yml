@@ -1,0 +1,11 @@
+id: no-literal-e2e-title
+valid:
+  - e2e_title("Cleanup Test")
+  - 'title = e2e_title("YouTube Embed via API")'
+  - '"This article was updated by E2E test."'
+  - 'assert "E2E-TEST" in list_result'
+invalid:
+  - '"[E2E-TEST] YouTube Embed via API"'
+  - 'f"[E2E-TEST-{int(time.time())}] Cleanup Test"'
+  - 'E2E_TEST_PREFIX = "[E2E-TEST-"'
+  - "content = \"\"\"---\ntitle: \\\"[E2E-TEST] Frontmatter Title\\\"\n---\n\nBody.\n\"\"\""

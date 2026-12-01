@@ -158,9 +158,11 @@ NOTE_MCP_E2E_DEV_USER=<開発用アカウントのユーザー名> scripts/run_e
 
 E2Eテストは以下のパターンで記事を管理します：
 
-1. **作成**: テスト開始時に`[E2E-TEST-{timestamp}]`プレフィックス付きで下書き作成
+1. **作成**: テスト開始時に、題が`[E2E-TEST-{timestamp}] <ラベル>`の下書きを作成
 2. **検証**: プレビューページのHTML要素でMarkdown変換を検証
 3. **削除**: テスト終了後に自動クリーンアップ（ベストエフォート）
+
+e2e が作る下書きの題は、すべて `tests/e2e/helpers/titles.py` の `e2e_title(label)` で作ります（Markdown ファイルの front matter や H1 に書く題も同じ）。そのため、題が `[E2E-TEST-`（`E2E_TEST_PREFIX`）で始まる下書きが、e2e の作った下書きのすべてです。`tests/e2e/` で `[E2E-TEST` を含む文字列を直接書くと、ast-grep の規則 `rules/no-literal-e2e-title.yml` が `uv run ast-grep scan` を失敗させます。
 
 ### Markdown変換テスト
 

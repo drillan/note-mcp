@@ -34,6 +34,7 @@ from note_mcp.server import (
     note_upload_eyecatch,
 )
 from tests.e2e.helpers import extract_article_key
+from tests.e2e.helpers.titles import E2E_TEST_PREFIX, e2e_title
 
 if TYPE_CHECKING:
     from note_mcp.models import Article, Session
@@ -168,7 +169,7 @@ class TestArticleCRUD:
         # Assert: draft_article fixture already created the article
         assert draft_article.id is not None
         assert draft_article.key is not None
-        assert "[E2E-TEST-" in draft_article.title
+        assert draft_article.title.startswith(E2E_TEST_PREFIX)
 
     async def test_get_article(
         self,
@@ -207,10 +208,8 @@ class TestArticleCRUD:
         real_session: Session,
     ) -> None:
         """記事のライフサイクル: 作成→取得→更新→削除."""
-        import time
-
         # Step 1: Create
-        test_title = f"[E2E-TEST-{int(time.time())}] Lifecycle Test"
+        test_title = e2e_title("Lifecycle Test")
         test_body = "# Lifecycle Test\n\nCreated by E2E test."
 
         create_result = await note_create_draft(

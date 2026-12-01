@@ -14,7 +14,7 @@ Run with NOTE_MCP_E2E_DEV_USER set:
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 import pytest
 
@@ -26,6 +26,7 @@ from tests.e2e.helpers import (
     extract_article_key,
     preview_page_context,
 )
+from tests.e2e.helpers.titles import e2e_title
 
 if TYPE_CHECKING:
     from note_mcp.models import Session
@@ -37,15 +38,23 @@ pytestmark = [
 ]
 
 
+class MarkdownFile(NamedTuple):
+    """A Markdown file for note_create_from_file and the title written in it."""
+
+    path: Path
+    title: str
+
+
 @pytest.fixture
-def md_with_frontmatter(tmp_path: Path) -> Path:
+def md_with_frontmatter(tmp_path: Path) -> MarkdownFile:
     """YAMLフロントマター付きMarkdownファイルを作成。
 
     タイトルとタグがフロントマターから抽出される。
     """
-    content = """---
-title: "[E2E-TEST] Frontmatter Title"
-tags:
+    title = e2e_title("Frontmatter Title")
+    content = (
+        f'---\ntitle: "{title}"\n'
+        + """tags:
   - e2e-test
   - frontmatter
 ---
@@ -56,19 +65,22 @@ This is the body content from frontmatter test.
 
 Some section content.
 """
+    )
     md_file = tmp_path / "frontmatter_test.md"
     md_file.write_text(content, encoding="utf-8")
-    return md_file
+    return MarkdownFile(md_file, title)
 
 
 @pytest.fixture
-def md_with_h1_only(tmp_path: Path) -> Path:
+def md_with_h1_only(tmp_path: Path) -> MarkdownFile:
     """H1タイトルのみのMarkdownファイルを作成。
 
     タイトルがH1見出しから抽出され、H1は本文から削除される。
     """
-    content = """# [E2E-TEST] H1 Title Only
-
+    title = e2e_title("H1 Title Only")
+    content = (
+        f"# {title}\n"
+        + """
 This is the body content from H1 test.
 
 The H1 heading should be removed from the body.
@@ -77,20 +89,22 @@ The H1 heading should be removed from the body.
 
 Some section content.
 """
+    )
     md_file = tmp_path / "h1_only_test.md"
     md_file.write_text(content, encoding="utf-8")
-    return md_file
+    return MarkdownFile(md_file, title)
 
 
 @pytest.fixture
-def md_with_toc(tmp_path: Path) -> Path:
+def md_with_toc(tmp_path: Path) -> MarkdownFile:
     """[TOC]プレースホルダー付きMarkdownファイルを作成。
 
     [TOC]を含む記事はブラウザ経由で作成される。
     """
-    content = """---
-title: "[E2E-TEST] TOC Article"
-tags:
+    title = e2e_title("TOC Article")
+    content = (
+        f'---\ntitle: "{title}"\n'
+        + """tags:
   - e2e-test
   - toc
 ---
@@ -109,13 +123,14 @@ Second section content.
 
 Third section content.
 """
+    )
     md_file = tmp_path / "toc_test.md"
     md_file.write_text(content, encoding="utf-8")
-    return md_file
+    return MarkdownFile(md_file, title)
 
 
 @pytest.fixture
-def md_with_local_image(tmp_path: Path, test_image_path: Path) -> Path:
+def md_with_local_image(tmp_path: Path, test_image_path: Path) -> MarkdownFile:
     """ローカル画像参照付きMarkdownファイルを作成。
 
     画像ファイルをコピーし、相対パスで参照するMarkdownを作成。
@@ -126,9 +141,10 @@ def md_with_local_image(tmp_path: Path, test_image_path: Path) -> Path:
     local_image = images_dir / "test.png"
     local_image.write_bytes(test_image_path.read_bytes())
 
-    content = """---
-title: "[E2E-TEST] Article with Image"
-tags:
+    title = e2e_title("Article with Image")
+    content = (
+        f'---\ntitle: "{title}"\n'
+        + """tags:
   - e2e-test
   - image
 ---
@@ -139,21 +155,23 @@ This article has a local image.
 
 More content after the image.
 """
+    )
     md_file = tmp_path / "image_test.md"
     md_file.write_text(content, encoding="utf-8")
-    return md_file
+    return MarkdownFile(md_file, title)
 
 
 @pytest.fixture
-def md_with_math(tmp_path: Path) -> Path:
+def md_with_math(tmp_path: Path) -> MarkdownFile:
     """数式を含むMarkdownファイルを作成。
 
     文中のインライン数式と、単独の段落に置いた数式の両方を含む。
     note.comが表示するのは $${...}$$ 形式だけなので、どちらもこの形式で書く。
     """
-    content = """---
-title: "[E2E-TEST] Article with Math"
-tags:
+    title = e2e_title("Article with Math")
+    content = (
+        f'---\ntitle: "{title}"\n'
+        + """tags:
   - e2e-test
   - math
 ---
@@ -172,13 +190,14 @@ $${x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}}$$
 
 More content after math.
 """
+    )
     md_file = tmp_path / "math_test.md"
     md_file.write_text(content, encoding="utf-8")
-    return md_file
+    return MarkdownFile(md_file, title)
 
 
 @pytest.fixture
-def md_with_eyecatch(tmp_path: Path, eyecatch_image_path: Path) -> Path:
+def md_with_eyecatch(tmp_path: Path, eyecatch_image_path: Path) -> MarkdownFile:
     """アイキャッチ画像を指定したMarkdownファイルを作成。
 
     YAMLフロントマターのeyecatchフィールドでローカル画像を指定。
@@ -189,9 +208,10 @@ def md_with_eyecatch(tmp_path: Path, eyecatch_image_path: Path) -> Path:
     eyecatch_image = images_dir / "eyecatch.png"
     eyecatch_image.write_bytes(eyecatch_image_path.read_bytes())
 
-    content = """---
-title: "[E2E-TEST] Article with Eyecatch"
-tags:
+    title = e2e_title("Article with Eyecatch")
+    content = (
+        f'---\ntitle: "{title}"\n'
+        + """tags:
   - e2e-test
   - eyecatch
 eyecatch: ./images/eyecatch.png
@@ -203,13 +223,14 @@ This article has an eyecatch image set via frontmatter.
 
 Some content here.
 """
+    )
     md_file = tmp_path / "eyecatch_test.md"
     md_file.write_text(content, encoding="utf-8")
-    return md_file
+    return MarkdownFile(md_file, title)
 
 
 @pytest.fixture
-def md_with_toc_and_image(tmp_path: Path, test_image_path: Path) -> Path:
+def md_with_toc_and_image(tmp_path: Path, test_image_path: Path) -> MarkdownFile:
     """[TOC]と画像を含むMarkdownファイルを作成。
 
     目次生成と画像アップロードの組み合わせをテスト。
@@ -220,9 +241,10 @@ def md_with_toc_and_image(tmp_path: Path, test_image_path: Path) -> Path:
     local_image = images_dir / "test.png"
     local_image.write_bytes(test_image_path.read_bytes())
 
-    content = """---
-title: "[E2E-TEST] TOC with Image"
-tags:
+    title = e2e_title("TOC with Image")
+    content = (
+        f'---\ntitle: "{title}"\n'
+        + """tags:
   - e2e-test
   - toc
   - image
@@ -244,9 +266,10 @@ Second section content.
 
 Third section content.
 """
+    )
     md_file = tmp_path / "toc_image_test.md"
     md_file.write_text(content, encoding="utf-8")
-    return md_file
+    return MarkdownFile(md_file, title)
 
 
 class TestCreateFromFile:
@@ -255,17 +278,17 @@ class TestCreateFromFile:
     async def test_create_from_frontmatter_file(
         self,
         real_session: Session,
-        md_with_frontmatter: Path,
+        md_with_frontmatter: MarkdownFile,
     ) -> None:
         """YAMLフロントマター付きファイルから記事を作成できる。"""
         # Act
         result = await note_create_from_file(
-            file_path=str(md_with_frontmatter),
+            file_path=str(md_with_frontmatter.path),
         )
 
         # Assert
         assert "下書きを作成しました" in result
-        assert "[E2E-TEST] Frontmatter Title" in result
+        assert md_with_frontmatter.title in result
         assert "記事ID:" in result
         assert "記事キー:" in result
 
@@ -276,17 +299,17 @@ class TestCreateFromFile:
     async def test_create_from_h1_only_file(
         self,
         real_session: Session,
-        md_with_h1_only: Path,
+        md_with_h1_only: MarkdownFile,
     ) -> None:
         """H1タイトルのみのファイルから記事を作成できる。"""
         # Act
         result = await note_create_from_file(
-            file_path=str(md_with_h1_only),
+            file_path=str(md_with_h1_only.path),
         )
 
         # Assert
         assert "下書きを作成しました" in result
-        assert "[E2E-TEST] H1 Title Only" in result
+        assert md_with_h1_only.title in result
         assert "記事ID:" in result
 
         # Cleanup (Issue #200)
@@ -296,7 +319,7 @@ class TestCreateFromFile:
     async def test_create_from_toc_file(
         self,
         real_session: Session,
-        md_with_toc: Path,
+        md_with_toc: MarkdownFile,
     ) -> None:
         """[TOC]付きファイルから記事を作成できる（ブラウザ経由）。
 
@@ -304,12 +327,12 @@ class TestCreateFromFile:
         """
         # Act
         result = await note_create_from_file(
-            file_path=str(md_with_toc),
+            file_path=str(md_with_toc.path),
         )
 
         # Assert API response
         assert "下書きを作成しました" in result
-        assert "[E2E-TEST] TOC Article" in result
+        assert md_with_toc.title in result
         assert "記事ID:" in result
 
         # Validate preview page and cleanup (Issue #200)
@@ -323,17 +346,17 @@ class TestCreateFromFile:
     async def test_create_from_math_file(
         self,
         real_session: Session,
-        md_with_math: Path,
+        md_with_math: MarkdownFile,
     ) -> None:
         """数式付きファイルから記事を作成し、KaTeXレンダリングを検証。"""
         # Act
         result = await note_create_from_file(
-            file_path=str(md_with_math),
+            file_path=str(md_with_math.path),
         )
 
         # Assert API response
         assert "下書きを作成しました" in result
-        assert "[E2E-TEST] Article with Math" in result
+        assert md_with_math.title in result
         assert "記事ID:" in result
 
         # Validate preview page and cleanup (Issue #200)
@@ -353,7 +376,7 @@ class TestCreateFromFile:
     async def test_create_with_local_image_upload(
         self,
         real_session: Session,
-        md_with_local_image: Path,
+        md_with_local_image: MarkdownFile,
     ) -> None:
         """ローカル画像付きファイルから記事を作成し画像をアップロードできる。
 
@@ -361,13 +384,13 @@ class TestCreateFromFile:
         """
         # Act
         result = await note_create_from_file(
-            file_path=str(md_with_local_image),
+            file_path=str(md_with_local_image.path),
             upload_images=True,
         )
 
         # Assert API response
         assert "下書きを作成しました" in result
-        assert "[E2E-TEST] Article with Image" in result
+        assert md_with_local_image.title in result
         assert "アップロードした画像: 1件" in result
 
         # Validate preview page and cleanup (Issue #200)
@@ -387,18 +410,18 @@ class TestCreateFromFile:
     async def test_create_without_image_upload(
         self,
         real_session: Session,
-        md_with_local_image: Path,
+        md_with_local_image: MarkdownFile,
     ) -> None:
         """upload_images=Falseで画像アップロードをスキップできる。"""
         # Act
         result = await note_create_from_file(
-            file_path=str(md_with_local_image),
+            file_path=str(md_with_local_image.path),
             upload_images=False,
         )
 
         # Assert
         assert "下書きを作成しました" in result
-        assert "[E2E-TEST] Article with Image" in result
+        assert md_with_local_image.title in result
         # Should NOT contain image upload message
         assert "アップロードした画像" not in result
 
@@ -409,7 +432,7 @@ class TestCreateFromFile:
     async def test_create_from_toc_and_image_file(
         self,
         real_session: Session,
-        md_with_toc_and_image: Path,
+        md_with_toc_and_image: MarkdownFile,
     ) -> None:
         """[TOC]と画像を含むファイルから記事を作成し、両方を検証。
 
@@ -418,13 +441,13 @@ class TestCreateFromFile:
         """
         # Act
         result = await note_create_from_file(
-            file_path=str(md_with_toc_and_image),
+            file_path=str(md_with_toc_and_image.path),
             upload_images=True,
         )
 
         # Assert API response
         assert "下書きを作成しました" in result
-        assert "[E2E-TEST] TOC with Image" in result
+        assert md_with_toc_and_image.title in result
         assert "アップロードした画像: 1件" in result
 
         # Validate preview page and cleanup (Issue #200)
@@ -449,7 +472,7 @@ class TestCreateFromFile:
     async def test_create_with_eyecatch_image(
         self,
         real_session: Session,
-        md_with_eyecatch: Path,
+        md_with_eyecatch: MarkdownFile,
     ) -> None:
         """アイキャッチ画像付きファイルから記事を作成しeyecatchをアップロードできる。
 
@@ -458,13 +481,13 @@ class TestCreateFromFile:
         """
         # Act
         result = await note_create_from_file(
-            file_path=str(md_with_eyecatch),
+            file_path=str(md_with_eyecatch.path),
             upload_images=True,
         )
 
         # Assert API response
         assert "下書きを作成しました" in result
-        assert "[E2E-TEST] Article with Eyecatch" in result
+        assert md_with_eyecatch.title in result
         assert "アイキャッチ画像: アップロード完了" in result
 
         # Cleanup (Issue #200)
@@ -517,14 +540,16 @@ No headings here at all.
     ) -> None:
         """存在しないローカル画像を参照した場合の警告。"""
         # Arrange: Create file referencing non-existent image
-        content = """---
-title: "[E2E-TEST] Missing Image"
----
+        title = e2e_title("Missing Image")
+        content = (
+            f'---\ntitle: "{title}"\n'
+            + """---
 
 ![Missing](./images/nonexistent.png)
 
 Body content.
 """
+        )
         md_file = tmp_path / "missing_image.md"
         md_file.write_text(content, encoding="utf-8")
 

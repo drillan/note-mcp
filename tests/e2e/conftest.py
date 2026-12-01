@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import time
 from collections.abc import AsyncGenerator, Generator
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -38,6 +37,7 @@ from tests.e2e.helpers.dev_account import (
 )
 from tests.e2e.helpers.html_validator import HtmlValidator
 from tests.e2e.helpers.retry import with_retry
+from tests.e2e.helpers.titles import e2e_title
 
 logger = logging.getLogger(__name__)
 
@@ -46,21 +46,12 @@ if TYPE_CHECKING:
     from playwright.async_api import Page
 
 
-# Test article prefix for identification and cleanup
-E2E_TEST_PREFIX = "[E2E-TEST-"
-
 # Inter-test delay for rate limiting (configurable via environment variable)
 E2E_INTER_TEST_DELAY = float(os.environ.get("NOTE_MCP_E2E_DELAY", "0.5"))
 
 
 # Alias for backward compatibility with existing test code
 _is_headless_test = get_headless_mode
-
-
-def _generate_test_article_title() -> str:
-    """Generate a unique test article title with timestamp."""
-    timestamp = int(time.time())
-    return f"{E2E_TEST_PREFIX}{timestamp}]"
 
 
 @pytest_asyncio.fixture(autouse=True)
@@ -168,7 +159,7 @@ async def draft_article(
 ) -> AsyncGenerator[Article]:
     """Create a test draft article with automatic cleanup.
 
-    Creates a draft with the [E2E-TEST-{timestamp}] prefix for identification.
+    Creates a draft titled by e2e_title, whose prefix identifies e2e drafts.
     Attempts cleanup after test completion (best-effort).
 
     Uses retry logic to handle transient 403 (Access denied) errors that
@@ -181,7 +172,7 @@ async def draft_article(
         Created Article object
     """
     # Create test article
-    title = _generate_test_article_title()
+    title = e2e_title("Draft Fixture")
     article_input = ArticleInput(
         title=title,
         body="# Test Article\n\nThis is a test article created by E2E tests.",

@@ -15,6 +15,7 @@ from note_mcp.api.articles import create_draft, get_article
 from note_mcp.models import Article, ArticleInput, NoteAPIError, Session
 from tests.e2e.helpers import preview_page_context
 from tests.e2e.helpers.cleanup import delete_draft_with_retry
+from tests.e2e.helpers.titles import e2e_title
 
 pytestmark = [
     pytest.mark.e2e,
@@ -29,9 +30,7 @@ class TestDeleteDraftWithRetry:
     @pytest_asyncio.fixture
     async def test_article(self, real_session: Session) -> str:
         """Create a test article and return its key (no auto-cleanup)."""
-        import time
-
-        title = f"[E2E-TEST-{int(time.time())}] Cleanup Test"
+        title = e2e_title("Cleanup Test")
         article_input = ArticleInput(
             title=title,
             body="# Test Article\n\nThis is a test article for cleanup testing.",
@@ -69,12 +68,8 @@ class TestPreviewPageContextWithCleanup:
         real_session: Session,
     ) -> None:
         """preview_page_context with cleanup_article=True deletes article."""
-        import time
-
-        from note_mcp.api.articles import create_draft
-
         # Create test article
-        title = f"[E2E-TEST-{int(time.time())}] Preview Cleanup Test"
+        title = e2e_title("Preview Cleanup Test")
         article_input = ArticleInput(
             title=title,
             body="# Test\n\nCleanup test content.",
