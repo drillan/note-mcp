@@ -46,7 +46,8 @@ api.note.comドメインのトラフィックキャプチャを開始してく�
 
 1. mitmproxyをバックグラウンドで起動
 2. Playwrightブラウザをプロキシ経由で起動
-3. 指定ドメインへのHTTPトラフィックをキャプチャ開始
+3. `note_login` で保存したセッションがあれば、その Cookie をブラウザに設定（保存済みのセッションが無い・期限切れのときは、ログインしていない状態で開始）
+4. 指定ドメインへのHTTPトラフィックをキャプチャ開始
 
 キャプチャは `$APP_DATA_DIR/capture_<UNIX 時刻>.flow` に保存されます。
 
@@ -62,7 +63,7 @@ Capture session started for domain: api.note.com, port: 8080
 Error: Failed to start capture session: APP_DATA_DIR が設定されていません。キャプチャの保存先のディレクトリを APP_DATA_DIR で指定してください（Docker の investigator サービスは docker-compose.yml で /app/data を設定しています）
 ```
 
-プロキシやブラウザの起動が途中で失敗したときは、それまでに起動したプロキシとブラウザを終了してからエラーを返します。失敗したセッションは残らないので、次の `investigator_start_capture` で新しく開始できます。エラーの形は例外の種類で変わり、`RuntimeError`（プロキシがポートで接続を受け付けない、など）は `Error: Failed to start capture session: <内容>`、それ以外は `Error: <例外の型名>: <内容>` です。
+プロキシやブラウザの起動、保存済みのセッションの復元が途中で失敗したときは、それまでに起動したプロキシとブラウザを終了してからエラーを返します。復元の失敗には、キーリングからセッションを読めない、保存済みのセッションが壊れている、ブラウザに Cookie を設定できない、があります。失敗したセッションは残らないので、次の `investigator_start_capture` で新しく開始できます。エラーの形は例外の種類で変わり、`RuntimeError`（プロキシがポートで接続を受け付けない、など）は `Error: Failed to start capture session: <内容>`、それ以外はツールのエラー `Error calling tool 'investigator_start_capture': <内容>` です（[エラーレスポンス](#エラーレスポンス)）。保存済みのセッションが壊れているときは、`note_login` でログインし直すとセッションが保存し直されます。
 
 ---
 
@@ -92,7 +93,7 @@ Error: Failed to start capture session: APP_DATA_DIR が設定されていませ
 Capture session stopped
 ```
 
-ブラウザやプロキシの終了に失敗したときは `Error: Failed to stop capture session: <内容>` を返します。このときもセッションは終了したものとして扱うので、次の `investigator_start_capture` で新しく開始できます。
+ブラウザやプロキシの終了に失敗したときは、ツールのエラー `Error calling tool 'investigator_stop_capture': <内容>` になります。このときもセッションは終了したものとして扱うので、次の `investigator_start_capture` で新しく開始できます。
 
 ---
 
@@ -252,22 +253,29 @@ base64エンコードされたPNG画像データを返します。
 
 **戻り値**
 
+リクエストごとに `method`・`url`・`status`（応答のステータスコード）を返します。
+
 ```json
 [
   {
     "method": "GET",
-    "url": "https://api.note.com/v3/notes/123",
-    "status": 200,
-    "content_type": "application/json"
+    "url": "https://note.com/api/v3/notes/n7379c02632c9",
+    "status": 200
   },
   {
     "method": "POST",
-    "url": "https://api.note.com/v3/notes",
-    "status": 201,
-    "content_type": "application/json"
+    "url": "https://note.com/api/v1/text_notes",
+    "status": 201
+  },
+  {
+    "method": "GET",
+    "url": "https://note.com/api/v3/notes/n7379c02632c9",
+    "status": 200
   }
 ]
 ```
+
+キャプチャしたトラフィックが無いときは `[]` を返します。キャプチャのファイルが無い、mitmdump がファイルを読めずに 0 以外の終了コードで終わった、読み込みが 30 秒で終わらなかった、のどれかのときは、空のリストではなく `Error: <内容>` を返します（例: `Error: mitmdump failed reading <ファイル> (exit code <終了コード>): <mitmdump の stderr>`）。`investigator_analyze`・`investigator_export` も同じエラーを返します。
 
 ---
 
@@ -288,22 +296,18 @@ base64エンコードされたPNG画像データを返します。
 
 **戻り値**
 
+パターンに一致したリクエストの数と、URL ごとの件数（多い順）を返します。`method` を指定すると `Method filter` の行が加わり、そのメソッドのリクエストだけを数えます。
+
 ```
-Traffic Analysis for pattern: /v3/notes
+Traffic Analysis for pattern: /api/
+  Total requests: 3
 
-Total requests: 15
-Methods:
-  - GET: 10
-  - POST: 3
-  - PUT: 2
-
-Status codes:
-  - 200: 12
-  - 201: 2
-  - 400: 1
-
-Response times (avg): 245ms
+Requests by URL:
+  [2x] https://note.com/api/v3/notes/n7379c02632c9
+  [1x] https://note.com/api/v1/text_notes
 ```
+
+一致するリクエストが無いときは `No traffic matching pattern: <パターン>` を返します。
 
 ---
 
@@ -376,10 +380,16 @@ Exported 42 requests to /tmp/capture.json
 Error: No active capture session. Start one first.
 ```
 
-タイムアウトが発生した場合：
+Playwright の操作がタイムアウトした場合（`investigator_navigate`・`investigator_click`・`investigator_type`）：
 
 ```
 Error: Navigation to https://... timed out.
+```
+
+ツールが `Error: ...` の文言にしない失敗（Playwright の操作の失敗、キーリングの失敗など）は、MCP のツールのエラー（`isError` の結果）になります。文言は fastmcp が組み立てます：
+
+```
+Error calling tool 'investigator_navigate': <内容>
 ```
 
 ## Docker環境での使用

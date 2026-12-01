@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import contextlib
 import json
 import logging
 import os
@@ -96,8 +95,8 @@ class ProxyManager:
         # mitmproxy needs to write output freely without buffer pressure
         # Log to file for debugging, stdout to DEVNULL
         log_file = Path("/tmp/mitmproxy_debug.log")
+        self._log_handle = open(log_file, "w")  # noqa: SIM115
         try:
-            self._log_handle = open(log_file, "w")  # noqa: SIM115
             self.process = subprocess.Popen(
                 cmd,
                 stdout=subprocess.DEVNULL,
@@ -106,16 +105,20 @@ class ProxyManager:
 
             # Wait for proxy to start - mitmproxy needs time to initialize
             time.sleep(3.0)
-
-            if self.process.poll() is not None:
-                msg = f"Failed to start mitmproxy on port {self.port}. Check if the port is already in use."
-                raise RuntimeError(msg)
-        except Exception:
-            # Clean up log handle on failure
-            if self._log_handle:
-                self._log_handle.close()
-                self._log_handle = None
+        except BaseException:
+            self._close_log_handle()
             raise
+
+        if self.process.poll() is not None:
+            self._close_log_handle()
+            msg = f"Failed to start mitmproxy on port {self.port}. Check if the port is already in use."
+            raise RuntimeError(msg)
+
+    def _close_log_handle(self) -> None:
+        """Close the mitmdump log file if it is open."""
+        if self._log_handle:
+            self._log_handle.close()
+            self._log_handle = None
 
     def stop(self) -> None:
         """Stop mitmproxy process."""
@@ -127,9 +130,7 @@ class ProxyManager:
                 self.process.kill()
                 self.process.wait()
             self.process = None
-        if self._log_handle:
-            self._log_handle.close()
-            self._log_handle = None
+        self._close_log_handle()
 
     def is_running(self) -> bool:
         """Check if mitmproxy is running.
@@ -239,54 +240,48 @@ class CaptureSession:
     async def _restore_session(self) -> bool:
         """Restore saved session cookies to browser context.
 
+        A missing, expired or cookieless saved session is not a failure: the
+        capture starts logged out, as when no one has logged in yet.
+
         Returns:
-            True if session was restored, False otherwise
+            True if session was restored, False if there was no valid saved session
+
+        Raises:
+            RuntimeError: If the browser context is not started
+            KeyringError: If the saved session cannot be read from the keyring
+            NoteAPIError: SESSION_CORRUPTED if the saved session cannot be parsed
+            playwright.async_api.Error: If the cookies cannot be added to the context
         """
-        try:
-            from note_mcp.auth.session import SessionManager
+        from note_mcp.auth.session import SessionManager
 
-            session_manager = SessionManager()
-            saved_session = session_manager.load()
+        if not self._context:
+            raise RuntimeError("Session not started")
 
-            if saved_session and not saved_session.is_expired() and saved_session.cookies:
-                logger.info("Restoring saved session cookies...")
-
-                # Convert saved cookies to Playwright format
-                playwright_cookies: list[dict[str, Any]] = []
-                for name, value in saved_session.cookies.items():
-                    playwright_cookies.append(
-                        {
-                            "name": name,
-                            "value": value,
-                            "domain": ".note.com",
-                            "path": "/",
-                        }
-                    )
-
-                if self._context:
-                    await self._context.add_cookies(playwright_cookies)  # type: ignore[arg-type]
-                    logger.info(f"Restored {len(playwright_cookies)} cookies for user: {saved_session.username}")
-                    return True
-                else:
-                    logger.warning("No browser context available for session restore")
-                    return False
-
+        saved_session = SessionManager().load()
+        if not saved_session or saved_session.is_expired() or not saved_session.cookies:
             logger.info("No valid saved session found - manual login required")
             return False
 
-        except ImportError as e:
-            logger.error(f"Session module import failed: {e}")
-            return False
-        except Exception as e:
-            logger.warning(f"Failed to restore session (will require manual login): {e}")
-            return False
+        logger.info("Restoring saved session cookies...")
+        playwright_cookies: list[dict[str, Any]] = [
+            {"name": name, "value": value, "domain": ".note.com", "path": "/"}
+            for name, value in saved_session.cookies.items()
+        ]
+        await self._context.add_cookies(playwright_cookies)  # type: ignore[arg-type]
+        logger.info(f"Restored {len(playwright_cookies)} cookies for user: {saved_session.username}")
+        return True
 
     async def wait_for_close(self) -> None:
         """Wait for browser to be closed by user."""
         if self._page:
-            # Wait indefinitely for page close (suppress if page already closed)
-            with contextlib.suppress(Exception):
+            from playwright.async_api import Error as PlaywrightError
+
+            try:
                 await self._page.wait_for_event("close", timeout=PAGE_CLOSE_WAIT_TIMEOUT_MS)
+            except PlaywrightError:
+                # TargetClosedError is not exported by playwright.async_api, so closing is read from the page
+                if not self._page.is_closed():
+                    raise
 
     async def close(self) -> None:
         """Close browser and stop proxy."""
@@ -399,11 +394,19 @@ class CaptureSession:
 
         Returns:
             List of traffic entries with method, url, status, etc.
-        """
-        if not self.proxy.output_file or not self.proxy.output_file.exists():
-            return []
+            Empty only when the capture holds no matching traffic.
 
-        traffic: list[dict[str, Any]] = []
+        Raises:
+            RuntimeError: If the session is not started, the capture file is
+                missing, or mitmdump fails or times out reading it
+        """
+        flow_file = self.proxy.output_file
+        if not flow_file:
+            raise RuntimeError("Session not started")
+        if not flow_file.exists():
+            # mitmdump opens its -w file when it starts, so a started session always has one
+            raise RuntimeError(f"Capture file not found: {flow_file}")
+
         try:
             # Read mitmproxy flow file using mitmdump
             # Note: flow_detail=1 produces concise output, flow_detail=0 produces nothing
@@ -413,7 +416,7 @@ class CaptureSession:
                     "run",
                     "mitmdump",
                     "-r",
-                    str(self.proxy.output_file),
+                    str(flow_file),
                     "-n",  # No upstream connection
                     "--set",
                     "flow_detail=1",
@@ -422,60 +425,59 @@ class CaptureSession:
                 text=True,
                 timeout=MITMDUMP_READ_TIMEOUT_SEC,
             )
+        except subprocess.TimeoutExpired as e:
+            msg = f"mitmdump timed out after {MITMDUMP_READ_TIMEOUT_SEC} seconds reading {flow_file}"
+            raise RuntimeError(msg) from e
+        if result.returncode != 0:
+            raise RuntimeError(
+                f"mitmdump failed reading {flow_file} (exit code {result.returncode}): {result.stderr.strip()}"
+            )
 
-            # Parse output lines
-            # Format with flow_detail=1:
-            # "127.0.0.1:49898: GET https://note.com/ HTTP/2.0"
-            # "     << HTTP/2.0 200 OK 38.5k"
-            current_entry: dict[str, Any] | None = None
-            for line in result.stdout.strip().split("\n"):
-                if not line:
-                    continue
+        traffic: list[dict[str, Any]] = []
+        # Parse output lines
+        # Format with flow_detail=1:
+        # "127.0.0.1:49898: GET https://note.com/ HTTP/2.0"
+        # "     << HTTP/2.0 200 OK 38.5k"
+        current_entry: dict[str, Any] | None = None
+        for line in result.stdout.strip().split("\n"):
+            if not line:
+                continue
 
-                # Request line: contains method and URL
-                methods = [": GET ", ": POST ", ": PUT ", ": DELETE ", ": PATCH "]
-                if any(m in line for m in methods):
-                    # Parse request line
-                    parts = line.split(": ", 1)
-                    if len(parts) >= 2:
-                        request_part = parts[1]
-                        req_parts = request_part.split()
-                        if len(req_parts) >= 2:
-                            method = req_parts[0]
-                            url = req_parts[1]
+            # Request line: contains method and URL
+            methods = [": GET ", ": POST ", ": PUT ", ": DELETE ", ": PATCH "]
+            if any(m in line for m in methods):
+                # Parse request line
+                parts = line.split(": ", 1)
+                if len(parts) >= 2:
+                    request_part = parts[1]
+                    req_parts = request_part.split()
+                    if len(req_parts) >= 2:
+                        method = req_parts[0]
+                        url = req_parts[1]
 
-                            # Apply pattern filter
-                            if pattern and not re.search(pattern, url):
-                                current_entry = None
-                                continue
+                        # Apply pattern filter
+                        if pattern and not re.search(pattern, url):
+                            current_entry = None
+                            continue
 
-                            current_entry = {
-                                "method": method,
-                                "url": url,
-                                "status": 0,
-                            }
+                        current_entry = {
+                            "method": method,
+                            "url": url,
+                            "status": 0,
+                        }
 
-                # Response line: contains status code
-                elif line.strip().startswith("<<") and current_entry:
-                    # Parse response status
-                    # Format: "<< HTTP/2.0 200 OK 38.5k" or "<< 200 OK 105b"
-                    resp_parts = line.strip().split()
-                    for part in resp_parts:
-                        if part.isdigit():
-                            current_entry["status"] = int(part)
-                            break
+            # Response line: contains status code
+            elif line.strip().startswith("<<") and current_entry:
+                # Parse response status
+                # Format: "<< HTTP/2.0 200 OK 38.5k" or "<< 200 OK 105b"
+                resp_parts = line.strip().split()
+                for part in resp_parts:
+                    if part.isdigit():
+                        current_entry["status"] = int(part)
+                        break
 
-                    traffic.append(current_entry)
-                    current_entry = None
-
-        except subprocess.TimeoutExpired:
-            logger.warning("Traffic read timed out after 30 seconds")
-        except subprocess.CalledProcessError as e:
-            logger.error(f"mitmdump failed with exit code {e.returncode}: {e.stderr}")
-        except FileNotFoundError:
-            logger.error("mitmdump not found - ensure mitmproxy is installed")
-        except Exception as e:
-            logger.error(f"Failed to read traffic: {type(e).__name__}: {e}")
+                traffic.append(current_entry)
+                current_entry = None
 
         return traffic
 
@@ -693,11 +695,12 @@ async def run_capture_session(
     try:
         page = await session.start(output, domain_filter, restore_session)
 
-        # Try to navigate, but don't fail if it times out
-        # User can manually navigate if automatic navigation fails
+        from playwright.async_api import Error as PlaywrightError
+
+        # The browser stays open after a failed automatic navigation: the user sees the page and navigates by hand
         try:
             await page.goto(initial_url, timeout=PAGE_NAVIGATION_TIMEOUT_MS, wait_until="domcontentloaded")
-        except Exception as nav_error:
+        except PlaywrightError as nav_error:
             logger.warning("Auto-navigation failed: %s", nav_error)
             logger.info("Please navigate manually in the browser")
 

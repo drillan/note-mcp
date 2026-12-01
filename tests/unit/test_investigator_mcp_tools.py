@@ -7,6 +7,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from note_mcp.investigator.core import CaptureSessionManager
 from note_mcp.investigator.mcp_tools import register_investigator_tools
@@ -97,3 +98,132 @@ class TestStartCaptureWithoutAppDataDir:
         assert result.startswith("Error: Failed to start capture session: ")
         assert "APP_DATA_DIR" in result
         capture_session_cls.assert_not_called()
+
+
+def _registered_tools() -> dict[str, Callable[..., Awaitable[str]]]:
+    tools: dict[str, Callable[..., Awaitable[str]]] = {}
+
+    def tool_decorator() -> Callable[[Callable[..., Awaitable[str]]], Callable[..., Awaitable[str]]]:
+        def wrapper(func: Callable[..., Awaitable[str]]) -> Callable[..., Awaitable[str]]:
+            tools[func.__name__] = func
+            return func
+
+        return wrapper
+
+    mock_mcp = MagicMock()
+    mock_mcp.tool = tool_decorator
+    register_investigator_tools(mock_mcp)
+    return tools
+
+
+@pytest.fixture
+def active_session() -> Generator[MagicMock]:
+    """Active CaptureSession double returned to every tool."""
+    session = MagicMock()
+    for name in ("navigate", "click", "type_text", "screenshot", "get_page_content"):
+        setattr(session, name, AsyncMock())
+    with patch.object(CaptureSessionManager, "get_active_session", AsyncMock(return_value=session)):
+        yield session
+
+
+# (tool, arguments, session method the tool calls)
+SESSION_TOOLS: list[tuple[str, dict[str, str], str]] = [
+    ("investigator_navigate", {"url": "https://note.com/drillan/n/n7379c02632c9"}, "navigate"),
+    ("investigator_click", {"selector": "button"}, "click"),
+    ("investigator_type", {"selector": "input", "text": "x"}, "type_text"),
+    ("investigator_screenshot", {}, "screenshot"),
+    ("investigator_get_page_content", {}, "get_page_content"),
+    ("investigator_get_traffic", {}, "get_traffic"),
+    ("investigator_analyze", {"pattern": "/api/"}, "analyze_traffic"),
+    ("investigator_export", {"output_path": "traffic.json"}, "export_traffic"),
+]
+
+
+class TestUnexpectedErrors:
+    """Unexpected exceptions leave the tools and fastmcp reports them as tool errors."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("tool", "arguments", "method"), SESSION_TOOLS)
+    async def test_session_tool_raises(
+        self, active_session: MagicMock, tool: str, arguments: dict[str, str], method: str
+    ) -> None:
+        getattr(active_session, method).side_effect = ValueError("unexpected")
+
+        with pytest.raises(ValueError, match="unexpected"):
+            await _registered_tools()[tool](**arguments)
+
+    @pytest.mark.asyncio
+    async def test_start_capture_raises(self) -> None:
+        with (
+            patch.object(CaptureSessionManager, "get_or_create", AsyncMock(side_effect=ValueError("unexpected"))),
+            pytest.raises(ValueError, match="unexpected"),
+        ):
+            await _registered_tools()["investigator_start_capture"]("note.com")
+
+    @pytest.mark.asyncio
+    async def test_stop_capture_raises(self) -> None:
+        with (
+            patch.object(CaptureSessionManager, "close", AsyncMock(side_effect=ValueError("unexpected"))),
+            pytest.raises(ValueError, match="unexpected"),
+        ):
+            await _registered_tools()["investigator_stop_capture"]()
+
+    @pytest.mark.asyncio
+    async def test_fastmcp_reports_tool_error(self, active_session: MagicMock) -> None:
+        from fastmcp import FastMCP
+        from fastmcp.exceptions import ToolError
+
+        mcp = FastMCP("investigator-test")
+        register_investigator_tools(mcp)
+        active_session.navigate.side_effect = ValueError("unexpected")
+
+        with pytest.raises(ToolError, match=r"^Error calling tool 'investigator_navigate': unexpected$"):
+            await mcp.call_tool("investigator_navigate", {"url": "https://note.com/drillan/n/n7379c02632c9"})
+
+
+class TestTrafficReadFailure:
+    """A capture that cannot be read is reported as an error, not as no traffic."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("tool", "arguments", "method"),
+        [t for t in SESSION_TOOLS if t[2] in ("get_traffic", "analyze_traffic", "export_traffic")],
+    )
+    async def test_returns_error(
+        self, active_session: MagicMock, tool: str, arguments: dict[str, str], method: str
+    ) -> None:
+        getattr(active_session, method).side_effect = RuntimeError("mitmdump failed (exit code 1): bad flow file")
+
+        result = await _registered_tools()[tool](**arguments)
+
+        assert result == "Error: mitmdump failed (exit code 1): bad flow file"
+
+
+class TestPlaywrightTimeout:
+    """Playwright timeouts are reported as timeouts."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("tool", "arguments", "method", "expected"),
+        [
+            (
+                "investigator_navigate",
+                {"url": "https://note.com/drillan/n/n7379c02632c9"},
+                "navigate",
+                "Error: Navigation to https://note.com/drillan/n/n7379c02632c9 timed out.",
+            ),
+            ("investigator_click", {"selector": "button"}, "click", "Error: Click on 'button' timed out."),
+            (
+                "investigator_type",
+                {"selector": "input", "text": "x"},
+                "type_text",
+                "Error: Typing into 'input' timed out.",
+            ),
+        ],
+    )
+    async def test_returns_timeout_message(
+        self, active_session: MagicMock, tool: str, arguments: dict[str, str], method: str, expected: str
+    ) -> None:
+        getattr(active_session, method).side_effect = PlaywrightTimeoutError("Timeout 30000ms exceeded.")
+
+        assert await _registered_tools()[tool](**arguments) == expected
