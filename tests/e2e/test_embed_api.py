@@ -25,6 +25,7 @@ from tests.e2e.helpers import (
     get_article_html,
     preview_page_context,
 )
+from tests.e2e.helpers.titles import e2e_title
 
 if TYPE_CHECKING:
     from note_mcp.models import Session
@@ -59,7 +60,7 @@ The video should appear above."""
 
         # Act
         result = await note_create_draft(
-            title="[E2E-TEST] YouTube Embed via API",
+            title=e2e_title("YouTube Embed via API"),
             body=body,
         )
 
@@ -99,7 +100,7 @@ The tweet should appear above."""
 
         # Act
         result = await note_create_draft(
-            title="[E2E-TEST] Twitter Embed via API",
+            title=e2e_title("Twitter Embed via API"),
             body=body,
         )
 
@@ -137,7 +138,7 @@ The post should appear above."""
 
         # Act
         result = await note_create_draft(
-            title="[E2E-TEST] X Embed via API",
+            title=e2e_title("X Embed via API"),
             body=body,
         )
 
@@ -175,7 +176,7 @@ The article card should appear above."""
 
         # Act
         result = await note_create_draft(
-            title="[E2E-TEST] Note Embed via API",
+            title=e2e_title("Note Embed via API"),
             body=body,
         )
 
@@ -217,7 +218,7 @@ Both should appear as embed cards."""
 
         # Act
         result = await note_create_draft(
-            title="[E2E-TEST] Multiple Embeds via API",
+            title=e2e_title("Multiple Embeds via API"),
             body=body,
         )
 
@@ -252,7 +253,7 @@ Both should appear as embed cards."""
 
         # Act
         result = await note_create_draft(
-            title="[E2E-TEST] Embed in Paragraph",
+            title=e2e_title("Embed in Paragraph"),
             body=body,
         )
 
@@ -290,7 +291,7 @@ Both should appear as embed cards."""
 
         # Act
         result = await note_create_draft(
-            title="[E2E-TEST] Embed as Link",
+            title=e2e_title("Embed as Link"),
             body=body,
         )
 
@@ -331,7 +332,7 @@ class TestEmbedPreviewRendering:
 
         # Act
         result = await note_create_draft(
-            title="[E2E-TEST] YouTube Embed Preview",
+            title=e2e_title("YouTube Embed Preview"),
             body=body,
         )
 
@@ -376,7 +377,7 @@ class TestMoneyEmbedApiConversion:
 
         # Act
         result = await note_create_draft(
-            title="[E2E-TEST] noteマネー Embed via API",
+            title=e2e_title("noteマネー Embed via API"),
             body=body,
         )
 
@@ -416,7 +417,7 @@ class TestMoneyEmbedApiConversion:
 
         # Act
         result = await note_create_draft(
-            title="[E2E-TEST] noteマネー Index Embed via API",
+            title=e2e_title("noteマネー Index Embed via API"),
             body=body,
         )
 
@@ -454,7 +455,7 @@ class TestMoneyEmbedApiConversion:
 
         # Act
         result = await note_create_draft(
-            title="[E2E-TEST] noteマネー Investment Embed via API",
+            title=e2e_title("noteマネー Investment Embed via API"),
             body=body,
         )
 
@@ -496,7 +497,7 @@ class TestStockNotationEmbedApiConversion:
 
         # Act
         result = await note_create_draft(
-            title="[E2E-TEST] 日本株記法 Embed via API",
+            title=e2e_title("日本株記法 Embed via API"),
             body=body,
         )
 
@@ -536,7 +537,7 @@ $GOOG
 
         # Act
         result = await note_create_draft(
-            title="[E2E-TEST] 米国株記法 Embed via API",
+            title=e2e_title("米国株記法 Embed via API"),
             body=body,
         )
 
@@ -579,7 +580,7 @@ $GOOG
 
         # Act
         result = await note_create_draft(
-            title="[E2E-TEST] 複合株価記法 Embed via API",
+            title=e2e_title("複合株価記法 Embed via API"),
             body=body,
         )
 
@@ -620,7 +621,7 @@ $GOOG
 
         # Act
         result = await note_create_draft(
-            title="[E2E-TEST] コードブロック内株価記法",
+            title=e2e_title("コードブロック内株価記法"),
             body=body,
         )
 
@@ -665,7 +666,7 @@ class TestConnpassEmbedApiConversion:
 
         # Act
         result = await note_create_draft(
-            title="[E2E-TEST] connpass Embed via API",
+            title=e2e_title("connpass Embed via API"),
             body=body,
         )
 

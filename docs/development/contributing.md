@@ -50,7 +50,7 @@ uv run mypy .
 
 ### ast-grep の検査
 
-ruff で表せない規則を `rules/` に置き、ast-grep で検査します。今は、note.com の応答を読むモジュール（`src/note_mcp/api/`、`src/note_mcp/auth/browser.py`、`src/note_mcp/models.py`）で、既定値付きの `.get(キー, 既定値)` を禁じています（`rules/no-default-get.yml`）。応答は `api/responses.py` のモデルで検証してから読みます。また、`tests/e2e/` で skip（`pytest.skip`・`pytest.importorskip`・`pytest.mark.skip`・`pytest.mark.skipif`）を禁じています（`rules/no-skip-in-e2e.yml`）。e2e の失敗は skip ではなくエラーにします。さらに、`src/` で `logging.basicConfig` と、`logging.warning` などのモジュール関数の呼び出しを禁じています（`rules/no-root-logging.yml`）。どちらもプロセス全体のルートロガーを変えるためで、ログはモジュールの `logging.getLogger(__name__)` に出します。
+ruff で表せない規則を `rules/` に置き、ast-grep で検査します。今は、note.com の応答を読むモジュール（`src/note_mcp/api/`、`src/note_mcp/auth/browser.py`、`src/note_mcp/models.py`）で、既定値付きの `.get(キー, 既定値)` を禁じています（`rules/no-default-get.yml`）。応答は `api/responses.py` のモデルで検証してから読みます。また、`tests/e2e/` で skip（`pytest.skip`・`pytest.importorskip`・`pytest.mark.skip`・`pytest.mark.skipif`）を禁じています（`rules/no-skip-in-e2e.yml`）。e2e の失敗は skip ではなくエラーにします。`tests/e2e/` では、`[E2E-TEST` を含む文字列も禁じています（`rules/no-literal-e2e-title.yml`）。e2e の下書きの題は `tests/e2e/helpers/titles.py` の `e2e_title` だけで作り、前置きで e2e の下書きをすべて見分けられるようにします。さらに、`src/` で `logging.basicConfig` と、`logging.warning` などのモジュール関数の呼び出しを禁じています（`rules/no-root-logging.yml`）。どちらもプロセス全体のルートロガーを変えるためで、ログはモジュールの `logging.getLogger(__name__)` に出します。
 
 ```bash
 # 規則の検査

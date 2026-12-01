@@ -1,0 +1,14 @@
+id: no-literal-e2e-title
+language: python
+severity: error
+message: e2e の下書きの題は tests/e2e/helpers/titles.py の e2e_title で作ってください
+note: |
+  題の前置きを各所に直書きすると形が分かれ、前置きで e2e の下書きを数えたときに漏れます
+  （[E2E-TEST-{秒}] と [E2E-TEST] が混在し、[E2E-TEST- での確認で [E2E-TEST] の下書きが見つからなかった、Issue #317）。
+rule:
+  kind: string
+  regex: '\[E2E-TEST'
+files:
+  - tests/e2e/**/*.py
+ignores:
+  - tests/e2e/helpers/titles.py

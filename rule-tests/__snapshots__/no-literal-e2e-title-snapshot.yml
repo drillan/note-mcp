@@ -1,0 +1,32 @@
+id: no-literal-e2e-title
+snapshots:
+  "\"[E2E-TEST] YouTube Embed via API\"":
+    labels:
+    - source: "\"[E2E-TEST] YouTube Embed via API\""
+      style: primary
+      start: 0
+      end: 34
+  "E2E_TEST_PREFIX = \"[E2E-TEST-\"":
+    labels:
+    - source: "\"[E2E-TEST-\""
+      style: primary
+      start: 18
+      end: 30
+  "content = \"\"\"---\ntitle: \\\"[E2E-TEST] Frontmatter Title\\\"\n---\n\nBody.\n\"\"\"":
+    labels:
+    - source: |-
+        """---
+        title: \"[E2E-TEST] Frontmatter Title\"
+        ---
+
+        Body.
+        """
+      style: primary
+      start: 10
+      end: 71
+  "f\"[E2E-TEST-{int(time.time())}] Cleanup Test\"":
+    labels:
+    - source: f"[E2E-TEST-{int(time.time())}] Cleanup Test"
+      style: primary
+      start: 0
+      end: 45
