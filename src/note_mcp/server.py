@@ -22,7 +22,7 @@ from note_mcp.auth.session import SessionManager
 from note_mcp.browser.preview import show_preview
 from note_mcp.decorators import handle_api_error, require_session
 from note_mcp.investigator import register_investigator_tools
-from note_mcp.models import ArticleInput, ArticleStatus, ErrorCode, NoteAPIError, Session
+from note_mcp.models import Article, ArticleInput, ArticleStatus, ErrorCode, NoteAPIError, Session, with_article_key
 from note_mcp.utils.file_parser import parse_markdown_file, replace_local_image_path
 
 # Create MCP server instance
@@ -527,6 +527,31 @@ async def note_list_articles(
     return "\n".join(lines)
 
 
+def _left_draft_error(error: Exception, article: Article, step: str, *, body_saved: bool = False) -> NoteAPIError:
+    """Report a failure of note_create_from_file after its draft was created (Issue #316).
+
+    The draft is not deleted: deleting can fail too, so the caller decides.
+
+    Args:
+        error: The failure
+        article: The created draft
+        step: The step that failed, for the message
+        body_saved: Whether the body with the uploaded image URLs was saved
+
+    Returns:
+        NoteAPIError with the draft key in the message and in details["article_key"]
+    """
+    delete = f"note_delete_draft(article_key={article.key!r})"
+    if body_saved:
+        state = (
+            f"本文は保存済みです。アイキャッチは note_upload_eyecatch(note_id={article.id!r}) で設定し直すか、"
+            f"{delete} で削除してください。"
+        )
+    else:
+        state = f"本文の画像はローカルのパスのまま残っています。{delete} で削除してから作り直してください。"
+    return with_article_key(error, article.key, f"{step}に失敗しました。下書き（{article.key}）は作成済みで、{state}")
+
+
 @mcp.tool()
 @handle_api_error
 @require_session
@@ -555,6 +580,12 @@ async def note_create_from_file(
 
     アイキャッチ画像が指定されている場合、自動的にアップロードされ、
     記事のアイキャッチとして設定されます。
+
+    画像ごとの失敗（形式・大きさの誤り、その画像のアップロードの拒否）では続け、
+    失敗した画像を結果に書きます。下書きを作った後に、接続のタイムアウトなど
+    画像ごとでない失敗や、画像のURLを入れた本文の保存の失敗が起きたときは、
+    そこで止まり、下書きの記事キーと失敗した工程を含むエラーを返します。
+    下書きは消さずに残します。
 
     Args:
         file_path: Markdownファイルのパス
@@ -600,13 +631,19 @@ async def note_create_from_file(
                     uploaded_count += 1
                 except NoteAPIError as e:
                     failed_images.append(f"{img.markdown_path}: {e}")
+                except Exception as e:
+                    # Not specific to this image (e.g. a timeout): stop, with the draft key (Issue #316)
+                    raise _left_draft_error(e, article, f"本文の画像（{img.markdown_path}）のアップロード") from e
             else:
                 failed_images.append(f"{img.markdown_path}: ファイルが見つかりません")
 
     # Update article with image URLs
     if uploaded_count > 0:
         updated_input = ArticleInput(title=parsed.title, body=updated_body)
-        updated = await update_article(session, article.key, updated_input)
+        try:
+            updated = await update_article(session, article.key, updated_input)
+        except Exception as e:
+            raise _left_draft_error(e, article, "画像の URL を入れた本文の保存") from e
         # The update re-resolves every embed, so its result supersedes the first save.
         failed_embed_urls = updated.failed_embed_urls
     else:
@@ -626,6 +663,10 @@ async def note_create_from_file(
                 eyecatch_uploaded = True
             except NoteAPIError as e:
                 eyecatch_error = f"{parsed.eyecatch.name}: {e}"
+            except Exception as e:
+                raise _left_draft_error(
+                    e, article, f"アイキャッチ画像（{parsed.eyecatch.name}）のアップロード", body_saved=True
+                ) from e
         else:
             eyecatch_error = f"ファイルが見つかりません: {parsed.eyecatch}"
 

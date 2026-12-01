@@ -8,7 +8,15 @@ from note_mcp.api.articles import create_draft, get_article_via_api
 from note_mcp.api.client import NoteAPIClient
 from note_mcp.api.note_ids import fetch_note_detail
 from note_mcp.api.responses import PublishUpdateResponse, parse_response
-from note_mcp.models import Article, ArticleInput, ArticleStatus, ErrorCode, NoteAPIError, Session
+from note_mcp.models import (
+    Article,
+    ArticleInput,
+    ArticleStatus,
+    ErrorCode,
+    NoteAPIError,
+    Session,
+    with_article_key,
+)
 
 _OP_PUBLISH = "記事の公開"
 
@@ -76,13 +84,13 @@ async def publish_article(
     except Exception as e:
         # Any failure is reported with the draft key, so the caller always learns
         # that a draft was left behind (not only for NoteAPIError)
-        raise _with_article_key(e, draft.key, _unpublished_draft_note(draft.key)) from e
+        raise with_article_key(e, draft.key, _unpublished_draft_note(draft.key)) from e
 
     try:
         return await get_article_via_api(session, draft.key)
     except Exception as e:
         # The article is live now; the caller must learn that, not only that a step failed
-        raise _with_article_key(e, draft.key, _published_note(draft.key)) from e
+        raise with_article_key(e, draft.key, _published_note(draft.key)) from e
 
 
 def _unpublished_draft_note(article_key: str) -> str:
@@ -98,26 +106,6 @@ def _published_note(article_key: str) -> str:
     return (
         f"記事（{article_key}）の公開は済んでいます。公開後の記事の読み直しに失敗しました。"
         f"note_get_article({article_key!r}) で確かめてください。"
-    )
-
-
-def _with_article_key(error: Exception, article_key: str, note: str) -> NoteAPIError:
-    """Build the NoteAPIError that reports a failure after a new article was created.
-
-    A NoteAPIError keeps its code and details; any other exception becomes
-    API_ERROR with its type name in the message and in details["cause_type"].
-    """
-    if isinstance(error, NoteAPIError):
-        return NoteAPIError(
-            code=error.code,
-            message=f"{error.message} {note}",
-            details={**error.details, "article_key": article_key},
-        )
-    cause_type = type(error).__name__
-    return NoteAPIError(
-        code=ErrorCode.API_ERROR,
-        message=f"{cause_type}: {error}。{note}",
-        details={"article_key": article_key, "cause_type": cause_type},
     )
 
 

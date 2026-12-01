@@ -248,6 +248,34 @@ class NoteAPIError(Exception):
         super().__init__(message)
 
 
+def with_article_key(error: Exception, article_key: str, note: str) -> NoteAPIError:
+    """Build the NoteAPIError that reports a failure after an article was created.
+
+    A NoteAPIError keeps its code and details; any other exception becomes
+    API_ERROR with its type name in the message and in details["cause_type"].
+
+    Args:
+        error: The failure raised after the article was created
+        article_key: Key of the created article
+        note: What the caller must know about the article (appended to the message)
+
+    Returns:
+        NoteAPIError with the article key in details["article_key"]
+    """
+    if isinstance(error, NoteAPIError):
+        return NoteAPIError(
+            code=error.code,
+            message=f"{error.message} {note}",
+            details={**error.details, "article_key": article_key},
+        )
+    cause_type = type(error).__name__
+    return NoteAPIError(
+        code=ErrorCode.API_ERROR,
+        message=f"{cause_type}: {error}。{note}",
+        details={"article_key": article_key, "cause_type": cause_type},
+    )
+
+
 class LoginError(Exception):
     """ログイン処理でのエラー。
 
