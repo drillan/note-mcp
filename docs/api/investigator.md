@@ -65,6 +65,16 @@ Error: Failed to start capture session: APP_DATA_DIR が設定されていませ
 
 プロキシやブラウザの起動、保存済みのセッションの復元が途中で失敗したときは、それまでに起動したプロキシとブラウザを終了してからエラーを返します。復元の失敗には、キーリングからセッションを読めない、保存済みのセッションが壊れている、ブラウザに Cookie を設定できない、があります。失敗したセッションは残らないので、次の `investigator_start_capture` で新しく開始できます。エラーの形は例外の種類で変わり、`RuntimeError`（プロキシがポートで接続を受け付けない、など）は `Error: Failed to start capture session: <内容>`、それ以外はツールのエラー `Error calling tool 'investigator_start_capture': <内容>` です（[エラーレスポンス](#エラーレスポンス)）。保存済みのセッションが壊れているときは、`note_login` でログインし直すとセッションが保存し直されます。
 
+プロキシ（mitmdump）は、起動してからポートで接続を受け付けるまで最大 8 秒待ちます。起動できなかったときは、次のどれかを返します。
+
+```
+Error: Failed to start capture session: Port 8080 is already accepting connections. Stop the process using it or choose another port.
+Error: Failed to start capture session: mitmdump exited with exit code <終了コード> while starting on port 8080: <mitmdump の stderr>
+Error: Failed to start capture session: mitmdump did not accept connections on port 8080 within 8.0 seconds
+```
+
+1 つ目は、起動する前にポートで別のプロセスが接続を受け付けていたときで、mitmdump は起動しません。2 つ目は、mitmdump が起動の途中で終了したときです。mitmdump はログ（ポートを使えなかった理由など）を stdout に出し、stdout は捨てているので、stderr には `Error logged during startup, exiting...` の 1 行だけが入ることがあります。stderr はパスの無い一時ファイルに書き、ファイルとして残しません。
+
 ---
 
 ### investigator_stop_capture

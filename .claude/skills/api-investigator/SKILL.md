@@ -538,6 +538,7 @@ vncviewer localhost:5900
 
 - `subprocess.PIPE` → `subprocess.DEVNULL`（バッファブロッキング回避）
 - `localhost` → `127.0.0.1`（WSL2互換性）
+- mitmdump の stderr は PIPE ではなくパスの無い一時ファイル（`tempfile.TemporaryFile`）に書き、起動の途中で終了したときだけ読んでエラーに入れる（Issue #358）。stdout は DEVNULL のまま
 
 ## トラブルシューティング
 
@@ -562,6 +563,8 @@ uv run playwright install chromium
 3. それでも復元されない場合は `--no-session` で手動ログイン
 
 ### ポートが使用中
+
+起動する前にポートで別のプロセスが接続を受け付けていると、mitmdump を起動せずに `Port 8080 is already accepting connections. ...` のエラーになります。mitmdump が起動の途中で終了したときは、終了コードと mitmdump の stderr がエラーに入ります（mitmdump はポートを使えなかった理由などのログを stdout に出すので、stderr には `Error logged during startup, exiting...` だけが入ることがあります）。起動してから 8 秒以内に接続を受け付けなければ、mitmdump を止めてエラーにします。
 
 ```bash
 # 別のポートを使用

@@ -1,17 +1,23 @@
-"""Tests for CaptureSession and ProxyManager failures (Issue #357, #360)."""
+"""Tests for CaptureSession and ProxyManager failures (Issue #357, #358, #360)."""
 
 from __future__ import annotations
 
 import subprocess
 from collections.abc import Generator
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
 from playwright.async_api import Error as PlaywrightError
 
 from note_mcp.auth.session import KeyringError
-from note_mcp.investigator.core import MITMDUMP_READ_TIMEOUT_SEC, CaptureSession, ProxyManager
+from note_mcp.investigator.core import (
+    MITMDUMP_READ_TIMEOUT_SEC,
+    PROXY_START_POLL_INTERVAL_SEC,
+    PROXY_START_TIMEOUT_SEC,
+    CaptureSession,
+    ProxyManager,
+)
 from note_mcp.models import ErrorCode, NoteAPIError, Session
 
 # mitmdump -r ... --set flow_detail=1 output in the format the parser documents
@@ -140,7 +146,6 @@ class TestStartWithFailedRestore:
 
         with (
             patch.object(capture.proxy, "start"),
-            patch.object(capture, "_verify_proxy_ready", return_value=True),
             patch("playwright.async_api.async_playwright") as async_playwright,
             patch.object(capture, "_restore_session", AsyncMock(side_effect=error)),
             pytest.raises(KeyringError) as exc_info,
@@ -323,35 +328,126 @@ class TestWaitForClose:
             await session.wait_for_close()
 
 
-class TestProxyStartFailure:
-    """ProxyManager.start closes its log file when mitmdump does not start."""
+CORE = "note_mcp.investigator.core"
 
-    def test_exited_process_raises_and_closes_log(self) -> None:
+
+@pytest.fixture
+def log_handle() -> MagicMock:
+    handle = MagicMock()
+    handle.read.return_value = b"Error logged during startup, exiting...\n"
+    return handle
+
+
+class TestProxyStart:
+    """ProxyManager.start waits until mitmdump accepts connections, and says why it did not."""
+
+    def test_returns_once_port_accepts_connections(self, log_handle: MagicMock) -> None:
         proxy = ProxyManager(port=8080)
         process = MagicMock()
-        process.poll.return_value = 1
-        log_handle = MagicMock()
+        process.poll.return_value = None
 
         with (
-            patch("note_mcp.investigator.core.open", return_value=log_handle, create=True),
-            patch("note_mcp.investigator.core.subprocess.Popen", return_value=process),
-            patch("note_mcp.investigator.core.time.sleep"),
+            patch(f"{CORE}.tempfile.TemporaryFile", return_value=log_handle),
+            patch(f"{CORE}.subprocess.Popen", return_value=process) as popen,
+            patch(f"{CORE}._port_accepts_connections", side_effect=[False, False, True]),
+            patch(f"{CORE}.time.monotonic", return_value=0.0),
+            patch(f"{CORE}.time.sleep") as sleep,
+        ):
+            proxy.start(Path("capture.flow"))
+
+        assert popen.call_args.kwargs["stderr"] is log_handle
+        assert popen.call_args.kwargs["stdout"] is subprocess.DEVNULL
+        assert sleep.call_args_list == [call(PROXY_START_POLL_INTERVAL_SEC)]
+        assert proxy.process is process
+        log_handle.close.assert_not_called()
+
+    def test_log_is_not_written_to_a_named_path(self, log_handle: MagicMock) -> None:
+        proxy = ProxyManager(port=8080)
+        process = MagicMock()
+        process.poll.return_value = None
+
+        with (
+            patch(f"{CORE}.open", create=True) as opened,
+            patch(f"{CORE}.tempfile.TemporaryFile", return_value=log_handle),
+            patch(f"{CORE}.subprocess.Popen", return_value=process),
+            patch(f"{CORE}._port_accepts_connections", side_effect=[False, True]),
+            patch(f"{CORE}.time.monotonic", return_value=0.0),
+            patch(f"{CORE}.time.sleep"),
+        ):
+            proxy.start(Path("capture.flow"))
+
+        opened.assert_not_called()
+
+    def test_port_in_use_raises_without_starting_mitmdump(self) -> None:
+        proxy = ProxyManager(port=8080)
+
+        with (
+            patch(f"{CORE}.tempfile.TemporaryFile") as temporary_file,
+            patch(f"{CORE}.subprocess.Popen") as popen,
+            patch(f"{CORE}._port_accepts_connections", return_value=True),
             pytest.raises(RuntimeError, match="8080"),
         ):
             proxy.start(Path("capture.flow"))
 
+        popen.assert_not_called()
+        temporary_file.assert_not_called()
+        assert proxy.process is None
+
+    def test_exited_process_raises_with_exit_code_and_stderr(self, log_handle: MagicMock) -> None:
+        proxy = ProxyManager(port=8080)
+        process = MagicMock()
+        process.poll.return_value = 1
+
+        with (
+            patch(f"{CORE}.tempfile.TemporaryFile", return_value=log_handle),
+            patch(f"{CORE}.subprocess.Popen", return_value=process),
+            patch(f"{CORE}._port_accepts_connections", return_value=False),
+            patch(f"{CORE}.time.monotonic", return_value=0.0),
+            patch(f"{CORE}.time.sleep"),
+            pytest.raises(RuntimeError) as exc_info,
+        ):
+            proxy.start(Path("capture.flow"))
+
+        message = str(exc_info.value)
+        assert "8080" in message
+        assert "exit code 1" in message
+        assert "Error logged during startup, exiting..." in message
+        log_handle.seek.assert_called_once_with(0)
         log_handle.close.assert_called_once()
         assert proxy._log_handle is None
+        assert proxy.process is None
 
-    def test_popen_failure_is_raised_and_closes_log(self) -> None:
+    def test_timeout_raises_and_stops_mitmdump(self, log_handle: MagicMock) -> None:
         proxy = ProxyManager(port=8080)
-        log_handle = MagicMock()
+        process = MagicMock()
+        process.poll.return_value = None
+
+        with (
+            patch(f"{CORE}.tempfile.TemporaryFile", return_value=log_handle),
+            patch(f"{CORE}.subprocess.Popen", return_value=process),
+            patch(f"{CORE}._port_accepts_connections", return_value=False),
+            patch(f"{CORE}.time.monotonic", side_effect=[0.0, 1.0, PROXY_START_TIMEOUT_SEC]),
+            patch(f"{CORE}.time.sleep"),
+            pytest.raises(RuntimeError) as exc_info,
+        ):
+            proxy.start(Path("capture.flow"))
+
+        message = str(exc_info.value)
+        assert "8080" in message
+        assert f"{PROXY_START_TIMEOUT_SEC}" in message
+        process.terminate.assert_called_once()
+        log_handle.close.assert_called_once()
+        assert proxy._log_handle is None
+        assert proxy.process is None
+
+    def test_popen_failure_is_raised_and_closes_log(self, log_handle: MagicMock) -> None:
+        proxy = ProxyManager(port=8080)
         error = FileNotFoundError("uv")
 
         with (
-            patch("note_mcp.investigator.core.open", return_value=log_handle, create=True),
-            patch("note_mcp.investigator.core.subprocess.Popen", side_effect=error),
-            patch("note_mcp.investigator.core.time.sleep"),
+            patch(f"{CORE}.tempfile.TemporaryFile", return_value=log_handle),
+            patch(f"{CORE}.subprocess.Popen", side_effect=error),
+            patch(f"{CORE}._port_accepts_connections", return_value=False),
             pytest.raises(FileNotFoundError) as exc_info,
         ):
             proxy.start(Path("capture.flow"))
@@ -359,6 +455,13 @@ class TestProxyStartFailure:
         assert exc_info.value is error
         log_handle.close.assert_called_once()
         assert proxy._log_handle is None
+
+
+class TestCaptureSessionStartUsesProxyCheck:
+    """The port check lives in ProxyManager.start; CaptureSession adds no second wait."""
+
+    def test_no_separate_readiness_check(self) -> None:
+        assert not hasattr(CaptureSession, "_verify_proxy_ready")
 
 
 class TestRunCaptureSessionNavigation:
