@@ -304,12 +304,12 @@ def with_draft_may_exist(error: Exception, note: str) -> NoteAPIError:
 class LoginError(Exception):
     """ログイン処理でのエラー。
 
-    reCAPTCHA検出、2FA要求、認証情報エラー時と、ログイン後に XSRF-TOKEN の cookie が無いときに送出される。
+    reCAPTCHA検出、2FA要求、認証情報エラー時に送出される。
     手動ログインへのフォールバックは行わず、明確なエラーで通知する。
 
     Attributes:
         code: エラーコード（RECAPTCHA_DETECTED, TWO_FACTOR_REQUIRED,
-              INVALID_CREDENTIALS, LOGIN_TIMEOUT, FORM_NOT_FOUND, XSRF_TOKEN_MISSING）
+              INVALID_CREDENTIALS, LOGIN_TIMEOUT）
         message: エラーメッセージ
         resolution: 推奨される対処法
     """

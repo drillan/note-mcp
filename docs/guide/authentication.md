@@ -51,7 +51,7 @@ export NOTE_PASSWORD=your_password
 
 #### LoginError例外
 
-自動ログイン時に以下の状況で`LoginError`例外が発生します。`XSRF_TOKEN_MISSING` だけは手動ログイン（`note_login`）でも発生します：
+自動ログイン時に以下の状況で`LoginError`例外が発生します：
 
 | エラーコード | 説明 | 対処法 |
 |-------------|------|--------|
@@ -60,7 +60,6 @@ export NOTE_PASSWORD=your_password
 | `INVALID_CREDENTIALS` | 認証情報が無効 | ユーザー名とパスワードを確認 |
 | `LOGIN_TIMEOUT` | ログインがタイムアウト | 認証情報を確認するか、手動でログイン |
 | `FORM_NOT_FOUND` | ログインフォームが見つからない | ページの読み込み状態を確認 |
-| `XSRF_TOKEN_MISSING` | ログイン後のブラウザに `XSRF-TOKEN` の cookie が無い、または値が空 | `note_login` でログインし直す |
 
 ```python
 from note_mcp.models import LoginError

@@ -35,9 +35,7 @@ _OP_CURRENT_USER = "ユーザー情報の取得"
 
 # Required cookie names (note_gql_auth_token is optional, set on-demand by note.com)
 REQUIRED_COOKIES = ["_note_session_v5"]
-# Sent back as the X-XSRF-TOKEN header; the login requires it (Issue #349)
-XSRF_COOKIE = "XSRF-TOKEN"
-OPTIONAL_COOKIES = ["note_gql_auth_token", XSRF_COOKIE]
+OPTIONAL_COOKIES = ["note_gql_auth_token", "XSRF-TOKEN"]
 
 # Default timeout for login (5 minutes)
 DEFAULT_LOGIN_TIMEOUT = 300
@@ -92,7 +90,7 @@ def extract_session_cookies(cookies: list[dict[str, Any]]) -> dict[str, str]:
     return result
 
 
-async def get_current_user(cookies: dict[str, str], xsrf_token: str) -> CurrentUser:
+async def get_current_user(cookies: dict[str, str], xsrf_token: str | None = None) -> CurrentUser:
     """Get the logged-in user from GET /api/v1/current_user.
 
     The only source of the user. The statistics and v2 "self" endpoints used
@@ -112,8 +110,9 @@ async def get_current_user(cookies: dict[str, str], xsrf_token: str) -> CurrentU
     headers: dict[str, str] = {
         "Cookie": "; ".join(f"{k}={v}" for k, v in cookies.items()),
         "Accept": "application/json",
-        "X-XSRF-TOKEN": xsrf_token,
     }
+    if xsrf_token:
+        headers["X-XSRF-TOKEN"] = xsrf_token
 
     async with httpx2.AsyncClient() as client:
         response = await client.get(NOTE_CURRENT_USER_URL, headers=headers)
@@ -245,8 +244,7 @@ async def login_with_browser(
     Raises:
         TimeoutError: If login is not completed within timeout
         ValueError: If required cookies are not found
-        LoginError: If automatic login encounters obstacles (reCAPTCHA, 2FA, invalid credentials),
-            or the browser has no XSRF-TOKEN cookie (or an empty one) after the login
+        LoginError: If automatic login encounters obstacles (reCAPTCHA, 2FA, invalid credentials)
         Exception: If closing the browser fails. After a failed login the login's
             exception is raised instead, with the close failure in its notes; after
             a successful login the close failure is raised and no session is returned.
@@ -288,8 +286,7 @@ async def _login_in_new_browser(
     Raises:
         TimeoutError: If login is not completed within timeout
         ValueError: If required cookies are not found
-        LoginError: If automatic login encounters obstacles, or the browser has no
-            XSRF-TOKEN cookie (or an empty one) after the login
+        LoginError: If automatic login encounters obstacles
     """
     # Get fresh page in headful mode (user needs to see browser for manual login)
     logger.info("Getting fresh page in headful mode...")
@@ -397,14 +394,12 @@ async def _login_in_new_browser(
     final_cookie_dicts: list[dict[str, Any]] = [{"name": c["name"], "value": c["value"]} for c in final_cookies]
     cookies = extract_session_cookies(final_cookie_dicts)
 
-    # Missing and empty are both refused: an empty header would not authenticate anything
-    xsrf_token = cookies.get(XSRF_COOKIE)
-    if not xsrf_token:
-        raise LoginError(
-            code="XSRF_TOKEN_MISSING",
-            message=f"ログイン後のブラウザに {XSRF_COOKIE} の cookie がありません",
-            resolution="note_login でログインし直してください",
-        )
+    # Extract XSRF token for API calls
+    xsrf_token: str | None = None
+    for cookie in final_cookies:
+        if cookie.get("name") == "XSRF-TOKEN":
+            xsrf_token = cookie.get("value")
+            break
 
     # Article 6: a single source for the user; a failure stops the login
     user = await get_current_user(cookies, xsrf_token=xsrf_token)
