@@ -708,8 +708,8 @@ class TestNoteCreateFromFileImageCaption:
 
             result = await note_create_from_file(str(md_file), upload_images=True)
 
-            mock_upload.assert_called_once()
-            assert mock_upload.call_args[0][1] == str(test_image)
+            # Only the session and the path: the draft's ID is not passed (Issue #384)
+            mock_upload.assert_awaited_once_with(mock_session_manager.load.return_value, str(test_image))
             updated_body = mock_update.call_args[0][2].body
             assert f'![説明]({uploaded_url} "キャプション")' in updated_body
             assert "<figcaption>キャプション</figcaption>" in markdown_to_html(updated_body)
@@ -726,7 +726,7 @@ _SESSION_TOOLS_WITH_API: list[tuple[str, str, dict[str, object]]] = [
     ("note_get_article", "get_article", {"article_id": "n1234567890ab"}),
     ("note_update_article", "update_article", {"article_id": "n1234567890ab", "title": "t", "body": "b"}),
     ("note_upload_eyecatch", "upload_eyecatch_image", {"file_path": "/tmp/x.png", "note_id": "1"}),
-    ("note_upload_body_image", "upload_body_image", {"file_path": "/tmp/x.png", "note_id": "1"}),
+    ("note_upload_body_image", "upload_body_image", {"file_path": "/tmp/x.png"}),
     ("note_insert_body_image", "insert_image_via_api", {"file_path": "/tmp/x.png", "article_id": "1"}),
     ("note_show_preview", "show_preview", {"article_key": "n1234567890ab"}),
     ("note_get_preview_html", "get_preview_html", {"article_key": "n1234567890ab"}),

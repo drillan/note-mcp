@@ -271,7 +271,7 @@ class TestUploadBodyImage:
             mock_http_client.__aexit__ = AsyncMock()
             mock_http_client.post = AsyncMock(return_value=mock_s3_response)
 
-            image = await upload_body_image(session, str(file_path), note_id="12345")
+            image = await upload_body_image(session, str(file_path))
 
             assert image.key == "img_789012"
             assert "note.com" in image.url
@@ -322,7 +322,7 @@ class TestUploadBodyImage:
             mock_http_client.__aexit__ = AsyncMock()
             mock_http_client.post = AsyncMock(return_value=mock_s3_response)
 
-            await upload_body_image(session, str(file_path), note_id="12345")
+            await upload_body_image(session, str(file_path))
 
             # Verify presigned_post endpoint is used
             call_args = mock_client.post.call_args
@@ -373,7 +373,7 @@ class TestUploadBodyImage:
             mock_http_client.__aexit__ = AsyncMock()
             mock_http_client.post = AsyncMock(return_value=mock_s3_response)
 
-            await upload_body_image(session, str(file_path), note_id="12345")
+            await upload_body_image(session, str(file_path))
 
             # Verify S3 upload was called with presigned URL
             mock_http_client.post.assert_called_once()
@@ -404,7 +404,7 @@ class TestUploadBodyImage:
             )
 
             with pytest.raises(NoteAPIError) as exc_info:
-                await upload_body_image(session, str(file_path), note_id="12345")
+                await upload_body_image(session, str(file_path))
 
             assert exc_info.value.code == ErrorCode.API_ERROR
 
@@ -554,7 +554,7 @@ class TestUploadBodyImageArticle6Compliance:
             mock_client.post = AsyncMock(return_value=presigned_response)
 
             with pytest.raises(NoteAPIError) as exc_info:
-                await upload_body_image(session, str(file_path), note_id="12345")
+                await upload_body_image(session, str(file_path))
 
             assert exc_info.value.code == ErrorCode.API_ERROR
             assert missing_field in exc_info.value.message
@@ -587,7 +587,7 @@ class TestUploadBodyImageArticle6Compliance:
             mock_client.post = AsyncMock(return_value=presigned_response)
 
             with pytest.raises(NoteAPIError) as exc_info:
-                await upload_body_image(session, str(file_path), note_id="12345")
+                await upload_body_image(session, str(file_path))
 
             assert exc_info.value.code == ErrorCode.API_ERROR
             # PresignedPostResponse names every missing S3 field
@@ -644,7 +644,7 @@ class TestUploadBodyImageForwardsAllPostFields:
             mock_http_client.__aexit__ = AsyncMock()
             mock_http_client.post = AsyncMock(return_value=mock_s3_response)
 
-            await upload_body_image(session, str(file_path), note_id="12345")
+            await upload_body_image(session, str(file_path))
 
             sent_files = mock_http_client.post.call_args[1]["files"]
             assert list(sent_files.keys()) == [*post_fields.keys(), "file"]
@@ -744,7 +744,8 @@ class TestInsertImageViaApi:
             assert "fallback_used" not in result
 
             mock_get.assert_called_once_with(session, "n12345abcdef")
-            mock_upload.assert_called_once()
+            # The article ID is not passed: the presigned POST takes no note ID (Issue #384)
+            mock_upload.assert_called_once_with(session, str(file_path))
             mock_update.assert_called_once()
 
     @pytest.mark.asyncio
@@ -1649,7 +1650,7 @@ class TestUploadedFilePart:
             mock_http_client.__aexit__ = AsyncMock()
             mock_http_client.post = AsyncMock(return_value=mock_s3_response)
 
-            image = await upload_body_image(create_mock_session(), str(file_path), note_id="12345")
+            image = await upload_body_image(create_mock_session(), str(file_path))
 
         assert mock_client.post.call_args.kwargs["data"] == {"filename": file_name}
         assert mock_http_client.post.call_args.kwargs["files"]["file"] == (file_name, content, content_type)
@@ -1683,7 +1684,7 @@ class TestUploadReadsFileBeforeRequest:
         file_path.mkdir()
 
         with patch_api_client() as mock_client_class, pytest.raises(IsADirectoryError):
-            await upload_body_image(create_mock_session(), str(file_path), note_id="12345")
+            await upload_body_image(create_mock_session(), str(file_path))
 
         mock_client_class.assert_not_called()
 

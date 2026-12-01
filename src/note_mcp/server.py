@@ -344,7 +344,6 @@ async def note_upload_eyecatch(
 async def note_upload_body_image(
     session: Session,
     file_path: Annotated[str, "アップロードする画像ファイルのパス"],
-    note_id: Annotated[str, "画像を関連付ける記事のID（数字のみ）"],
 ) -> str:
     """記事本文内に埋め込む画像をアップロードします。
 
@@ -354,16 +353,13 @@ async def note_upload_body_image(
     **重要**: このツールは画像をアップロードしてURLを返すだけです。
     画像を記事に直接挿入するには note_insert_body_image を使用してください。
 
-    note_list_articlesで記事一覧を取得し、IDを確認できます。
-
     Args:
         file_path: アップロードする画像ファイルのパス
-        note_id: 画像を関連付ける記事のID
 
     Returns:
         アップロード結果（画像URLを含む）
     """
-    image = await upload_body_image(session, file_path, note_id=note_id)
+    image = await upload_body_image(session, file_path)
     return (
         f"本文用画像をアップロードしました。URL: {image.url}\n\n"
         f"※画像を記事に直接挿入するには note_insert_body_image を使用してください。"
@@ -667,11 +663,7 @@ async def note_create_from_file(
         for img in parsed.local_images:
             if img.absolute_path.exists():
                 try:
-                    upload_result = await upload_body_image(
-                        session,
-                        str(img.absolute_path),
-                        article.id,
-                    )
+                    upload_result = await upload_body_image(session, str(img.absolute_path))
                     updated_body = replace_local_image_path(
                         updated_body,
                         img.markdown_path,

@@ -169,7 +169,6 @@ async def upload_eyecatch_image(
 async def upload_body_image(
     session: Session,
     file_path: str,
-    note_id: str,
 ) -> Image:
     """Upload a body (inline) image to note.com.
 
@@ -181,7 +180,6 @@ async def upload_body_image(
     Args:
         session: Authenticated session
         file_path: Path to the image file
-        note_id: The note ID to associate the image with (for metadata only)
 
     Returns:
         Image object with upload result
@@ -301,7 +299,7 @@ async def insert_image_via_api(
     logger.debug(f"Article validated: key={article_key}, numeric_id={numeric_id}")
 
     # Step 3: Upload image via API
-    image = await upload_body_image(session, file_path, numeric_id)
+    image = await upload_body_image(session, file_path)
     logger.info(f"Image uploaded via API: {image.url[:50]}...")
 
     # Step 4: Generate image HTML in note.com format
