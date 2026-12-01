@@ -88,6 +88,9 @@ follow_imports = "skip"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+# pytest 9.2 shows pytest-asyncio's warning for an unset scope; keep the current
+# behavior, where an async fixture's loop scope follows the fixture's own scope
+asyncio_default_fixture_loop_scope = "fixture-scope"
 testpaths = ["tests"]
 markers = [
     "requires_auth: tests requiring real authentication",
