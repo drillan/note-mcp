@@ -59,6 +59,7 @@ async def note_login(
         ログイン結果のメッセージ
     """
     session = await login_with_browser(timeout=timeout)
+    _session_manager.save(session)
     return f"ログインに成功しました。ユーザー名: {session.username}"
 
 

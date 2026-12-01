@@ -216,6 +216,9 @@ async def login_with_browser(
     If a saved session exists, injects cookies into browser to restore session.
     Otherwise, opens the note.com login page for manual login.
 
+    Does not save the session. The caller saves it with SessionManager.save
+    after checking it, as note_login does.
+
     Args:
         timeout: Maximum time to wait for login (seconds)
         credentials: Optional tuple of (username, password) for automatic login.
@@ -368,17 +371,11 @@ async def login_with_browser(
     username = user.urlname
     logger.info(f"User info from API: {username} (ID: {user_id})")
 
-    # Create session
-    session = Session(
+    # Not saved here: that would overwrite the stored session before the caller can check its owner (Issue #311)
+    return Session(
         cookies=cookies,
         user_id=user_id,
         username=username,
         expires_at=None,  # No explicit expiry from cookies
         created_at=int(time.time()),
     )
-
-    # Save session to keyring
-    session_manager = SessionManager()
-    session_manager.save(session)
-
-    return session

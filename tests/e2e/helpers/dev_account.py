@@ -9,7 +9,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from note_mcp.auth.browser import login_with_browser
+from note_mcp.auth.session import SessionManager
 from note_mcp.models import Session
+from tests.e2e.helpers.constants import LOGIN_TIMEOUT_SECONDS
 
 # Same code as scripts/run_e2e_dev.sh uses when it refuses to run
 E2E_REFUSED_EXIT_CODE = 2
@@ -62,3 +65,27 @@ def require_dev_session(session: Session, dev_user: str) -> None:
         raise DevAccountError(
             f"セッションのユーザー（{session.username}）が {DEV_USER_ENV}（{dev_user}）と違うため、走らせません"
         )
+
+
+async def login_dev_session(
+    dev_user: str,
+    credentials: tuple[str, str] | None,
+    session_manager: SessionManager,
+) -> Session:
+    """Log in through the browser and save the session only if it is the dev account's.
+
+    Args:
+        dev_user: The dev account's urlname.
+        credentials: (username, password) for automatic login, or None for manual login.
+        session_manager: Where the checked session is saved.
+
+    Returns:
+        The saved session.
+
+    Raises:
+        DevAccountError: If the logged-in session belongs to another account. Nothing is saved.
+    """
+    session = await login_with_browser(timeout=LOGIN_TIMEOUT_SECONDS, credentials=credentials)
+    require_dev_session(session, dev_user)
+    session_manager.save(session)
+    return session

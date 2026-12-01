@@ -20,7 +20,6 @@ from playwright.async_api import Error as PlaywrightError
 
 from note_mcp.api.articles import create_draft
 from note_mcp.api.preview import get_preview_html
-from note_mcp.auth.browser import login_with_browser
 from note_mcp.auth.session import SessionManager
 from note_mcp.browser.config import get_headless_mode
 from note_mcp.browser.manager import BrowserManager
@@ -29,12 +28,12 @@ from tests.e2e.helpers.cleanup import delete_draft_with_retry
 from tests.e2e.helpers.constants import (
     DEFAULT_ELEMENT_WAIT_TIMEOUT_MS,
     DEFAULT_NAVIGATION_TIMEOUT_MS,
-    LOGIN_TIMEOUT_SECONDS,
     NOTE_EDITOR_URL,
 )
 from tests.e2e.helpers.dev_account import (
     E2E_REFUSED_EXIT_CODE,
     DevAccountError,
+    login_dev_session,
     require_dev_environment,
     require_dev_session,
 )
@@ -168,15 +167,10 @@ async def real_session(dev_user: str) -> AsyncGenerator[Session]:
 
     # No valid session - need to login
     try:
-        session = await login_with_browser(
-            timeout=LOGIN_TIMEOUT_SECONDS,
-            credentials=credentials,
-        )
         try:
-            require_dev_session(session, dev_user)
+            session = await login_dev_session(dev_user, credentials, session_manager)
         except DevAccountError as e:
             pytest.exit(str(e), returncode=E2E_REFUSED_EXIT_CODE)
-        session_manager.save(session)
         yield session
     except LoginError as e:
         pytest.skip(
