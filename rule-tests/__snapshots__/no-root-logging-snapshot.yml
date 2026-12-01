@@ -1,0 +1,50 @@
+id: no-root-logging
+snapshots:
+  "logging.basicConfig(level=logging.DEBUG, handlers=[logging.FileHandler(path)])":
+    labels:
+    - source: logging.basicConfig(level=logging.DEBUG, handlers=[logging.FileHandler(path)])
+      style: primary
+      start: 0
+      end: 78
+  logging.critical("x"):
+    labels:
+    - source: logging.critical("x")
+      style: primary
+      start: 0
+      end: 21
+  logging.debug("x"):
+    labels:
+    - source: logging.debug("x")
+      style: primary
+      start: 0
+      end: 18
+  logging.error("x"):
+    labels:
+    - source: logging.error("x")
+      style: primary
+      start: 0
+      end: 18
+  logging.exception("x"):
+    labels:
+    - source: logging.exception("x")
+      style: primary
+      start: 0
+      end: 22
+  logging.info("Please navigate manually in the browser"):
+    labels:
+    - source: logging.info("Please navigate manually in the browser")
+      style: primary
+      start: 0
+      end: 55
+  "logging.log(logging.INFO, \"x\")":
+    labels:
+    - source: logging.log(logging.INFO, "x")
+      style: primary
+      start: 0
+      end: 30
+  "logging.warning(f\"Auto-navigation failed: {nav_error}\")":
+    labels:
+    - source: "logging.warning(f\"Auto-navigation failed: {nav_error}\")"
+      style: primary
+      start: 0
+      end: 55
