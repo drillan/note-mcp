@@ -188,4 +188,4 @@ assert result.success, "TOC not rendered"
 
 TOC + 画像の組み合わせテスト（`test_create_from_toc_and_image_file`）では、目次と画像の両方が正しく表示されることを検証しています。
 
-詳細は[テストドキュメント](../development/testing.md#ファイルベース記事作成テスト)を参照してください。
+詳細は[テストドキュメント](../development/testing.md#file-based-article-tests)を参照してください。

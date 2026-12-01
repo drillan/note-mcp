@@ -373,6 +373,8 @@ tools = await mcp.list_tools()
 
 詳細は`tests/e2e/test_mcp_tools.py`のdocstringを参照してください。
 
+(file-based-article-tests)=
+
 ## ファイルベース記事作成テスト
 
 `note_create_from_file` MCPツールの動作を検証するE2Eテストです。Markdownファイルから記事を作成し、プレビューページで実際の表示を確認します。
