@@ -157,8 +157,8 @@ class TestLoginFlow:
                     assert session.username == "testuser"
 
     @pytest.mark.asyncio
-    async def test_login_flow_saves_session(self) -> None:
-        """Test that login flow saves session to keyring."""
+    async def test_login_flow_does_not_save_session(self) -> None:
+        """The caller saves the session after checking it, so login does not (Issue #311)."""
         with patch("note_mcp.auth.browser.BrowserManager") as mock_manager_class:
             mock_manager = MagicMock()
             mock_manager_class.get_instance.return_value = mock_manager
@@ -188,7 +188,7 @@ class TestLoginFlow:
 
                     await login_with_browser(timeout=60)
 
-                    mock_session_manager.save.assert_called_once()
+                    mock_session_manager.save.assert_not_called()
 
 
 class TestExtractSessionCookies:

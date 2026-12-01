@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import time
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from note_mcp.models import Session
-from tests.e2e.helpers.dev_account import DevAccountError, require_dev_environment, require_dev_session
+from tests.e2e.helpers.dev_account import (
+    DevAccountError,
+    login_dev_session,
+    require_dev_environment,
+    require_dev_session,
+)
 
 DEV_USER = "dev_user"
 SESSION_LIFETIME_SECONDS = 3600
@@ -54,3 +60,38 @@ class TestRequireDevSession:
     def test_refuses_session_of_another_account(self) -> None:
         with pytest.raises(DevAccountError, match="production_user"):
             require_dev_session(_session("production_user"), DEV_USER)
+
+
+class TestLoginDevSession:
+    """real_session saves a new login only after checking its owner (Issue #311)."""
+
+    @pytest.mark.asyncio
+    async def test_saves_session_of_dev_user(self) -> None:
+        session = _session(DEV_USER)
+        session_manager = MagicMock()
+        with patch("tests.e2e.helpers.dev_account.login_with_browser", AsyncMock(return_value=session)):
+            result = await login_dev_session(DEV_USER, None, session_manager)
+
+        assert result is session
+        session_manager.save.assert_called_once_with(session)
+
+    @pytest.mark.asyncio
+    async def test_refuses_and_does_not_save_session_of_another_account(self) -> None:
+        session_manager = MagicMock()
+        login = AsyncMock(return_value=_session("production_user"))
+        with (
+            patch("tests.e2e.helpers.dev_account.login_with_browser", login),
+            pytest.raises(DevAccountError, match="production_user"),
+        ):
+            await login_dev_session(DEV_USER, None, session_manager)
+
+        session_manager.save.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_passes_credentials_to_login(self) -> None:
+        credentials = ("dev@example.com", "password")
+        login = AsyncMock(return_value=_session(DEV_USER))
+        with patch("tests.e2e.helpers.dev_account.login_with_browser", login):
+            await login_dev_session(DEV_USER, credentials, MagicMock())
+
+        assert login.call_args.kwargs["credentials"] == credentials

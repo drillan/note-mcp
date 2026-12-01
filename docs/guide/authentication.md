@@ -25,12 +25,18 @@ E2Eテストやスクリプト実行時に、環境変数から認証情報を�
 
 ```python
 from note_mcp.auth.browser import login_with_browser
+from note_mcp.auth.session import SessionManager
 
 # 認証情報を指定して自動ログイン
 session = await login_with_browser(
     credentials=("username", "password")
 )
+
+# login_with_browser は保存しないので、必要なら呼び出し側で保存する
+SessionManager().save(session)
 ```
+
+`login_with_browser` はログインしたセッションを返すだけで、保存しません。保存してよいかを確かめてから、呼び出し側が `SessionManager().save(session)` で保存します。`note_login` はログインのあとに保存します。E2E テストは、セッションの持ち主が開発用アカウントのときだけ保存します（[テストガイド](../development/testing.md)）。
 
 環境変数から認証情報を設定する場合：
 

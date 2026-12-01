@@ -829,6 +829,36 @@ class TestUniformApiErrorHandling:
         assert result == "エラー [api_error]: note.com のエラー"
 
 
+class TestNoteLoginSavesSession:
+    """note_login saves the session that login_with_browser returns (Issue #311)."""
+
+    @pytest.mark.asyncio
+    async def test_saves_logged_in_session(self) -> None:
+        session = _valid_session()
+        session.username = "logged_in_user"
+        with (
+            patch("note_mcp.server.login_with_browser", new_callable=AsyncMock) as login,
+            patch("note_mcp.server._session_manager") as manager,
+        ):
+            login.return_value = session
+            result = await _tool_fn("note_login")()
+
+        manager.save.assert_called_once_with(session)
+        assert result == "ログインに成功しました。ユーザー名: logged_in_user"
+
+    @pytest.mark.asyncio
+    async def test_does_not_save_when_login_fails(self) -> None:
+        error = NoteAPIError(code=ErrorCode.API_ERROR, message="ログインに失敗しました")
+        with (
+            patch("note_mcp.server.login_with_browser", new_callable=AsyncMock) as login,
+            patch("note_mcp.server._session_manager") as manager,
+        ):
+            login.side_effect = error
+            await _tool_fn("note_login")()
+
+        manager.save.assert_not_called()
+
+
 class TestSessionlessToolsErrorHandling:
     """note_login・note_check_auth・note_logout も NoteAPIError を共通の形式で返す."""
 
