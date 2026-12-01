@@ -48,7 +48,6 @@ class TestCreateDraft:
                 "name": "Test Article",
                 "body": "<h1>Hello</h1>\n<p>This is a test article.</p>\n",
                 "status": "draft",
-                "hashtags": [{"hashtag": {"name": "test"}}, {"hashtag": {"name": "python"}}],
             }
         }
 
@@ -64,8 +63,8 @@ class TestCreateDraft:
             assert article.id == "123456"
             assert article.title == "Test Article"
             assert article.status == ArticleStatus.DRAFT
-            assert "test" in article.tags
-            assert "python" in article.tags
+            # Issue #321: the creation response has no tags (create_note_with_tags.json)
+            assert article.tags == []
             # create_draft calls POST twice: /v1/text_notes and /v1/text_notes/draft_save
             assert mock_client.post.call_count == 2
 
@@ -85,7 +84,6 @@ class TestCreateDraft:
                 "name": "Test",
                 "body": "<p><strong>Bold</strong> and <em>italic</em></p>\n",
                 "status": "draft",
-                "hashtags": [],
             }
         }
 
@@ -280,7 +278,6 @@ class TestCreateDraftWithEmbeds:
                 "name": "Article with YouTube",
                 "body": "",
                 "status": "draft",
-                "hashtags": [],
             }
         }
 

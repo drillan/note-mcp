@@ -201,15 +201,9 @@ class TestGetArticleRawHtmlDeletedArticle:
         Issue #209: When API returns status='deleted', the function should
         raise NoteAPIError with ARTICLE_NOT_FOUND code.
         """
-        mock_api_response = {
-            "data": {
-                "id": 123456,
-                "key": "n123abc",
-                "status": "deleted",
-                "name": "Deleted Article",
-                "body": "",
-            }
-        }
+        # Recorded from the dev account on 2026-12-01 (Issue #321): a draft was
+        # created, deleted, then fetched; hashtag_notes is still sent
+        mock_api_response = load_note_response("note_detail_deleted.json")
 
         with patch_api_client() as mock_client_class:
             mock_client = AsyncMock()
@@ -284,16 +278,8 @@ class TestGetArticleViaApiDeletedArticle:
         Issue #209: When API returns status='deleted', the function should
         raise NoteAPIError with ARTICLE_NOT_FOUND code.
         """
-        # Mock API response for a deleted article
-        mock_api_response = {
-            "data": {
-                "id": 123456,
-                "key": "n123abc",
-                "status": "deleted",
-                "name": "Deleted Article",
-                "body": "",
-            }
-        }
+        # Recorded response for a deleted article (note_detail_deleted.json)
+        mock_api_response = load_note_response("note_detail_deleted.json")
 
         with patch_api_client() as mock_client_class:
             mock_client = AsyncMock()

@@ -168,8 +168,8 @@ async def note_create_draft(
 
     article = await create_draft(session, article_input)
 
-    tag_info = f"、タグ: {', '.join(article.tags)}" if article.tags else ""
-    lines = [f"下書きを作成しました。ID: {article.id}、キー: {article.key}{tag_info}"]
+    # No tags here: the creation response does not return them (Issue #321)
+    lines = [f"下書きを作成しました。ID: {article.id}、キー: {article.key}"]
     return "\n".join([*lines, *_failed_embed_lines(article.failed_embed_urls)])
 
 

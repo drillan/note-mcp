@@ -40,6 +40,7 @@ class TestPublishArticle:
                 "name": "Published Article",
                 "body": "",
                 "status": "draft",
+                "hashtag_notes": [],
             }
         }
 
@@ -119,7 +120,9 @@ class TestPublishArticle:
                 "name": "New Published Article",
                 "body": "<h1>Hello</h1>\n<p>Content here.</p>\n",
                 "status": "published",
-                "hashtags": [{"hashtag": {"name": "test"}}],
+                # POST /v3/notes is read as GET /v3/notes (NoteDetail); it is not
+                # recorded (Issue #322), so this follows note_detail_published.json
+                "hashtag_notes": [{"hashtag": {"name": "#test"}}],
                 "note_url": "https://note.com/testuser/n/n789",
             }
         }
@@ -182,6 +185,7 @@ class TestPublishArticle:
                 "name": "Test Article",
                 "body": "",
                 "status": "draft",
+                "hashtag_notes": [],
             }
         }
 
@@ -222,6 +226,7 @@ class TestPublishArticle:
                 "name": "Test Article",
                 "body": "",
                 "status": "draft",
+                "hashtag_notes": [],
             }
         }
 
@@ -262,6 +267,7 @@ class TestPublishArticle:
                 "name": "Published Article with Tags",
                 "body": "",
                 "status": "draft",
+                "hashtag_notes": [],
                 "note_draft": {"body": "<p>Content</p>"},
             }
         }
@@ -349,6 +355,7 @@ class TestPublishArticle:
                 "name": "Published Article",
                 "body": "",
                 "status": "draft",
+                "hashtag_notes": [],
             }
         }
 
@@ -442,6 +449,7 @@ class TestPublishTitle:
                     "id": 123456,
                     "key": "n1234567890ab",
                     "status": "published",
+                    "hashtag_notes": [],
                     "name": "Old Published Title",
                     "body": "<p>old body</p>",
                     "note_draft": {"name": "New Draft Title", "body": "<p>new body</p>"},
@@ -472,6 +480,7 @@ class TestPublishTitle:
                     "id": 123456,
                     "key": "n1234567890ab",
                     "status": "draft",
+                    "hashtag_notes": [],
                     "name": "",
                     "body": "",
                     "note_draft": {"name": None, "body": "<p>Content</p>"},
