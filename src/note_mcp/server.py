@@ -30,7 +30,7 @@ from note_mcp.utils.cleanup import CloseStep, close_all
 from note_mcp.utils.file_parser import parse_markdown_file, replace_local_image_path
 
 
-def _exit_close_steps() -> list[CloseStep]:
+def exit_close_steps() -> list[CloseStep]:
     """The resources the server closes when it stops: the browser, then the capture session."""
     return [
         ("Closing the browser", BrowserManager.get_instance().close),
@@ -62,9 +62,9 @@ async def close_resources_on_exit(server: FastMCP[Any]) -> AsyncIterator[None]:
     try:
         yield None
     except BaseException as server_error:
-        await close_all(_exit_close_steps(), error=server_error)
+        await close_all(exit_close_steps(), error=server_error)
         raise
-    await close_all(_exit_close_steps())
+    await close_all(exit_close_steps())
 
 
 # Create MCP server instance

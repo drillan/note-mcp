@@ -107,7 +107,7 @@ Capture session stopped
 
 **MCP サーバーの停止時**
 
-キャプチャ中に MCP サーバーが止まると（クライアントが stdio を閉じたとき、Ctrl-C、HTTP サーバーの停止）、サーバーの lifespan の終わりで `investigator_stop_capture` と同じようにブラウザを閉じ、プロキシを停止します。`.flow` ファイルは残ります。SIGTERM・SIGKILL でプロセスが終わったときは lifespan の終わりが走らないため、閉じません（SIGTERM は Issue #363）。
+キャプチャ中に MCP サーバーが止まると（クライアントが stdio を閉じたとき、HTTP サーバーの停止、SIGTERM）、`investigator_stop_capture` と同じようにブラウザを閉じ、プロキシを停止します。`.flow` ファイルは残ります。SIGTERM のときは閉じてから SIGTERM で終わり（終了コード 143）、閉じる処理が止まったら 2 回目の SIGTERM で終わります。ただし `--http` で起動したときは 2 回目の SIGTERM が効かないことがあり、SIGKILL で終わらせます。stdio で起動したサーバーは Ctrl-C を受けても stdin が閉じるまで終わらず、閉じません（Issue #369）。SIGKILL で終わったときも閉じません。
 
 ---
 
