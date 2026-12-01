@@ -4,15 +4,13 @@ note-mcpはPlaywrightを使用したブラウザ自動化により、note.comの
 
 ## 概要
 
-一部の機能（ログイン、画像挿入、下書き作成）はAPIだけでは実現できないため、Chromiumブラウザを自動操作します。
+ログインとプレビュー表示だけ、Chromiumブラウザを自動操作します。下書きの作成・更新、画像の挿入、公開などの記事の操作はAPIだけで行い、ブラウザを使いません。
 
 ### ブラウザ自動化が必要な機能
 
 | 機能 | 理由 |
 |------|------|
 | ログイン | 認証Cookieの取得 |
-| 下書き作成 | ProseMirrorエディタへの入力 |
-| 画像挿入 | エディタの「画像を追加」機能 |
 | プレビュー表示 | 記事のブラウザ表示 |
 
 ## Playwrightセットアップ
@@ -42,19 +40,20 @@ uv run playwright install-deps chromium
 
 ## 表示モード
 
-### Headed（デフォルト）
+ブラウザウィンドウを表示するか（headed）表示しないか（headless）は、操作によって決まります。
 
-デフォルトでは、ブラウザウィンドウが表示されます。ログイン操作やデバッグに便利です。
+| 操作 | 表示モード |
+|------|-----------|
+| ログイン | 常に headed。ユーザーが手動でログイン情報を入力するため、環境変数にかかわらずブラウザウィンドウを表示する |
+| プレビュー表示 | 環境変数 `NOTE_MCP_TEST_HEADLESS` に従う。未設定または `false` 以外なら headless、`false` なら headed |
 
-### Headless
+ブラウザは操作の間で使い回すため、すでにブラウザが開いているときは、そのブラウザの表示モードのままになります。ログインはそのとき開いているブラウザを閉じてから、headed で開き直します。
 
-ヘッドレスモードでは、ブラウザウィンドウを表示せずにバックグラウンドで操作します。
+ブラウザウィンドウを表示してプレビューを確かめるときは、MCPサーバーを起動する前に設定します：
 
 ```bash
-export NOTE_MCP_HEADLESS=true
+export NOTE_MCP_TEST_HEADLESS=false
 ```
-
-**注意**: ログイン操作ではユーザーが手動でログイン情報を入力する必要があるため、headedモードが推奨されます。
 
 ## ブラウザ管理
 
@@ -88,26 +87,6 @@ Playwright
 3. 認証Cookie取得を待機（最大5分）
 4. Cookieをセキュアストレージに保存
 5. ブラウザを閉じる
-
-### 下書き作成
-
-1. note.comの新規記事作成ページを開く
-2. タイトルを入力
-3. 本文をMarkdown形式で入力
-4. ProseMirrorがMarkdownをHTMLに変換
-5. タグを追加（指定時）
-6. 下書きを保存
-7. ブラウザを閉じる
-
-### 画像挿入
-
-1. 記事の編集ページを開く
-2. エディタ末尾に移動
-3. 「画像を追加」ボタンをクリック
-4. ファイル選択ダイアログで画像を選択
-5. キャプションを入力（指定時）
-6. 保存を確認
-7. ブラウザを閉じる
 
 ### プレビュー表示
 
@@ -143,25 +122,21 @@ uv run playwright install-deps chromium
 
 ### Headlessモードでの問題
 
-一部の操作はheadlessモードで問題が発生する場合があります：
+プレビュー表示がheadlessモードで期待どおりに動かないときは、headedモードに切り替えて画面を確かめます：
 
 ```bash
-# headedモードに切り替え
-unset NOTE_MCP_HEADLESS
-# または
-export NOTE_MCP_HEADLESS=false
+export NOTE_MCP_TEST_HEADLESS=false
 ```
 
 ## Docker環境
 
-Docker環境ではheadlessモードを使用し、追加設定が必要です：
+Docker環境ではOSのセキュアストレージを使えないため、ファイルベースのセッション管理を使います。プレビュー表示は既定でheadlessモードで動くので、表示モードの設定は要りません：
 
 ```yaml
 # docker-compose.yml
 services:
   note-mcp:
     environment:
-      - NOTE_MCP_HEADLESS=true
       - USE_FILE_SESSION=1
 ```
 
