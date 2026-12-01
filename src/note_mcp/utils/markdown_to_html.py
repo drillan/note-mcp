@@ -5,8 +5,7 @@ Uses markdown-it-py for CommonMark-compliant conversion.
 
 import re
 import uuid
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 
 from markdown_it import MarkdownIt
 from markdown_it.renderer import RendererHTML
@@ -33,6 +32,17 @@ _TOC_TOKEN_TYPE = "table_of_contents"
 _TOC_ELEMENT = "<table-of-contents></table-of-contents>\n"
 # Key in the markdown-it env telling that the first [TOC] has been emitted
 _TOC_SEEN_ENV_KEY = "note_mcp_toc_seen"
+# Stock notation (Issue #216), a whole source line starting at column 0,
+# matched by the markdown-it block rule _block_embed (Issue #333) and
+# embedded as the noteマネー URL:
+# Japanese stocks: ^5243 (4-5 digit security code)
+_STOCK_JP_LINE_PATTERN = re.compile(r"\^(\d{4,5})")
+_STOCK_JP_URL = "https://money.note.com/companies/{}"
+# US stocks: $GOOG (uppercase ticker)
+_STOCK_US_LINE_PATTERN = re.compile(r"\$([A-Z]+)")
+_STOCK_US_URL = "https://money.note.com/us-companies/{}"
+# A URL alone on a source line; embedded when get_embed_service knows it
+_URL_LINE_PATTERN = re.compile(r"https?://\S+")
 # Block rules whose content a block notation line ends, as an hr line does
 _BLOCK_NOTATION_TERMINATES = ["paragraph", "reference", "blockquote", "list"]
 
@@ -78,12 +88,6 @@ _CITATION_URL_PATTERN = re.compile(r"^(.+?)\s+\((\S+)\)\s*$")
 # Pattern to find URLs that are alone on a line (potential embed URLs)
 _STANDALONE_URL_PATTERN = re.compile(r"^(https?://\S+)$", re.MULTILINE)
 
-# Stock notation patterns (Issue #216)
-# Japanese stocks: ^5243 (4-5 digit security code) - must be alone on a line
-_STOCK_JP_PATTERN = re.compile(r"^\^(\d{4,5})$", re.MULTILINE)
-# US stocks: $GOOG (uppercase ticker) - must be alone on a line
-_STOCK_US_PATTERN = re.compile(r"^\$([A-Z]+)$", re.MULTILINE)
-
 # Pattern to match <p> content inside blockquotes (for html_transformer)
 _P_IN_BLOCKQUOTE_PATTERN = re.compile(
     r"(<blockquote[^>]*>.*?)(<p[^>]*>)(.*?)(</p>)(.*?</blockquote>)",
@@ -95,43 +99,6 @@ _BLOCKQUOTE_FIGURE_PATTERN = re.compile(
     r"<blockquote[^>]*>(.*?)</blockquote>",
     re.DOTALL | re.IGNORECASE,
 )
-
-
-@contextmanager
-def _protect_code_blocks(content: str, prefix: str = "CODE_BLOCK") -> Iterator[tuple[str, list[tuple[str, str]]]]:
-    """Context manager for protecting code blocks during content processing.
-
-    Temporarily replaces fenced (```) and inline (`) code blocks with placeholders.
-    This prevents code block content from being processed by other transformations.
-
-    Args:
-        content: Content to protect code blocks in.
-        prefix: Prefix for placeholder names. Use unique prefixes to avoid conflicts.
-
-    Yields:
-        Tuple of (protected_content, code_blocks_list) where:
-        - protected_content: Content with code blocks replaced by placeholders
-        - code_blocks_list: List of (placeholder, original_code) tuples for restoration
-
-    Example:
-        with _protect_code_blocks(content, "STOCK") as (protected, blocks):
-            # Process the protected content (reassign to protected)
-            protected = some_pattern.sub(replacement, protected)
-        return _restore_code_blocks(protected, blocks)
-    """
-    code_blocks: list[tuple[str, str]] = []
-
-    def protect(match: re.Match[str]) -> str:
-        placeholder = f"__{prefix}_{len(code_blocks)}__"
-        code_blocks.append((placeholder, match.group(0)))
-        return placeholder
-
-    # Protect fenced code blocks first (```)
-    protected = re.sub(r"```[\s\S]*?```", protect, content)
-    # Then protect inline code (`)
-    protected = re.sub(r"`[^`]+`", protect, protected)
-
-    yield protected, code_blocks
 
 
 def html_transformer(
@@ -162,61 +129,6 @@ def html_transformer(
         return pattern.sub(transformer, html)
 
     return transform
-
-
-def _restore_code_blocks(content: str, blocks: list[tuple[str, str]]) -> str:
-    """Restore code blocks from placeholders.
-
-    Args:
-        content: Content with placeholders.
-        blocks: List of (placeholder, original) tuples from _protect_code_blocks.
-
-    Returns:
-        Content with placeholders replaced by original code blocks.
-    """
-    for placeholder, original in blocks:
-        content = content.replace(placeholder, original)
-    return content
-
-
-def protected_content_transformer(
-    prefix: str,
-) -> Callable[[Callable[[str], str]], Callable[[str], str]]:
-    """Create a decorator that protects code blocks during transformation.
-
-    This Higher-Order Function reduces code duplication for pattern-based
-    Markdown transformations that need to preserve code blocks.
-
-    The decorator:
-    1. Protects fenced (```) and inline (`) code blocks with placeholders
-    2. Applies the transformation function
-    3. Restores the original code blocks
-
-    Args:
-        prefix: Unique prefix for placeholders (e.g., "STOCK").
-                Use unique prefixes to avoid conflicts between transformations.
-
-    Returns:
-        Decorator function that wraps a transformation function.
-
-    Example:
-        >>> @protected_content_transformer("STOCK")
-        ... def convert_stock(content: str) -> str:
-        ...     return pattern.sub(replacement, content)
-        >>> convert_stock("text with `^5243` in code")  # code block preserved
-    """
-    import functools
-
-    def decorator(transform: Callable[[str], str]) -> Callable[[str], str]:
-        @functools.wraps(transform)
-        def wrapper(content: str) -> str:
-            with _protect_code_blocks(content, prefix) as (protected, blocks):
-                result = transform(protected)
-            return _restore_code_blocks(result, blocks)
-
-        return wrapper
-
-    return decorator
 
 
 def has_embed_url(content: str) -> bool:
@@ -337,31 +249,6 @@ def _extract_citation(blockquote_content: str) -> tuple[str, str]:
         figcaption_html = citation_text
 
     return modified_content, figcaption_html
-
-
-@protected_content_transformer("STOCK")
-def _convert_stock_notation(content: str) -> str:
-    """Convert stock notation to noteマネー URLs.
-
-    Converts stock notation markers BEFORE markdown conversion:
-    - ^5243 (Japanese stock) → https://money.note.com/companies/5243
-    - $GOOG (US stock) → https://money.note.com/us-companies/GOOG
-
-    Only converts notations that are alone on a line.
-    Code blocks are protected from conversion via decorator.
-
-    Issue #216: Support stock chart embedding via notation.
-
-    Args:
-        content: Markdown content with stock notations
-
-    Returns:
-        Content with stock notations converted to URLs
-    """
-    # Japanese stocks: ^5243 → https://money.note.com/companies/5243
-    content = _STOCK_JP_PATTERN.sub(r"https://money.note.com/companies/\1", content)
-    # US stocks: $GOOG → https://money.note.com/us-companies/GOOG
-    return _STOCK_US_PATTERN.sub(r"https://money.note.com/us-companies/\1", content)
 
 
 def _wrap_li_content_in_p(html: str) -> str:
@@ -613,21 +500,45 @@ def _convert_code_blocks_to_note_format(html: str) -> str:
     return result
 
 
+def _column_zero_line(state: StateBlock, line_number: int) -> str | None:
+    """The source line when its content starts at column 0, else None.
+
+    Column 0 is the scope of the line notations: not indented, not inside a
+    list item or after ">".
+    """
+    pos = state.bMarks[line_number] + state.tShift[line_number]
+    if pos > 0 and state.src[pos - 1] != "\n":
+        return None
+    return state.src[pos : state.eMarks[line_number]]
+
+
+def _push_paragraph(state: StateBlock, start_line: int, content: str, style: str | None = None) -> None:
+    """Push a paragraph of the one source line start_line holding content."""
+    state.line = start_line + 1
+    paragraph_open = state.push("paragraph_open", "p", 1)
+    paragraph_open.map = [start_line, state.line]
+    if style is not None:
+        paragraph_open.attrSet("style", style)
+    inline = state.push("inline", "", 0)
+    inline.content = content
+    inline.map = [start_line, state.line]
+    inline.children = []
+    state.push("paragraph_close", "p", -1)
+
+
 def _block_notation(state: StateBlock, start_line: int, end_line: int, silent: bool) -> bool:
     """markdown-it block rule for [TOC] and text alignment lines.
 
-    Matches a line whose content starts at column 0 of the source, the scope
-    of the notations: not indented, not inside a list item or after ">".
-    Registered with _BLOCK_NOTATION_TERMINATES, so the line also ends a
-    paragraph, list or blockquote right before it instead of joining it as a
-    lazy continuation line (Issue #330). Code and HTML blocks never reach it.
+    Matches a line starting at column 0 (_column_zero_line). Registered with
+    _BLOCK_NOTATION_TERMINATES, so the line also ends a paragraph, list or
+    blockquote right before it instead of joining it as a lazy continuation
+    line (Issue #330). Code and HTML blocks never reach it.
 
     Only the first [TOC] becomes a table of contents; later ones are removed.
     """
-    pos = state.bMarks[start_line] + state.tShift[start_line]
-    if pos > 0 and state.src[pos - 1] != "\n":
+    line = _column_zero_line(state, start_line)
+    if line is None:
         return False
-    line = state.src[pos : state.eMarks[start_line]]
 
     if _TOC_LINE_PATTERN.fullmatch(line):
         if silent:
@@ -643,20 +554,44 @@ def _block_notation(state: StateBlock, start_line: int, end_line: int, silent: b
         match = pattern.fullmatch(line)
         if match is None:
             continue
-        if silent:
-            return True
-        state.line = start_line + 1
-        paragraph_open = state.push("paragraph_open", "p", 1)
-        paragraph_open.map = [start_line, state.line]
-        paragraph_open.attrSet("style", f"text-align: {alignment}")
-        inline = state.push("inline", "", 0)
-        inline.content = match.group(1)
-        inline.map = [start_line, state.line]
-        inline.children = []
-        state.push("paragraph_close", "p", -1)
+        if not silent:
+            _push_paragraph(state, start_line, match.group(1), f"text-align: {alignment}")
         return True
 
     return False
+
+
+def _embed_url_of_line(line: str) -> str | None:
+    """The URL to embed for a stock notation or embed URL line, else None."""
+    if match := _STOCK_JP_LINE_PATTERN.fullmatch(line):
+        return _STOCK_JP_URL.format(match.group(1))
+    if match := _STOCK_US_LINE_PATTERN.fullmatch(line):
+        return _STOCK_US_URL.format(match.group(1))
+    if _URL_LINE_PATTERN.fullmatch(line) and get_embed_service(line) is not None:
+        return line
+    return None
+
+
+def _block_embed(state: StateBlock, start_line: int, end_line: int, silent: bool) -> bool:
+    """markdown-it block rule for stock notation and embed URL lines.
+
+    Matches a line starting at column 0 (_column_zero_line) that is a stock
+    notation (^5243, $GOOG) or a URL get_embed_service knows, and makes it a
+    paragraph of the URL alone, which _convert_standalone_embed_urls turns
+    into the embed. Registered with _BLOCK_NOTATION_TERMINATES like
+    _block_notation, so the line ends a paragraph, list or blockquote right
+    before it (Issue #333). Code and HTML blocks never reach it, so stock
+    notation inside them stays text.
+    """
+    line = _column_zero_line(state, start_line)
+    if line is None:
+        return False
+    url = _embed_url_of_line(line)
+    if url is None:
+        return False
+    if not silent:
+        _push_paragraph(state, start_line, url)
+    return True
 
 
 def _render_table_of_contents(
@@ -667,10 +602,11 @@ def _render_table_of_contents(
 
 
 def _create_markdown_parser() -> MarkdownIt:
-    """CommonMark parser with strikethrough and the [TOC] and alignment notations."""
+    """CommonMark parser with strikethrough, the [TOC] and alignment notations and embed lines."""
     md = MarkdownIt().enable("strikethrough")
-    # Before lheading, so "[TOC]" followed by "===" is not a setext heading
+    # Before lheading, so a notation or embed line followed by "===" is not a setext heading
     md.block.ruler.before("lheading", "block_notation", _block_notation, {"alt": _BLOCK_NOTATION_TERMINATES})
+    md.block.ruler.before("lheading", "block_embed", _block_embed, {"alt": _BLOCK_NOTATION_TERMINATES})
     md.add_render_rule(_TOC_TOKEN_TYPE, _render_table_of_contents)
     return md
 
@@ -694,11 +630,8 @@ def markdown_to_html(content: str) -> str:
     if not content or not content.strip():
         return ""
 
-    # 1. Convert stock notation to URLs (Issue #216)
-    # Must be before markdown conversion so URLs can be processed as embeds
-    content = _convert_stock_notation(content)
-
-    # 2. Markdown conversion, including [TOC] and text alignment (Issue #330)
+    # Markdown conversion, including [TOC] and text alignment (Issue #330)
+    # and stock notation and embed URL lines (Issue #333)
     result: str = _create_markdown_parser().render(content)
 
     # Convert images to note.com format
