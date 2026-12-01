@@ -41,6 +41,8 @@ export NOTE_PASSWORD=your_password
 
 **注意**: 自動ログイン中にreCAPTCHAや二段階認証（2FA）が検出された場合、`LoginError`例外が発生します。この場合は手動でログインし、セッションを保存してください。
 
+(loginerror-exception)=
+
 #### LoginError例外
 
 自動ログイン時に以下の状況で`LoginError`例外が発生します：

@@ -334,7 +334,7 @@ sudo apt install libsecret-1-0
 
 ## Requirements
 
-- Python 3.11+
+- Python 3.13+
 - デスクトップ環境（Playwrightが動作する環境）
 - note.comアカウント
 
