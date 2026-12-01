@@ -335,6 +335,7 @@ class TestBrowserManagerCleanup:
 
         assert exc_info.value is browser_error
         assert any("ValueError: playwright stop failed" in note for note in exc_info.value.__notes__)
+        assert exc_info.value.__notes__ == ["Stopping Playwright also failed: ValueError: playwright stop failed"]
         self._assert_forgotten()
 
     @pytest.mark.asyncio
@@ -356,34 +357,3 @@ class TestBrowserManagerCleanup:
 
         assert page is new_page
         new_pw.chromium.launch.assert_awaited_once_with(headless=True)
-
-
-class TestCloseBrowserAfterFailure:
-    """元の例外があるときの閉じる処理は、閉じる失敗を元の例外に添える（Issue #351）."""
-
-    @pytest.mark.asyncio
-    async def test_close_failure_is_noted_on_the_original_error(self, caplog: pytest.LogCaptureFixture) -> None:
-        from note_mcp.browser.manager import close_browser_after_failure
-
-        original = TimeoutError("login timed out")
-        manager = MagicMock()
-        manager.close = AsyncMock(side_effect=RuntimeError("browser close failed"))
-
-        await close_browser_after_failure(manager, original)
-
-        manager.close.assert_awaited_once()
-        assert any("RuntimeError: browser close failed" in note for note in original.__notes__)
-        assert "browser close failed" in caplog.text
-
-    @pytest.mark.asyncio
-    async def test_successful_close_adds_no_note(self) -> None:
-        from note_mcp.browser.manager import close_browser_after_failure
-
-        original = TimeoutError("login timed out")
-        manager = MagicMock()
-        manager.close = AsyncMock()
-
-        await close_browser_after_failure(manager, original)
-
-        manager.close.assert_awaited_once()
-        assert not hasattr(original, "__notes__")

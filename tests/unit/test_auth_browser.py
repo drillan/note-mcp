@@ -382,7 +382,9 @@ class TestLoginCloseFailure:
             await login_with_browser(timeout=1, credentials=(_EMAIL, _PASSWORD))
 
     @pytest.mark.asyncio
-    async def test_failed_login_keeps_its_error_and_notes_the_close_failure(self) -> None:
+    async def test_failed_login_keeps_its_error_and_notes_the_close_failure(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
         from note_mcp.models import ErrorCode
 
         login_error = NoteAPIError(code=ErrorCode.API_ERROR, message="ユーザー情報の取得に失敗しました（HTTP 500）")
@@ -394,6 +396,8 @@ class TestLoginCloseFailure:
 
         assert exc_info.value is login_error
         assert any("RuntimeError: browser close failed" in note for note in exc_info.value.__notes__)
+        assert exc_info.value.__notes__ == ["Closing the browser also failed: RuntimeError: browser close failed"]
+        assert "RuntimeError: browser close failed" in caplog.text
 
     @pytest.mark.asyncio
     async def test_successful_login_raises_the_close_failure(self) -> None:

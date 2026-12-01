@@ -135,6 +135,8 @@ close_resources_on_exit (server.py の lifespan)
 
 閉じる処理は `utils/cleanup.py` の `close_all` で順に実行します。途中で失敗しても残りを閉じ、最初の失敗を送出し、2 つ目以降はその例外の note に足します。サーバー自体が例外で止まったときは、その例外を送出し、閉じる処理の失敗はすべてその例外の note に足します。
 
+ほかの処理が失敗した後の片付けも同じ形です。ログインの失敗の後にブラウザを閉じるとき（`login_with_browser`）と、キャプチャのセッションの開始の失敗の後に閉じるとき（`CaptureSessionManager.get_or_create`）は、`close_all` に元の例外を渡します。mitmdump の起動の失敗の後に止める処理（`ProxyManager.start`）は同期の処理なので、1 つの片付けを実行する同期の関数 `close_noting_failure` を使います。どちらも元の例外を送出し、片付けの失敗は `<片付けの内容> also failed: <例外の型>: <内容>` の note とログ（`<片付けの内容> failed`）に残します。
+
 ### Markdown変換
 
 note.comエディタ（ProseMirror）向けにMarkdownをHTMLに変換します。

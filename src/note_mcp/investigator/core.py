@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, ClassVar
 
-from note_mcp.utils.cleanup import CloseStep, close_all
+from note_mcp.utils.cleanup import CloseStep, close_all, close_noting_failure
 
 if TYPE_CHECKING:
     from playwright.async_api import Browser, BrowserContext, Page, Playwright
@@ -136,15 +136,7 @@ class ProxyManager:
             )
             self._wait_until_accepting(self.process)
         except BaseException as start_error:
-            try:
-                self.stop()
-            except Exception as stop_error:
-                # Not raised in place of start_error: the caller needs why the start failed;
-                # the stop failure is attached to it
-                logger.exception("Failed to stop mitmdump after its start failed")
-                start_error.add_note(
-                    f"Stopping mitmdump after the failed start also failed: {type(stop_error).__name__}: {stop_error}"
-                )
+            close_noting_failure("Stopping mitmdump after the failed start", self.stop, start_error)
             raise
 
     def _wait_until_accepting(self, process: subprocess.Popen[bytes]) -> None:
@@ -615,23 +607,6 @@ def _capture_data_dir() -> Path:
     return Path(value)
 
 
-async def _close_after_failed_start(session: CaptureSession, start_error: BaseException) -> None:
-    """Close a session whose start failed, keeping start_error as the error to raise.
-
-    Args:
-        session: Session whose start raised.
-        start_error: Exception raised by start.
-    """
-    try:
-        await session.close()
-    except Exception as close_error:
-        # Not raised in place of start_error: the caller needs why the start failed, so the close failure is attached
-        logger.exception("Failed to close the capture session after its start failed")
-        start_error.add_note(
-            f"Closing the session after the failed start also failed: {type(close_error).__name__}: {close_error}"
-        )
-
-
 class CaptureSessionManager:
     """Singleton manager for sharing CaptureSession across MCP tools.
 
@@ -679,7 +654,7 @@ class CaptureSessionManager:
                     )
                 except BaseException as start_error:
                     # Includes CancelledError: the proxy and browser started so far must not outlive the request
-                    await _close_after_failed_start(session, start_error)
+                    await close_all([("Closing the session after the failed start", session.close)], error=start_error)
                     raise
                 cls._instance = session
                 cls._domain = domain

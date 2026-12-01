@@ -474,7 +474,8 @@ class TestProxyStart:
 
         notes = getattr(exc_info.value, "__notes__", [])
         assert any("OSError: terminate failed" in note for note in notes)
-        assert "Failed to stop mitmdump after its start failed" in caplog.text
+        assert notes == ["Stopping mitmdump after the failed start also failed: OSError: terminate failed"]
+        assert "Stopping mitmdump after the failed start failed" in caplog.text
 
 
 class TestCaptureSessionStartUsesProxyCheck:

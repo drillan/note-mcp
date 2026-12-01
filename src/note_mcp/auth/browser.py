@@ -17,8 +17,9 @@ from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 from note_mcp.api.responses import CurrentUser, CurrentUserResponse, extract_note_error, parse_response
 from note_mcp.auth.session import SessionManager
-from note_mcp.browser.manager import BrowserManager, close_browser_after_failure
+from note_mcp.browser.manager import BrowserManager
 from note_mcp.models import ErrorCode, LoginError, NoteAPIError, Session
+from note_mcp.utils.cleanup import close_all
 
 if TYPE_CHECKING:
     from playwright.async_api import Page
@@ -260,7 +261,7 @@ async def login_with_browser(
         session = await _login_in_new_browser(manager, timeout, credentials)
     except BaseException as login_error:
         logger.info("Closing login browser...")
-        await close_browser_after_failure(manager, login_error)
+        await close_all([("Closing the browser", manager.close)], error=login_error)
         raise
     logger.info("Closing login browser...")
     await manager.close()
