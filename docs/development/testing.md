@@ -256,29 +256,19 @@ WARNING - Attempt 2 failed: TimeoutError. Retrying in 2.0s...
 
 ## MCPツールテスト
 
-MCPツールテストは、note-mcpが提供する17個のMCPツールの動作を検証するE2Eテストです。
+MCPツールテスト（`tests/e2e/test_mcp_tools.py`）は、MCP ツールの関数を直接呼び、開発用アカウントの note.com で動かす E2E テストです。どのクラスがどのツールを呼ぶかは[テストクラス](#mcp-tool-test-classes)の表にあります。
 
-### 対象ツール
+### 対象外のツール
 
-| カテゴリ | ツール | 説明 |
-|----------|--------|------|
-| 認証フロー | `note_login` | ブラウザでnote.comにログイン |
-| | `note_check_auth` | 認証状態を確認 |
-| | `note_logout` | セッションをクリア |
-| | `note_set_username` | ユーザー名を設定 |
-| 記事CRUD | `note_create_draft` | 下書き記事を作成 |
-| | `note_get_article` | 記事の内容を取得 |
-| | `note_update_article` | 記事を更新 |
-| | `note_publish_article` | 記事を公開 |
-| | `note_list_articles` | 記事一覧を取得 |
-| | `note_create_from_file` | ファイルから記事を作成 |
-| | `note_delete_draft` | 下書きを削除 |
-| | `note_delete_all_drafts` | 全下書きを削除 |
-| 画像操作 | `note_upload_eyecatch` | アイキャッチ画像をアップロード |
-| | `note_upload_body_image` | 本文用画像をアップロード |
-| | `note_insert_body_image` | 画像を記事に挿入 |
-| プレビュー | `note_show_preview` | 記事のプレビューを表示 |
-| | `note_get_preview_html` | プレビューHTMLを取得 |
+note-mcp の 17 個の MCP ツールのうち、次のツールは `test_mcp_tools.py` では呼びません。
+
+| ツール | e2e での扱い |
+|---|---|
+| `note_create_from_file` | `tests/e2e/test_create_from_file.py` が呼ぶ（[ファイルベース記事作成テスト](#file-based-article-tests)） |
+| `note_login` | e2e では呼ばない。ブラウザでのログインが要る |
+| `note_get_preview_html` | e2e では呼ばない。中で使う `get_preview_html`（`note_mcp.api.preview`）は fixture `preview_html` と `tests/e2e/test_markdown_conversion.py` が呼ぶ |
+| `note_publish_article` | e2e では呼ばない。呼ぶと記事が公開される |
+| `note_delete_all_drafts` | e2e では呼ばない。`confirm=true` で呼ぶと、アカウントのすべての下書きが削除される |
 
 ### MCPツールテストの実行
 
@@ -295,6 +285,8 @@ scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v -k 'test_mcp
 # 画像操作とプレビューのテストのみ
 scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v -k 'test_mcp_tools and TestImageAndPreview'
 ```
+
+(mcp-tool-test-classes)=
 
 ### テストクラス
 
