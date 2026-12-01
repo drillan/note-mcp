@@ -411,3 +411,27 @@ class TestNoteListToArticle:
         article = parse_response(NoteListResponse, body, OPERATION).data.notes[0].to_article()
 
         assert article.title == "Draft"
+
+    def test_title_prefers_note_draft(self) -> None:
+        # Issue #319: the draft edits' title, as NoteDetail.draft_title()
+        body = _fixture("note_list.json")
+        notes = parse_response(NoteListResponse, body, OPERATION).data.notes
+        item = next(note for note in notes if note.key == "n65f7c5929080")
+        recorded = next(note for note in body["data"]["notes"] if note["key"] == "n65f7c5929080")
+        assert recorded["name"] != recorded["noteDraft"]["name"]
+
+        assert item.to_article().title == recorded["noteDraft"]["name"]
+
+    @pytest.mark.parametrize("note_draft", [None, {"name": None}, {"name": ""}])
+    def test_title_without_draft_name_uses_name(self, note_draft: dict[str, object] | None) -> None:
+        body = {
+            "data": {
+                "notes": [{"id": 1, "key": "n1", "status": "draft", "name": "Title", "noteDraft": note_draft}],
+                "totalCount": 1,
+                "isLastPage": True,
+            }
+        }
+
+        article = parse_response(NoteListResponse, body, OPERATION).data.notes[0].to_article()
+
+        assert article.title == "Title"

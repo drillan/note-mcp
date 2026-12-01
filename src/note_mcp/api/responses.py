@@ -134,6 +134,17 @@ class NoteDraft(_Contract):
     body: str | None = None
 
 
+def _draft_title(note_draft: NoteDraft | None, name: str | None) -> str:
+    """Return the draft's title, or the article's title when the draft has none.
+
+    A published article with draft edits keeps the published title in `name`
+    and the edited one in the draft (Issue #261, #319).
+    """
+    if note_draft and note_draft.name:
+        return note_draft.name
+    return name or ""
+
+
 class NoteDetail(_Contract):
     """GET /v3/notes/{key} (also POST /v3/notes)."""
 
@@ -154,9 +165,7 @@ class NoteDetail(_Contract):
         Issue #261: a published article with draft edits keeps the published
         title in `name`, so the draft's title wins, as in draft_body().
         """
-        if self.note_draft and self.note_draft.name:
-            return self.note_draft.name
-        return self.name or ""
+        return _draft_title(self.note_draft, self.name)
 
     def draft_body(self) -> str:
         """Return the draft body, or the article body when there is no draft body.
@@ -248,12 +257,12 @@ class NoteListItem(_Contract):
     note_draft: NoteDraft | None = Field(default=None, alias="noteDraft")
 
     def title(self) -> str:
-        """Return the title, taking the draft's title when the article has none."""
-        if self.name:
-            return self.name
-        if self.note_draft and self.note_draft.name:
-            return self.note_draft.name
-        return ""
+        """Return the draft's title, or the article's title when the draft has none.
+
+        Issue #319: as NoteDetail.draft_title(), so the list shows the title
+        that get_article returns and note_publish_article publishes.
+        """
+        return _draft_title(self.note_draft, self.name)
 
     def to_article(self) -> Article:
         return Article(

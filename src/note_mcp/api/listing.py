@@ -44,7 +44,8 @@ async def list_articles(
         limit: Number of articles per page (max 10)
 
     Returns:
-        ArticleListResult containing articles and pagination info
+        ArticleListResult containing articles and pagination info. A title
+        is the draft's title when the draft has one (Issue #319).
 
     Raises:
         NoteAPIError: If API request fails
