@@ -239,7 +239,7 @@ class TestToolSchemas:
         assert "properties" in schema
 
         # Exact properties match
-        expected_properties = {"file_path", "note_id"}
+        expected_properties = {"file_path"}
         actual_properties = set(schema.get("properties", {}).keys())
         assert actual_properties == expected_properties, (
             f"Schema mismatch: "
@@ -248,7 +248,7 @@ class TestToolSchemas:
         )
 
         # Exact required match
-        expected_required = {"file_path", "note_id"}
+        expected_required = {"file_path"}
         actual_required = set(schema.get("required", []))
         assert actual_required == expected_required, (
             f"Required mismatch: "

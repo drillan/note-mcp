@@ -256,15 +256,11 @@ class TestImageAndPreview:
     async def test_upload_body_image(
         self,
         real_session: Session,
-        draft_article: Article,
         test_image_path: Path,
     ) -> None:
         """本文用画像をアップロードできる."""
         # Act
-        result = await note_upload_body_image(
-            file_path=str(test_image_path),
-            note_id=draft_article.id,
-        )
+        result = await note_upload_body_image(file_path=str(test_image_path))
 
         # Assert
         assert "アップロード" in result or "成功" in result or "URL" in result
