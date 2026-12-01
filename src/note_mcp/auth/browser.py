@@ -35,7 +35,8 @@ _OP_CURRENT_USER = "ユーザー情報の取得"
 
 # Required cookie names (note_gql_auth_token is optional, set on-demand by note.com)
 REQUIRED_COOKIES = ["_note_session_v5"]
-OPTIONAL_COOKIES = ["note_gql_auth_token", "XSRF-TOKEN"]
+XSRF_COOKIE = "XSRF-TOKEN"
+OPTIONAL_COOKIES = ["note_gql_auth_token", XSRF_COOKIE]
 
 # Default timeout for login (5 minutes)
 DEFAULT_LOGIN_TIMEOUT = 300
@@ -99,7 +100,8 @@ async def get_current_user(cookies: dict[str, str], xsrf_token: str | None = Non
 
     Args:
         cookies: Session cookies for authentication
-        xsrf_token: XSRF token for CSRF protection
+        xsrf_token: XSRF token, sent as X-XSRF-TOKEN only when given; a real login
+            has none (see login_with_browser)
 
     Returns:
         The user's numeric id and urlname
@@ -394,12 +396,13 @@ async def _login_in_new_browser(
     final_cookie_dicts: list[dict[str, Any]] = [{"name": c["name"], "value": c["value"]} for c in final_cookies]
     cookies = extract_session_cookies(final_cookie_dicts)
 
-    # Extract XSRF token for API calls
+    # XSRF-TOKEN is one of OPTIONAL_COOKIES, and its absence is not an error: on the dev account
+    # (2026-12-02) the browser had no XSRF-TOKEN cookie after logging in (two logins), and the 165
+    # e2e tests, including creating, updating and deleting drafts, passed with a session without it.
+    # Requiring it (Issue #349) made every login fail and was reverted (Issue #392).
     xsrf_token: str | None = None
-    for cookie in final_cookies:
-        if cookie.get("name") == "XSRF-TOKEN":
-            xsrf_token = cookie.get("value")
-            break
+    if XSRF_COOKIE in cookies:
+        xsrf_token = cookies[XSRF_COOKIE]
 
     # Article 6: a single source for the user; a failure stops the login
     user = await get_current_user(cookies, xsrf_token=xsrf_token)
