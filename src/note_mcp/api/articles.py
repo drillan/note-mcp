@@ -24,6 +24,7 @@ from note_mcp.models import (
     ErrorCode,
     NoteAPIError,
     Session,
+    with_article_key,
 )
 from note_mcp.utils import markdown_to_html
 from note_mcp.utils.html_to_markdown import html_to_markdown
@@ -246,6 +247,20 @@ async def update_article_raw_html(
     return _saved_draft(article_id, numeric_id, title, html_body)
 
 
+def _left_draft_note(step: str, article_key: str) -> str:
+    """Tell the caller about the draft left by a failure inside create_draft (Issue #338).
+
+    The draft is not deleted: deleting can fail too, so the caller decides.
+    Whether the body was saved is not claimed: a draft_save that timed out or
+    returned an unexpected response may have saved it.
+    """
+    return (
+        f"{step}に失敗しました。下書き（{article_key}）は作成済みで、本文は保存されていない可能性があります。"
+        f"note_update_article(article_id={article_key!r}, ...) で本文を保存し直すか、"
+        f"note_delete_draft(article_key={article_key!r}) で削除してください。"
+    )
+
+
 async def create_draft(
     session: Session,
     article_input: ArticleInput,
@@ -275,7 +290,11 @@ async def create_draft(
         does not return tags (Issue #321).
 
     Raises:
-        NoteAPIError: If API request fails
+        NoteAPIError: If API request fails. Any failure after the draft was
+            created (resolving embed keys, saving the body) is raised as
+            NoteAPIError with the draft key in details["article_key"] and in
+            the message; the draft is not deleted. A NoteAPIError keeps its
+            code; other exceptions become API_ERROR with details["cause_type"]
     """
     # Convert Markdown to HTML for API (embeds get random keys initially)
     html_body = markdown_to_html(article_input.body)
@@ -295,13 +314,20 @@ async def create_draft(
 
     # Step 2: Resolve embed keys via API
     # Replace random keys with server-registered keys for iframe rendering
-    resolution = await resolve_embed_keys(session, html_body, article_key)
+    try:
+        resolution = await resolve_embed_keys(session, html_body, article_key)
+    except Exception as e:
+        # The draft exists now; any failure must carry its key (Issue #338)
+        raise with_article_key(e, article_key, _left_draft_note("埋め込みのキーの取得", article_key)) from e
 
     # Step 3: Save the body content with draft_save
     # Use resolved HTML with server-registered embed keys
     save_payload = _build_article_payload(article_input, resolution.html)
 
-    await _save_draft(session, article_id, save_payload)
+    try:
+        await _save_draft(session, article_id, save_payload)
+    except Exception as e:
+        raise with_article_key(e, article_key, _left_draft_note("本文の保存", article_key)) from e
 
     # The empty status of a new draft is note.com's contract (CreateNote), not a warning
     article = created.to_article()

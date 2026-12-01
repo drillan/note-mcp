@@ -468,7 +468,7 @@ class _NewArticleClient:
 
     def __init__(
         self,
-        embed_error: NoteAPIError | None = None,
+        embed_error: Exception | None = None,
         put_error: Exception | None = None,
         reread_error: Exception | None = None,
     ) -> None:
@@ -577,6 +577,24 @@ class TestPublishNewArticle:
         assert _YOUTUBE_URL in error.message
         assert error.details["article_key"] == _NEW_KEY
         assert error.details["failed_embed_urls"] == [_YOUTUBE_URL]
+
+    @pytest.mark.asyncio
+    async def test_failure_inside_create_draft_is_reported_once(self) -> None:
+        """create_draft reports its own failure with the key; publish_article does not wrap it again (Issue #338)."""
+        cause = httpx2.ConnectTimeout("timed out")
+        client = _NewArticleClient(embed_error=cause)
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _publish_new(client, ArticleInput(title="New", body=f"Intro\n\n{_YOUTUBE_URL}\n"))
+
+        assert ("PUT", f"/v1/text_notes/{_NEW_ID}") not in client.calls
+        error = exc_info.value
+        assert error.code == ErrorCode.API_ERROR
+        assert error.details["article_key"] == _NEW_KEY
+        assert error.message.count("作成済み") == 1
+        assert "埋め込みのキーの取得に失敗しました" in error.message
+        assert "note_publish_article" not in error.message
+        assert error.__cause__ is cause
 
     @pytest.mark.asyncio
     async def test_publish_api_error_reports_the_unpublished_draft(self) -> None:

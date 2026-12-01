@@ -7,6 +7,7 @@ import time
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx2
 import pytest
 
 from note_mcp.api.articles import (
@@ -477,6 +478,104 @@ class TestCreateDraftResponses:
         payloads = [call.kwargs["json"] for call in client.post.call_args_list]
         assert len(payloads) == 2
         assert all("hashtags" not in payload for payload in payloads)
+
+
+class TestCreateDraftFailureAfterCreation:
+    """A failure after POST /v1/text_notes reports the created draft's key (Issue #338)."""
+
+    _KEY = "n65f7c5929080"
+
+    @staticmethod
+    def _session() -> Session:
+        return Session(
+            cookies={"note_gql_auth_token": "test_token", "XSRF-TOKEN": "test_xsrf"},
+            user_id="test_user",
+            username="testuser",
+            created_at=1700000000,
+        )
+
+    async def _create(
+        self,
+        client: AsyncMock,
+        resolve: AsyncMock | None = None,
+    ) -> Article:
+        from note_mcp.api.articles import create_draft
+
+        resolver = resolve or AsyncMock(return_value=EmbedResolution(html="<p>本文</p>", failed_urls=[]))
+        with (
+            patch_api_client() as mock_client_cls,
+            patch("note_mcp.api.articles.resolve_embed_keys", resolver),
+        ):
+            client.__aenter__.return_value = client
+            client.__aexit__.return_value = None
+            mock_client_cls.return_value = client
+            return await create_draft(self._session(), ArticleInput(title="タイトル", body="本文"))
+
+    def _assert_left_draft(self, error: NoteAPIError, step: str) -> None:
+        assert error.details["article_key"] == self._KEY
+        assert f"{step}に失敗しました。下書き（{self._KEY}）は作成済みで" in error.message
+        assert "本文は保存されていない可能性があります" in error.message
+        assert f"note_update_article(article_id={self._KEY!r}" in error.message
+        assert f"note_delete_draft(article_key={self._KEY!r})" in error.message
+
+    @pytest.mark.asyncio
+    async def test_embed_resolution_error_reports_the_draft_key(self) -> None:
+        cause = httpx2.ConnectTimeout("timed out")
+        client = AsyncMock()
+        client.post.side_effect = [load_note_response("create_note.json")]
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            await self._create(client, AsyncMock(side_effect=cause))
+
+        error = exc_info.value
+        assert error.code == ErrorCode.API_ERROR
+        assert error.details["cause_type"] == "ConnectTimeout"
+        assert error.__cause__ is cause
+        self._assert_left_draft(error, "埋め込みのキーの取得")
+        # draft_save is not sent after the failure
+        assert client.post.call_count == 1
+
+    @pytest.mark.asyncio
+    async def test_draft_save_api_error_keeps_its_code_and_reports_the_draft_key(self) -> None:
+        client = AsyncMock()
+        client.post.side_effect = [load_note_response("create_note.json"), {"data": {}}]
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            await self._create(client)
+
+        error = exc_info.value
+        assert error.code == ErrorCode.API_ERROR
+        assert "data.result" in error.message
+        assert isinstance(error.__cause__, NoteAPIError)
+        self._assert_left_draft(error, "本文の保存")
+
+    @pytest.mark.asyncio
+    async def test_draft_save_other_error_reports_the_draft_key(self) -> None:
+        cause = httpx2.ReadTimeout("timed out")
+        client = AsyncMock()
+        client.post.side_effect = [load_note_response("create_note.json"), cause]
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            await self._create(client)
+
+        error = exc_info.value
+        assert error.code == ErrorCode.API_ERROR
+        assert error.details["cause_type"] == "ReadTimeout"
+        assert error.__cause__ is cause
+        self._assert_left_draft(error, "本文の保存")
+
+    @pytest.mark.asyncio
+    async def test_creation_error_is_not_given_a_key(self) -> None:
+        """No key is known when POST /v1/text_notes itself fails."""
+        cause = NoteAPIError(code=ErrorCode.RATE_LIMITED, message="Too many requests")
+        client = AsyncMock()
+        client.post.side_effect = [cause]
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            await self._create(client)
+
+        assert exc_info.value is cause
+        assert "article_key" not in exc_info.value.details
 
 
 def create_mock_session() -> Session:
