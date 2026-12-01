@@ -1,4 +1,4 @@
-"""Running every close step and keeping the first failure (Issue #364)."""
+"""Running every close step and keeping the first failure (Issue #364, #366)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import asyncio
 
 import pytest
 
-from note_mcp.utils.cleanup import close_all
+from note_mcp.utils.cleanup import close_all, close_noting_failure
 
 
 class _Step:
@@ -100,3 +100,42 @@ class TestCloseAll:
             await close_all([("Closing the first", cancelled), ("Closing the second", second)])
 
         assert not second.called
+
+
+class TestCloseNotingFailure:
+    """同期の片付けの失敗は送出せず、元の例外に添えてログに残す（Issue #366）."""
+
+    def test_failure_is_noted_on_the_given_error_instead_of_raised(self) -> None:
+        start_error = RuntimeError("start failed")
+
+        def stop() -> None:
+            raise OSError("terminate failed")
+
+        close_noting_failure("Stopping the proxy", stop, start_error)
+
+        assert start_error.__notes__ == ["Stopping the proxy also failed: OSError: terminate failed"]
+
+    def test_failure_is_logged(self, caplog: pytest.LogCaptureFixture) -> None:
+        def stop() -> None:
+            raise OSError("terminate failed")
+
+        close_noting_failure("Stopping the proxy", stop, RuntimeError("start failed"))
+
+        assert "Stopping the proxy failed" in caplog.text
+        assert "OSError: terminate failed" in caplog.text
+
+    def test_successful_close_adds_no_note(self) -> None:
+        start_error = RuntimeError("start failed")
+        called: list[bool] = []
+
+        close_noting_failure("Stopping the proxy", lambda: called.append(True), start_error)
+
+        assert called == [True]
+        assert not hasattr(start_error, "__notes__")
+
+    def test_non_exception_is_not_caught(self) -> None:
+        def stop() -> None:
+            raise KeyboardInterrupt
+
+        with pytest.raises(KeyboardInterrupt):
+            close_noting_failure("Stopping the proxy", stop, RuntimeError("start failed"))

@@ -197,6 +197,7 @@ class TestStartFailure:
         assert len(notes) == 1
         assert "OSError" in notes[0]
         assert "mitmdump did not exit" in notes[0]
+        assert notes == ["Closing the session after the failed start also failed: OSError: mitmdump did not exit"]
         _assert_no_session_left()
 
 

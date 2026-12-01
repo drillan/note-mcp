@@ -103,7 +103,7 @@ Error: Failed to start capture session: mitmdump did not accept connections on p
 Capture session stopped
 ```
 
-ブラウザやプロキシの終了に失敗したときは、ツールのエラー `Error calling tool 'investigator_stop_capture': <内容>` になります。どれかの終了に失敗しても残りは終了させ、最初の失敗を返します（2 つ目以降の失敗はログに出します）。このときもセッションは終了したものとして扱うので、次の `investigator_start_capture` で新しく開始できます。
+ブラウザやプロキシの終了に失敗したときは、ツールのエラー `Error calling tool 'investigator_stop_capture': <内容>` になります。どれかの終了に失敗しても残りは終了させ、最初の失敗を返します（2 つ目以降の失敗は、最初の失敗の例外の注記（`__notes__`）とログに残し、ツールのエラーの内容には出しません）。このときもセッションは終了したものとして扱うので、次の `investigator_start_capture` で新しく開始できます。
 
 **MCP サーバーの停止時**
 

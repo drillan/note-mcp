@@ -6,12 +6,11 @@ Provides singleton browser instance management with page reuse.
 from __future__ import annotations
 
 import asyncio
-import logging
 from typing import TYPE_CHECKING, ClassVar
 
 from playwright.async_api import Page, async_playwright
 
-logger = logging.getLogger(__name__)
+from note_mcp.utils.cleanup import CloseStep, close_all
 
 if TYPE_CHECKING:
     from playwright.async_api import Browser, BrowserContext, Playwright
@@ -76,14 +75,12 @@ class BrowserManager:
         cls._context = None
         cls._page = None
 
-        try:
-            if browser is not None:
-                await browser.close()
-        except Exception as close_error:
-            await _stop_after_failure(playwright, close_error)
-            raise
+        steps: list[CloseStep] = []
+        if browser is not None:
+            steps.append(("Closing the browser", browser.close))
         if playwright is not None:
-            await playwright.stop()
+            steps.append(("Stopping Playwright", playwright.stop))
+        await close_all(steps)
 
     async def _ensure_browser(self, headless: bool | None = None) -> None:
         """Ensure browser is started.
@@ -160,35 +157,3 @@ class BrowserManager:
 
         async with lock:
             await self._async_cleanup()
-
-
-async def close_browser_after_failure(manager: BrowserManager, error: BaseException) -> None:
-    """Close the browser after error was raised, keeping error as the exception to raise.
-
-    Args:
-        manager: The browser manager to close.
-        error: The exception the caller is about to re-raise.
-    """
-    try:
-        await manager.close()
-    except Exception as close_error:
-        # Not raised in place of error: the caller needs why its operation failed, so the close failure is attached
-        logger.exception("Failed to close the browser after an error")
-        error.add_note(f"Closing the browser also failed: {type(close_error).__name__}: {close_error}")
-
-
-async def _stop_after_failure(playwright: Playwright | None, error: BaseException) -> None:
-    """Stop Playwright after closing the browser failed, keeping error as the exception to raise.
-
-    Args:
-        playwright: The Playwright instance to stop, if one was started.
-        error: The browser close failure the caller is about to re-raise.
-    """
-    if playwright is None:
-        return
-    try:
-        await playwright.stop()
-    except Exception as stop_error:
-        # Not raised in place of error: the browser failure happened first
-        logger.exception("Stopping Playwright also failed after closing the browser failed")
-        error.add_note(f"Stopping Playwright also failed: {type(stop_error).__name__}: {stop_error}")
