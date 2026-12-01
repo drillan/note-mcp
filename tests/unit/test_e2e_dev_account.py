@@ -6,10 +6,13 @@ import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from playwright.async_api import Error as PlaywrightError
 
-from note_mcp.models import Session
+from note_mcp.models import LoginError, Session
 from tests.e2e.helpers.dev_account import (
     DevAccountError,
+    DevSessionError,
+    acquire_dev_session,
     login_dev_session,
     require_dev_environment,
     require_dev_session,
@@ -19,13 +22,13 @@ DEV_USER = "dev_user"
 SESSION_LIFETIME_SECONDS = 3600
 
 
-def _session(username: str) -> Session:
+def _session(username: str, lifetime: int = SESSION_LIFETIME_SECONDS) -> Session:
     now = int(time.time())
     return Session(
         cookies={"note_gql_auth_token": "token"},
         user_id="1",
         username=username,
-        expires_at=now + SESSION_LIFETIME_SECONDS,
+        expires_at=now + lifetime,
         created_at=now,
     )
 
@@ -95,3 +98,81 @@ class TestLoginDevSession:
             await login_dev_session(DEV_USER, credentials, MagicMock())
 
         assert login.call_args.kwargs["credentials"] == credentials
+
+
+def _session_manager(saved: Session | None) -> MagicMock:
+    session_manager = MagicMock()
+    session_manager.load.return_value = saved
+    return session_manager
+
+
+class TestAcquireDevSession:
+    """real_session raises instead of skipping when it cannot get the dev session (Issue #306)."""
+
+    @pytest.mark.asyncio
+    async def test_returns_saved_session_without_login(self) -> None:
+        saved = _session(DEV_USER)
+        login = AsyncMock()
+        with patch("tests.e2e.helpers.dev_account.login_with_browser", login):
+            result = await acquire_dev_session(DEV_USER, None, _session_manager(saved))
+
+        assert result is saved
+        login.assert_not_called()
+
+    @pytest.mark.parametrize("saved", [None, _session(DEV_USER, lifetime=-SESSION_LIFETIME_SECONDS)])
+    @pytest.mark.asyncio
+    async def test_logs_in_and_saves_when_no_valid_session(self, saved: Session | None) -> None:
+        new_session = _session(DEV_USER)
+        session_manager = _session_manager(saved)
+        with patch("tests.e2e.helpers.dev_account.login_with_browser", AsyncMock(return_value=new_session)):
+            result = await acquire_dev_session(DEV_USER, None, session_manager)
+
+        assert result is new_session
+        session_manager.save.assert_called_once_with(new_session)
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            LoginError(code="RECAPTCHA_DETECTED", message="reCAPTCHAが検出されました", resolution="手動で"),
+            PlaywrightError("browser closed"),
+            TimeoutError("login timed out"),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_raises_with_guidance_when_login_fails(self, error: Exception) -> None:
+        session_manager = _session_manager(None)
+        with (
+            patch("tests.e2e.helpers.dev_account.login_with_browser", AsyncMock(side_effect=error)),
+            pytest.raises(DevSessionError) as raised,
+        ):
+            await acquire_dev_session(DEV_USER, None, session_manager)
+
+        message = str(raised.value)
+        assert raised.value.__cause__ is error
+        assert DEV_USER in message
+        assert "scripts/run_e2e_dev.sh" in message
+        assert "NOTE_USERNAME" in message
+        # login_with_browser no longer saves the session (Issue #311)
+        assert "login_with_browser" not in message
+        session_manager.save.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_login_error_message_includes_code_and_message(self) -> None:
+        error = LoginError(code="TWO_FACTOR_REQUIRED", message="二段階認証が要求されました")
+        with (
+            patch("tests.e2e.helpers.dev_account.login_with_browser", AsyncMock(side_effect=error)),
+            pytest.raises(DevSessionError, match="TWO_FACTOR_REQUIRED.*二段階認証が要求されました"),
+        ):
+            await acquire_dev_session(DEV_USER, None, _session_manager(None))
+
+    @pytest.mark.asyncio
+    async def test_refuses_session_of_another_account(self) -> None:
+        session_manager = _session_manager(None)
+        login = AsyncMock(return_value=_session("production_user"))
+        with (
+            patch("tests.e2e.helpers.dev_account.login_with_browser", login),
+            pytest.raises(DevAccountError, match="production_user"),
+        ):
+            await acquire_dev_session(DEV_USER, None, session_manager)
+
+        session_manager.save.assert_not_called()

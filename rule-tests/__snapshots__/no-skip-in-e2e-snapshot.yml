@@ -1,0 +1,32 @@
+id: no-skip-in-e2e
+snapshots:
+  "@pytest.mark.skip\ndef test_x() -> None: ...":
+    labels:
+    - source: pytest.mark.skip
+      style: primary
+      start: 1
+      end: 17
+  "@pytest.mark.skip(reason=\"flaky\")\ndef test_x() -> None: ...":
+    labels:
+    - source: pytest.mark.skip
+      style: primary
+      start: 1
+      end: 17
+  "@pytest.mark.skipif(True, reason=\"x\")\ndef test_x() -> None: ...":
+    labels:
+    - source: pytest.mark.skipif
+      style: primary
+      start: 1
+      end: 19
+  pytest.importorskip("playwright"):
+    labels:
+    - source: pytest.importorskip("playwright")
+      style: primary
+      start: 0
+      end: 33
+  pytest.skip("NOTE_USERNAME and NOTE_PASSWORD required"):
+    labels:
+    - source: pytest.skip("NOTE_USERNAME and NOTE_PASSWORD required")
+      style: primary
+      start: 0
+      end: 55

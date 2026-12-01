@@ -99,15 +99,19 @@ E2Eテストの`real_session`フィクスチャは以下の優先順位でセッ
 
 CI/CD環境では環境変数を設定することで、完全自動でE2Eテストを実行できます。
 
-#### LoginError発生時の動作
+#### ログインに失敗したときの動作
 
-自動ログイン中にreCAPTCHAや2FAが検出されると、`LoginError`例外が発生し、テストはスキップされます：
+2 と 3 のログインが失敗すると（自動ログイン中の reCAPTCHA・2FA などの `LoginError`、ブラウザの `PlaywrightError`、タイムアウト）、`real_session` は `DevSessionError` を送出します。`real_session` を使うテストはどれもエラーになり、pytest と `scripts/run_e2e_dev.sh` は終了コード 1 で終わります。ログインを試すのは 1 回だけです（session スコープの fixture のため）。
 
 ```
-SKIPPED: E2Eテスト用セッション取得失敗: reCAPTCHAが検出されました
+DevSessionError: 開発用アカウント（<ユーザー名>）のセッションを取れませんでした: RECAPTCHA_DETECTED: reCAPTCHAが検出されました。…
 ```
 
-この場合は、手動でログインしてセッションを保存してください。詳細は[認証ガイド](../guide/authentication.md#loginerror-exception)を参照してください。
+この場合は、`NOTE_USERNAME` と `NOTE_PASSWORD` を外して `scripts/run_e2e_dev.sh` を走らせ直し、開いたブラウザで開発用アカウントにログインしてください（300 秒以内）。持ち主を確かめてから、データディレクトリにセッションを保存します。`login_with_browser` を直接呼んでもセッションは保存されません。`LoginError` のエラーコードは[認証ガイド](../guide/authentication.md#loginerror-exception)にあります。
+
+プレビュー HTML の取得（`preview_html` fixture）が `NoteAPIError` で失敗したときも、そのテストはエラーになります。
+
+e2e では skip を使いません。skip は終了コードを 0 のままにするため、全件 skip でも `scripts/run_e2e_dev.sh` が成功で終わり、note.com の変化に気づけなくなるからです。`tests/e2e/` で `pytest.skip`・`pytest.importorskip`・`pytest.mark.skip`・`pytest.mark.skipif` を書くと、ast-grep の規則 `rules/no-skip-in-e2e.yml` が `uv run ast-grep scan` を失敗させます。
 
 ### E2Eテストの実行
 

@@ -1,0 +1,11 @@
+id: no-skip-in-e2e
+valid:
+  - pytest.fail("session expired")
+  - pytest.exit("refused", returncode=2)
+  - "@pytest.mark.asyncio\nasync def test_x() -> None: ..."
+invalid:
+  - pytest.skip("NOTE_USERNAME and NOTE_PASSWORD required")
+  - pytest.importorskip("playwright")
+  - "@pytest.mark.skip\ndef test_x() -> None: ..."
+  - "@pytest.mark.skip(reason=\"flaky\")\ndef test_x() -> None: ..."
+  - "@pytest.mark.skipif(True, reason=\"x\")\ndef test_x() -> None: ..."

@@ -16,14 +16,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 import pytest_asyncio
-from playwright.async_api import Error as PlaywrightError
 
 from note_mcp.api.articles import create_draft
 from note_mcp.api.preview import get_preview_html
 from note_mcp.auth.session import SessionManager
 from note_mcp.browser.config import get_headless_mode
 from note_mcp.browser.manager import BrowserManager
-from note_mcp.models import Article, ArticleInput, LoginError, NoteAPIError, Session
+from note_mcp.models import Article, ArticleInput, Session
 from tests.e2e.helpers.cleanup import delete_draft_with_retry
 from tests.e2e.helpers.constants import (
     DEFAULT_ELEMENT_WAIT_TIMEOUT_MS,
@@ -33,7 +32,7 @@ from tests.e2e.helpers.constants import (
 from tests.e2e.helpers.dev_account import (
     E2E_REFUSED_EXIT_CODE,
     DevAccountError,
-    login_dev_session,
+    acquire_dev_session,
     require_dev_environment,
     require_dev_session,
 )
@@ -133,7 +132,7 @@ def dev_user() -> str:
 
 @pytest_asyncio.fixture(scope="session")
 async def real_session(dev_user: str) -> AsyncGenerator[Session]:
-    """Get a real authenticated session.
+    """Get a real authenticated session of the dev account.
 
     Session acquisition priority:
         1. Saved session: Use if valid and not expired
@@ -148,40 +147,19 @@ async def real_session(dev_user: str) -> AsyncGenerator[Session]:
         Authenticated Session object
 
     Raises:
-        pytest.skip: If login fails (LoginError, timeout, etc.)
+        DevSessionError: If login fails. Every test using this fixture errors.
     """
-    # Try to load existing session
-    session_manager = SessionManager()
-    session = session_manager.load()
-
-    if session and not session.is_expired():
-        yield session
-        return
-
-    # Check for credentials in environment variables
     username = os.environ.get("NOTE_USERNAME")
     password = os.environ.get("NOTE_PASSWORD")
     credentials: tuple[str, str] | None = None
     if username and password:
         credentials = (username, password)
 
-    # No valid session - need to login
     try:
-        try:
-            session = await login_dev_session(dev_user, credentials, session_manager)
-        except DevAccountError as e:
-            pytest.exit(str(e), returncode=E2E_REFUSED_EXIT_CODE)
-        yield session
-    except LoginError as e:
-        pytest.skip(
-            f"E2Eテスト用セッション取得失敗: {e.message}. 対処法: {e.resolution or '手動でログインしてください'}"
-        )
-    except (PlaywrightError, TimeoutError) as e:
-        pytest.skip(
-            f"E2E tests require valid note.com session. Login failed: {e}. "
-            "Run `uv run python -c 'from note_mcp.auth.browser import login_with_browser; "
-            "import asyncio; asyncio.run(login_with_browser())'` to authenticate first."
-        )
+        session = await acquire_dev_session(dev_user, credentials, SessionManager())
+    except DevAccountError as e:
+        pytest.exit(str(e), returncode=E2E_REFUSED_EXIT_CODE)
+    yield session
 
 
 @pytest_asyncio.fixture
@@ -278,12 +256,9 @@ async def preview_html(
         Preview page HTML content
 
     Raises:
-        pytest.skip: If API call fails
+        NoteAPIError: If the API call fails. The test errors.
     """
-    try:
-        return await get_preview_html(real_session, draft_article.key)
-    except NoteAPIError as e:
-        pytest.skip(f"Failed to fetch preview HTML: {e.message}")
+    return await get_preview_html(real_session, draft_article.key)
 
 
 @pytest_asyncio.fixture
@@ -437,23 +412,3 @@ def eyecatch_image_path() -> Path:
         FileNotFoundError: 画像ファイルが存在しない場合
     """
     return _asset_path("eyecatch_image.png")
-
-
-@pytest.fixture
-def env_credentials() -> tuple[str, str]:
-    """環境変数から認証情報を取得。
-
-    NOTE_USERNAME と NOTE_PASSWORD 環境変数から
-    認証情報を取得する。未設定時はテストをスキップ。
-
-    Returns:
-        tuple[str, str]: (username, password)
-
-    Raises:
-        pytest.skip: 環境変数が設定されていない場合
-    """
-    username = os.environ.get("NOTE_USERNAME")
-    password = os.environ.get("NOTE_PASSWORD")
-    if not username or not password:
-        pytest.skip("NOTE_USERNAME and NOTE_PASSWORD required")
-    return username, password
