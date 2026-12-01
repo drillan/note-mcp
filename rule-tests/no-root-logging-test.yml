@@ -1,0 +1,14 @@
+id: no-root-logging
+valid:
+  - logger = logging.getLogger(__name__)
+  - "logger.warning(\"Auto-navigation failed: %s\", error)"
+  - logger.debug("is_logged_in(%s) = %s", url, result)
+invalid:
+  - logging.basicConfig(level=logging.DEBUG, handlers=[logging.FileHandler(path)])
+  - logging.debug("x")
+  - logging.info("Please navigate manually in the browser")
+  - "logging.warning(f\"Auto-navigation failed: {nav_error}\")"
+  - logging.error("x")
+  - logging.exception("x")
+  - logging.critical("x")
+  - logging.log(logging.INFO, "x")

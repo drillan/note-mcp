@@ -6,13 +6,15 @@ Tests for Article 6 compliance in browser-based authentication.
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx2
 import pytest
 
+from note_mcp.api.responses import CurrentUser
 from note_mcp.models import NoteAPIError
 from tests.fixtures import load_note_response
 
@@ -141,3 +143,110 @@ class TestGetCurrentUser:
 
         for removed in ("get_user_from_browser", "/api/v1/stats/pv", "/api/v2/self", "except Exception"):
             assert removed not in content
+
+
+# Values that must never reach a log record (Issue #344)
+_EMAIL = "dev-344@example.com"
+_PASSWORD = "pw-344-must-not-be-logged"
+_SESSION_VALUE = "session-344-must-not-be-logged"
+_XSRF_VALUE = "xsrf-344-must-not-be-logged"
+_QUERY_VALUE = "code-344-must-not-be-logged"
+_LOGGED_IN_USER = CurrentUser(id=344, urlname="user344")
+
+
+def _login_page() -> MagicMock:
+    """A page whose URLs carry a query, going through automatic login."""
+    page = MagicMock()
+    page.url = ""
+
+    async def goto(url: str, **_: object) -> None:
+        page.url = f"{url}?code={_QUERY_VALUE}"
+
+    async def wait_for_load_state(*_: object, **__: object) -> None:
+        page.url = f"https://note.com/?code={_QUERY_VALUE}"
+
+    def locator(_selector: str) -> MagicMock:
+        found = MagicMock()
+        found.wait_for = AsyncMock()
+        found.fill = AsyncMock()
+        found.click = AsyncMock()
+        found.count = AsyncMock(return_value=0)
+        return found
+
+    page.goto = AsyncMock(side_effect=goto)
+    page.wait_for_load_state = AsyncMock(side_effect=wait_for_load_state)
+    page.wait_for_url = AsyncMock()
+    page.locator = MagicMock(side_effect=locator)
+    page.context.add_cookies = AsyncMock()
+    page.context.cookies = AsyncMock(
+        return_value=[
+            {"name": "_note_session_v5", "value": _SESSION_VALUE},
+            {"name": "XSRF-TOKEN", "value": _XSRF_VALUE},
+        ]
+    )
+    return page
+
+
+async def _login_with_credentials() -> None:
+    from note_mcp.auth.browser import login_with_browser
+
+    browser_manager = MagicMock()
+    browser_manager.close = AsyncMock()
+    browser_manager.get_page = AsyncMock(return_value=_login_page())
+    session_manager = MagicMock()
+    session_manager.load.return_value = None
+
+    with (
+        patch("note_mcp.auth.browser.BrowserManager.get_instance", return_value=browser_manager),
+        patch("note_mcp.auth.browser.SessionManager", return_value=session_manager),
+        patch("note_mcp.auth.browser.get_current_user", AsyncMock(return_value=_LOGGED_IN_USER)),
+        patch("asyncio.sleep", AsyncMock()),
+    ):
+        await login_with_browser(timeout=1, credentials=(_EMAIL, _PASSWORD))
+
+
+class TestLoginLogging:
+    """ログインはログの設定を変えず、認証に関わる値をログに出さない（Issue #344）."""
+
+    @pytest.mark.asyncio
+    async def test_root_logger_is_left_unconfigured(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        root = logging.getLogger()
+        # pytest attaches its own handlers to the root logger, which would make basicConfig a no-op
+        saved_handlers = root.handlers[:]
+        saved_level = root.level
+        opened_files: list[object] = []
+
+        def file_handler(*args: object, **_: object) -> logging.Handler:
+            opened_files.append(args)
+            return logging.NullHandler()
+
+        monkeypatch.setattr(logging, "FileHandler", file_handler)
+        for handler in saved_handlers:
+            root.removeHandler(handler)
+        try:
+            await _login_with_credentials()
+            handlers_after = root.handlers[:]
+            level_after = root.level
+        finally:
+            for handler in root.handlers[:]:
+                root.removeHandler(handler)
+            for handler in saved_handlers:
+                root.addHandler(handler)
+            root.setLevel(saved_level)
+
+        assert handlers_after == []
+        assert level_after == saved_level
+        assert opened_files == []
+
+    @pytest.mark.asyncio
+    async def test_no_credential_reaches_the_log(self, caplog: pytest.LogCaptureFixture) -> None:
+        caplog.set_level(logging.DEBUG)
+
+        await _login_with_credentials()
+
+        for secret in (_EMAIL, _PASSWORD, _SESSION_VALUE, _XSRF_VALUE, _QUERY_VALUE):
+            assert secret not in caplog.text
+        # Cookie names, URL paths and the public user name stay for investigating a login
+        assert "_note_session_v5" in caplog.text
+        assert "https://note.com/settings/account" in caplog.text
+        assert "user344" in caplog.text

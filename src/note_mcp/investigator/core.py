@@ -641,10 +641,8 @@ async def run_capture_session(
         try:
             await page.goto(initial_url, timeout=PAGE_NAVIGATION_TIMEOUT_MS, wait_until="domcontentloaded")
         except Exception as nav_error:
-            import logging
-
-            logging.warning(f"Auto-navigation failed: {nav_error}")
-            logging.info("Please navigate manually in the browser")
+            logger.warning("Auto-navigation failed: %s", nav_error)
+            logger.info("Please navigate manually in the browser")
 
         # Wait for user to close browser
         await session.wait_for_close()

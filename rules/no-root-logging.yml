@@ -1,0 +1,20 @@
+id: no-root-logging
+language: python
+severity: error
+message: src でルートロガーを設定・使用しないでください。モジュールの logger = logging.getLogger(__name__) を使います
+note: |
+  logging.basicConfig と、logging.warning などのモジュール関数（ルートにハンドラがなければ暗黙に basicConfig を呼ぶ）は、
+  プロセス全体のルートロガーの水準と書き先を変えます。MCP サーバーではほかのライブラリのログ
+  （httpcore2 の応答ヘッダーなど）まで出るようになります（Issue #344）。ログの設定はアプリケーションの入口に任せます。
+rule:
+  any:
+    - pattern: logging.basicConfig($$$)
+    - pattern: logging.debug($$$)
+    - pattern: logging.info($$$)
+    - pattern: logging.warning($$$)
+    - pattern: logging.error($$$)
+    - pattern: logging.exception($$$)
+    - pattern: logging.critical($$$)
+    - pattern: logging.log($$$)
+files:
+  - src/**/*.py

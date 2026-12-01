@@ -6,8 +6,11 @@ then extracts session cookies for API authentication.
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import time
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx2
 from playwright.async_api import TimeoutError as PlaywrightTimeout
@@ -20,6 +23,7 @@ from note_mcp.models import ErrorCode, LoginError, NoteAPIError, Session
 if TYPE_CHECKING:
     from playwright.async_api import Page
 
+logger = logging.getLogger(__name__)
 
 # note.com URLs
 NOTE_LOGIN_URL = "https://note.com/login"
@@ -48,6 +52,12 @@ TWO_FACTOR_SELECTOR = '[data-testid="two-factor"], input[name="otp"], input[plac
 EMAIL_INPUT_TIMEOUT_MS = 10000
 NETWORK_IDLE_TIMEOUT_MS = 15000
 REDIRECT_TIMEOUT_MS = 15000
+
+
+def _url_for_log(url: str) -> str:
+    """Drop the query and fragment, which may carry values from the login (an OAuth code)."""
+    parts = urlsplit(url)
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
 
 
 def extract_session_cookies(cookies: list[dict[str, Any]]) -> dict[str, str]:
@@ -232,19 +242,6 @@ async def login_with_browser(
         ValueError: If required cookies are not found
         LoginError: If automatic login encounters obstacles (reCAPTCHA, 2FA, invalid credentials)
     """
-    import logging
-
-    # Configure logging to file for debugging
-    logging.basicConfig(
-        level=logging.DEBUG,
-        format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-        handlers=[
-            logging.FileHandler("/tmp/note_mcp_login.log"),
-            logging.StreamHandler(),
-        ],
-    )
-    logger = logging.getLogger(__name__)
-
     manager = BrowserManager.get_instance()
 
     # Close existing browser to ensure fresh context
@@ -284,7 +281,7 @@ async def login_with_browser(
         await page.goto(NOTE_LOGIN_URL, wait_until="domcontentloaded")
 
     current_url = page.url
-    logger.info(f"Current URL after navigation: {current_url}")
+    logger.info("Current URL after navigation: %s", _url_for_log(current_url))
 
     # Define what a logged-in URL looks like
     def is_logged_in(url: str) -> bool:
@@ -294,7 +291,7 @@ async def login_with_browser(
         # Exclude login and auth pages
         login_paths = ["/login", "/signup", "/auth", "/oauth"]
         result = all(f"note.com{path}" not in url for path in login_paths)
-        logger.debug(f"is_logged_in({url}) = {result}")
+        logger.debug("is_logged_in(%s) = %s", _url_for_log(url), result)
         return result
 
     # Check if already logged in (URL changed during navigation)
@@ -303,7 +300,8 @@ async def login_with_browser(
     elif credentials:
         # Automatic login with provided credentials
         username, password = credentials
-        logger.info(f"Attempting automatic login for user: {username}")
+        # The username is the e-mail address; the urlname is logged once the login succeeds
+        logger.info("Attempting automatic login")
         await _perform_auto_login(page, username, password)
         logger.info("Automatic login completed, verifying...")
 
@@ -340,10 +338,8 @@ async def login_with_browser(
     logger.info(f"Navigating to account settings to extract user info: {NOTE_ACCOUNT_SETTINGS_URL}")
     await page.goto(NOTE_ACCOUNT_SETTINGS_URL, wait_until="domcontentloaded")
     # Wait a bit for cookies to be set
-    import asyncio
-
     await asyncio.sleep(1)
-    logger.info(f"Account settings URL: {page.url}")
+    logger.info("Account settings URL: %s", _url_for_log(page.url))
 
     # Extract cookies from browser context
     logger.info("Extracting cookies from browser context...")

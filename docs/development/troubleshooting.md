@@ -242,18 +242,23 @@ investigator_start_capture(domain="api.note.com", port=8081)
 
 ## ログの確認
 
-問題が解決しない場合、ログを確認してください：
+note-mcp はログの設定（水準・書き先）をしません。MCP サーバーとして動かしたときは、Python の既定どおり WARNING 以上だけが標準エラーに出ます。ログをファイルに書く機能はありません。
+
+ライブラリとして呼ぶスクリプトで詳しいログを見たいときは、呼び出し側で `note_mcp` のロガーだけを設定してください：
 
 ```python
 import logging
-logging.basicConfig(level=logging.DEBUG)
+
+handler = logging.StreamHandler()
+handler.setFormatter(logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s"))
+note_logger = logging.getLogger("note_mcp")
+note_logger.addHandler(handler)
+note_logger.setLevel(logging.DEBUG)
 ```
 
-または環境変数で設定：
+テストなら `uv run pytest --log-cli-level=DEBUG` でも見られます。
 
-```bash
-export LOG_LEVEL=DEBUG
-```
+ルートロガーを DEBUG にする（`logging.basicConfig(level=logging.DEBUG)` など）のは避けてください。httpcore2 の DEBUG ログに note.com の応答ヘッダーがそのまま出るため、`Set-Cookie` の値が含まれることがあります。note-mcp 自身のログは、パスワード・cookie の値・メールアドレス・URL のクエリを出しません。
 
 ## 問題の報告
 
