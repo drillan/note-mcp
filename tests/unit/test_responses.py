@@ -342,6 +342,34 @@ class TestNoteDetailToArticle:
 
         assert detail.draft_body() == "<p>b</p>"
 
+    def _detail_model(self, **data: object) -> Any:
+        return parse_response(NoteDetailResponse, self._detail(**data), OPERATION).data
+
+    def test_draft_title_prefers_note_draft(self) -> None:
+        # Issue #261: a published article with draft edits keeps the old title in name
+        detail = self._detail_model(name="Old", note_draft={"name": "New", "body": "<p>x</p>"})
+
+        assert detail.draft_title() == "New"
+
+    def test_draft_title_without_note_draft_uses_name(self) -> None:
+        assert self._detail_model(name="Title").draft_title() == "Title"
+
+    @pytest.mark.parametrize("draft_name", [None, ""])
+    def test_draft_title_without_draft_name_uses_name(self, draft_name: str | None) -> None:
+        detail = self._detail_model(name="Title", note_draft={"name": draft_name, "body": "<p>x</p>"})
+
+        assert detail.draft_title() == "Title"
+
+    def test_draft_title_without_any_title_is_empty(self) -> None:
+        assert self._detail_model(name="", note_draft={"name": None}).draft_title() == ""
+
+    def test_article_title_stays_published_title_with_draft_edits(self) -> None:
+        # Issue #261: get_article returns the published title, as it returns the published body
+        article = self._article(name="Old", body="<p>old</p>", note_draft={"name": "New", "body": "<p>new</p>"})
+
+        assert article.title == "Old"
+        assert article.body == "<p>old</p>"
+
 
 class TestNoteListToArticle:
     def test_recorded_list(self) -> None:

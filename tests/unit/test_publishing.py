@@ -406,3 +406,86 @@ class TestPublishArticle:
 
             # Verify get_article_via_api was called once (after publish)
             mock_get_article.assert_called_once_with(session, "n1234567890ab")
+
+
+def _mock_client(get_response: dict[str, Any]) -> AsyncMock:
+    """Return an API client mock whose GET returns get_response and PUT succeeds."""
+    client = AsyncMock()
+    client.__aenter__ = AsyncMock(return_value=client)
+    client.__aexit__ = AsyncMock(return_value=False)
+    client.get = AsyncMock(return_value=get_response)
+    client.put = AsyncMock(return_value={"data": {"result": True}})
+    return client
+
+
+class TestPublishTitle:
+    """Which title publish_article sends (Issue #261)."""
+
+    @pytest.mark.asyncio
+    async def test_pending_draft_title_is_published(self) -> None:
+        """A published article with draft edits is published with the draft's title and body.
+
+        Issue #261 (reported by PR #265): note_update_article saves the new title
+        to note_draft.name while name keeps the published title, so publishing
+        sent the old title with the new body.
+
+        The response shape is built by hand: no response of a published article
+        with note_draft is recorded, so it is unconfirmed against a real one.
+        It follows the issue report (checked on a real article on 2026-06-10)
+        and tests/fixtures/note_responses/note_list.json, where a draft's name
+        differs from noteDraft.name.
+        """
+        session = create_mock_session()
+        client = _mock_client(
+            {
+                "data": {
+                    "id": 123456,
+                    "key": "n1234567890ab",
+                    "status": "published",
+                    "name": "Old Published Title",
+                    "body": "<p>old body</p>",
+                    "note_draft": {"name": "New Draft Title", "body": "<p>new body</p>"},
+                }
+            }
+        )
+
+        with (
+            patch_api_client() as mock_client_class,
+            patch("note_mcp.api.publishing.get_article_via_api", new_callable=AsyncMock),
+        ):
+            mock_client_class.return_value = client
+            await publish_article(session, article_id="n1234567890ab")
+
+        put_payload = client.put.call_args[1]["json"]
+        assert put_payload["name"] == "New Draft Title"
+        assert put_payload["free_body"] == "<p>new body</p>"
+
+    @pytest.mark.asyncio
+    async def test_no_title_raises_without_publishing(self) -> None:
+        """An article without a title in the draft or the article is not published."""
+        from note_mcp.models import NoteAPIError
+
+        session = create_mock_session()
+        client = _mock_client(
+            {
+                "data": {
+                    "id": 123456,
+                    "key": "n1234567890ab",
+                    "status": "draft",
+                    "name": "",
+                    "body": "",
+                    "note_draft": {"name": None, "body": "<p>Content</p>"},
+                }
+            }
+        )
+
+        with (
+            patch_api_client() as mock_client_class,
+            patch("note_mcp.api.publishing.get_article_via_api", new_callable=AsyncMock),
+            pytest.raises(NoteAPIError) as exc_info,
+        ):
+            mock_client_class.return_value = client
+            await publish_article(session, article_id="n1234567890ab")
+
+        assert exc_info.value.code == ErrorCode.INVALID_INPUT
+        client.put.assert_not_called()
