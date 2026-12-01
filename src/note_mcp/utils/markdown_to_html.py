@@ -9,27 +9,36 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
 from markdown_it import MarkdownIt
+from markdown_it.renderer import RendererHTML
+from markdown_it.rules_block import StateBlock
+from markdown_it.token import Token
+from markdown_it.utils import EnvType, OptionsDict
 
 from note_mcp.api.embeds import (
     generate_embed_html,
     get_embed_service,
 )
 
-# Pre-compiled regex patterns for performance
-# TOC pattern: [TOC] must be alone on a line
-_TOC_PATTERN = re.compile(r"^\[TOC\]$", re.MULTILINE)
-# TOC placeholder (text marker, not HTML comment)
-# Must match TOC_PLACEHOLDER in toc_helpers.py
-_TOC_PLACEHOLDER = "§§TOC§§"
-# Pattern to match TOC placeholder wrapped in paragraph tags (after Markdown conversion)
-_TOC_PLACEHOLDER_HTML_PATTERN = re.compile(
-    r'<p\s+name="([^"]+)"\s+id="([^"]+)">' + re.escape(_TOC_PLACEHOLDER) + r"</p>",
-    re.IGNORECASE,
+# Block notations: a whole source line starting at column 0, matched by the
+# markdown-it block rule _block_notation (Issue #330).
+_TOC_LINE_PATTERN = re.compile(r"\[TOC\]")
+# Text alignment (Issue #40). Order matters: center is checked before right,
+# because a centered line also matches the right pattern.
+_TEXT_ALIGN_LINE_PATTERNS = (
+    (re.compile(r"->(.+)<-"), "center"),
+    (re.compile(r"->(.+)"), "right"),
+    (re.compile(r"<-(.+)"), "left"),
 )
+_TOC_TOKEN_TYPE = "table_of_contents"
+_TOC_ELEMENT = "<table-of-contents></table-of-contents>\n"
+# Key in the markdown-it env telling that the first [TOC] has been emitted
+_TOC_SEEN_ENV_KEY = "note_mcp_toc_seen"
+# Block rules whose content a block notation line ends, as an hr line does
+_BLOCK_NOTATION_TERMINATES = ["paragraph", "reference", "blockquote", "list"]
 
 # Note: <li> and <blockquote> are excluded because note.com doesn't add name/id to these tags
 _TAG_PATTERN = re.compile(
-    r"<(p|h[1-6]|ul|ol|code|hr|div|span)(\s[^>]*)?>",
+    r"<(p|h[1-6]|ul|ol|code|hr|div|span|table-of-contents)(\s[^>]*)?>",
     re.IGNORECASE,
 )
 _PRE_PATTERN = re.compile(r"<pre([^>]*)>(.*?)</pre>", re.DOTALL | re.IGNORECASE)
@@ -66,15 +75,6 @@ _CITATION_PATTERN = re.compile(
 # Pattern to extract URL from citation: "Text (URL)"
 _CITATION_URL_PATTERN = re.compile(r"^(.+?)\s+\((\S+)\)\s*$")
 
-# Text alignment patterns (Issue #40)
-# Center: ->text<- (must be at start of line, ends with <- at end of line)
-# Right: ->text (must be at start of line, no closing marker)
-# Left: <-text (must be at start of line)
-# Order matters: center must be checked before right to avoid partial matches
-_TEXT_ALIGN_CENTER_PATTERN = re.compile(r"^->(.+)<-$", re.MULTILINE)
-_TEXT_ALIGN_RIGHT_PATTERN = re.compile(r"^->(.+)$", re.MULTILINE)
-_TEXT_ALIGN_LEFT_PATTERN = re.compile(r"^<-(.+)$", re.MULTILINE)
-
 # Pattern to find URLs that are alone on a line (potential embed URLs)
 _STANDALONE_URL_PATTERN = re.compile(r"^(https?://\S+)$", re.MULTILINE)
 
@@ -83,12 +83,6 @@ _STANDALONE_URL_PATTERN = re.compile(r"^(https?://\S+)$", re.MULTILINE)
 _STOCK_JP_PATTERN = re.compile(r"^\^(\d{4,5})$", re.MULTILINE)
 # US stocks: $GOOG (uppercase ticker) - must be alone on a line
 _STOCK_US_PATTERN = re.compile(r"^\$([A-Z]+)$", re.MULTILINE)
-
-# Pattern to match paragraphs containing alignment placeholders (for html_transformer)
-_ALIGN_P_PATTERN = re.compile(
-    r"<p([^>]*)>§§ALIGN_(CENTER|RIGHT|LEFT)§§(.*?)§§/ALIGN§§</p>",
-    re.DOTALL | re.IGNORECASE,
-)
 
 # Pattern to match <p> content inside blockquotes (for html_transformer)
 _P_IN_BLOCKQUOTE_PATTERN = re.compile(
@@ -120,7 +114,7 @@ def _protect_code_blocks(content: str, prefix: str = "CODE_BLOCK") -> Iterator[t
         - code_blocks_list: List of (placeholder, original_code) tuples for restoration
 
     Example:
-        with _protect_code_blocks(content, "ALIGN") as (protected, blocks):
+        with _protect_code_blocks(content, "STOCK") as (protected, blocks):
             # Process the protected content (reassign to protected)
             protected = some_pattern.sub(replacement, protected)
         return _restore_code_blocks(protected, blocks)
@@ -199,7 +193,7 @@ def protected_content_transformer(
     3. Restores the original code blocks
 
     Args:
-        prefix: Unique prefix for placeholders (e.g., "STOCK", "ALIGN", "TOC").
+        prefix: Unique prefix for placeholders (e.g., "STOCK").
                 Use unique prefixes to avoid conflicts between transformations.
 
     Returns:
@@ -368,79 +362,6 @@ def _convert_stock_notation(content: str) -> str:
     content = _STOCK_JP_PATTERN.sub(r"https://money.note.com/companies/\1", content)
     # US stocks: $GOOG → https://money.note.com/us-companies/GOOG
     return _STOCK_US_PATTERN.sub(r"https://money.note.com/us-companies/\1", content)
-
-
-@protected_content_transformer("ALIGN")
-def _convert_text_alignment(content: str) -> str:
-    """Convert text alignment Markdown notation to internal placeholders.
-
-    This function processes text alignment markers BEFORE markdown conversion.
-    It converts the custom notation to placeholders that will be converted
-    to proper HTML after markdown processing.
-
-    Code blocks are protected from conversion via decorator.
-
-    Notation:
-        ->text<- : center alignment
-        ->text   : right alignment
-        <-text   : left alignment
-
-    Args:
-        content: Markdown content with alignment markers
-
-    Returns:
-        Content with alignment markers converted to placeholders
-    """
-    # Convert alignment markers to placeholders
-    # Order matters: center first (more specific), then right/left
-    content = _TEXT_ALIGN_CENTER_PATTERN.sub(r"§§ALIGN_CENTER§§\1§§/ALIGN§§", content)
-    content = _TEXT_ALIGN_RIGHT_PATTERN.sub(r"§§ALIGN_RIGHT§§\1§§/ALIGN§§", content)
-    return _TEXT_ALIGN_LEFT_PATTERN.sub(r"§§ALIGN_LEFT§§\1§§/ALIGN§§", content)
-
-
-def _apply_alignment(match: re.Match[str]) -> str:
-    """Transform alignment placeholder to styled paragraph.
-
-    Args:
-        match: Regex match with groups:
-            - group(1): HTML attributes (e.g., ' name="..." id="..."')
-            - group(2): Alignment type (CENTER, RIGHT, or LEFT)
-            - group(3): Paragraph content
-
-    Returns:
-        HTML paragraph with text-align style applied.
-    """
-    attrs = match.group(1)
-    alignment = match.group(2).lower()
-    content = match.group(3)
-
-    # Add style attribute for text-align
-    style = f"text-align: {alignment}"
-
-    # If there are existing attributes, append style
-    if attrs and 'style="' in attrs:
-        # Append to existing style (unlikely but handle it)
-        attrs = attrs.replace('style="', f'style="{style}; ')
-    else:
-        # Add new style attribute before other attrs
-        attrs = f' style="{style}"' + (attrs or "")
-
-    return f"<p{attrs}>{content}</p>"
-
-
-_apply_text_alignment_to_html = html_transformer(_ALIGN_P_PATTERN, _apply_alignment)
-"""Convert text alignment placeholders to HTML style attributes.
-
-This function processes the alignment placeholders created by
-_convert_text_alignment and converts them to proper HTML paragraphs
-with text-align styles.
-
-Args:
-    html: HTML content with alignment placeholders
-
-Returns:
-    HTML with proper text-align styles applied
-"""
 
 
 def _wrap_li_content_in_p(html: str) -> str:
@@ -692,82 +613,66 @@ def _convert_code_blocks_to_note_format(html: str) -> str:
     return result
 
 
-def _has_toc_placeholder(content: str) -> bool:
-    """Check if content contains [TOC] placeholder.
+def _block_notation(state: StateBlock, start_line: int, end_line: int, silent: bool) -> bool:
+    """markdown-it block rule for [TOC] and text alignment lines.
 
-    Args:
-        content: Markdown content to check.
+    Matches a line whose content starts at column 0 of the source, the scope
+    of the notations: not indented, not inside a list item or after ">".
+    Registered with _BLOCK_NOTATION_TERMINATES, so the line also ends a
+    paragraph, list or blockquote right before it instead of joining it as a
+    lazy continuation line (Issue #330). Code and HTML blocks never reach it.
 
-    Returns:
-        True if [TOC] placeholder exists on its own line.
+    Only the first [TOC] becomes a table of contents; later ones are removed.
     """
-    return bool(_TOC_PATTERN.search(content))
+    pos = state.bMarks[start_line] + state.tShift[start_line]
+    if pos > 0 and state.src[pos - 1] != "\n":
+        return False
+    line = state.src[pos : state.eMarks[start_line]]
+
+    if _TOC_LINE_PATTERN.fullmatch(line):
+        if silent:
+            return True
+        state.line = start_line + 1
+        if not state.env.get(_TOC_SEEN_ENV_KEY):
+            state.env[_TOC_SEEN_ENV_KEY] = True
+            token = state.push(_TOC_TOKEN_TYPE, "", 0)
+            token.map = [start_line, state.line]
+        return True
+
+    for pattern, alignment in _TEXT_ALIGN_LINE_PATTERNS:
+        match = pattern.fullmatch(line)
+        if match is None:
+            continue
+        if silent:
+            return True
+        state.line = start_line + 1
+        paragraph_open = state.push("paragraph_open", "p", 1)
+        paragraph_open.map = [start_line, state.line]
+        paragraph_open.attrSet("style", f"text-align: {alignment}")
+        inline = state.push("inline", "", 0)
+        inline.content = match.group(1)
+        inline.map = [start_line, state.line]
+        inline.children = []
+        state.push("paragraph_close", "p", -1)
+        return True
+
+    return False
 
 
-def _replace_toc_markers(content: str) -> str:
-    """Replace [TOC] markers with placeholder (first only, rest removed).
-
-    Internal function that handles the stateful replacement logic.
-    Only the first [TOC] is converted to placeholder, subsequent ones are removed.
-
-    Args:
-        content: Content with potential [TOC] markers.
-
-    Returns:
-        Content with [TOC] markers processed.
-    """
-    first_replaced = False
-
-    def replace_toc(match: re.Match[str]) -> str:
-        nonlocal first_replaced
-        if not first_replaced:
-            first_replaced = True
-            return _TOC_PLACEHOLDER
-        return ""  # Remove subsequent [TOC]s
-
-    return _TOC_PATTERN.sub(replace_toc, content)
+def _render_table_of_contents(
+    renderer: RendererHTML, tokens: list[Token], idx: int, options: OptionsDict, env: EnvType
+) -> str:
+    """Render the TOC token as the custom element note.com keeps via API (Issue #117)."""
+    return _TOC_ELEMENT
 
 
-@protected_content_transformer("TOC")
-def _convert_toc_to_placeholder(content: str) -> str:
-    """Convert first [TOC] to HTML placeholder.
-
-    Only the first [TOC] is converted. Subsequent ones are removed.
-    [TOC] inside code blocks is not processed via decorator.
-
-    Args:
-        content: Markdown content with potential [TOC] markers.
-
-    Returns:
-        Content with [TOC] converted to placeholder.
-    """
-    return _replace_toc_markers(content)
-
-
-def _convert_toc_placeholder_to_html(html: str) -> str:
-    """Convert TOC placeholder in HTML to <table-of-contents> element.
-
-    Replaces <p name="..." id="...">§§TOC§§</p> with
-    <table-of-contents name="..." id="..."></table-of-contents>
-
-    This is called after markdown conversion and UUID addition to convert
-    the placeholder to the actual custom element that note.com preserves via API.
-
-    Issue #117: This enables TOC via API without browser automation.
-
-    Args:
-        html: HTML content with potential TOC placeholder
-
-    Returns:
-        HTML with TOC placeholder converted to <table-of-contents> element
-    """
-
-    def replace_with_toc(match: re.Match[str]) -> str:
-        name = match.group(1)
-        element_id = match.group(2)
-        return f'<table-of-contents name="{name}" id="{element_id}"></table-of-contents>'
-
-    return _TOC_PLACEHOLDER_HTML_PATTERN.sub(replace_with_toc, html)
+def _create_markdown_parser() -> MarkdownIt:
+    """CommonMark parser with strikethrough and the [TOC] and alignment notations."""
+    md = MarkdownIt().enable("strikethrough")
+    # Before lheading, so "[TOC]" followed by "===" is not a setext heading
+    md.block.ruler.before("lheading", "block_notation", _block_notation, {"alt": _BLOCK_NOTATION_TERMINATES})
+    md.add_render_rule(_TOC_TOKEN_TYPE, _render_table_of_contents)
+    return md
 
 
 def markdown_to_html(content: str) -> str:
@@ -789,19 +694,12 @@ def markdown_to_html(content: str) -> str:
     if not content or not content.strip():
         return ""
 
-    # 1. Convert [TOC] to placeholder FIRST (before any processing)
-    content = _convert_toc_to_placeholder(content)
-
-    # 2. Convert stock notation to URLs (Issue #216)
+    # 1. Convert stock notation to URLs (Issue #216)
     # Must be before markdown conversion so URLs can be processed as embeds
     content = _convert_stock_notation(content)
 
-    # 3. Convert text alignment markers to placeholders BEFORE markdown conversion
-    content = _convert_text_alignment(content)
-
-    # 4. Markdown conversion
-    md = MarkdownIt().enable("strikethrough")
-    result: str = md.render(content)
+    # 2. Markdown conversion, including [TOC] and text alignment (Issue #330)
+    result: str = _create_markdown_parser().render(content)
 
     # Convert images to note.com format
     result = _convert_images_to_note_format(result)
@@ -817,13 +715,6 @@ def markdown_to_html(content: str) -> str:
 
     # Add UUID to all elements (note.com requirement)
     result = _add_uuid_to_elements(result)
-
-    # Convert TOC placeholder to <table-of-contents> element (Issue #117)
-    # Must be after UUID addition to preserve name/id attributes
-    result = _convert_toc_placeholder_to_html(result)
-
-    # Apply text alignment styles to paragraphs (must be after UUID addition)
-    result = _apply_text_alignment_to_html(result)
 
     # Convert blockquotes to note.com figure format
     # This is required for the API to preserve <br> tags inside blockquotes

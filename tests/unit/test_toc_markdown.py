@@ -1,96 +1,61 @@
 """Unit tests for TOC markdown conversion."""
 
-from note_mcp.utils.markdown_to_html import (
-    _convert_toc_to_placeholder,
-    _has_toc_placeholder,
-    markdown_to_html,
-)
+from note_mcp.utils.markdown_to_html import markdown_to_html
+
+_TOC_ELEMENT = "<table-of-contents"
 
 
-class TestTocPatternDetection:
-    """Tests for [TOC] pattern detection."""
+class TestTocLineDetection:
+    """Which lines become a table of contents."""
 
-    def test_detects_toc_at_start(self) -> None:
-        """[TOC] at start of content is detected."""
-        content = "[TOC]\n## Heading"
-        assert _has_toc_placeholder(content) is True
+    def test_toc_at_start(self) -> None:
+        assert _TOC_ELEMENT in markdown_to_html("[TOC]\n## Heading")
 
-    def test_detects_toc_in_middle(self) -> None:
-        """[TOC] in middle of content is detected."""
-        content = "# Title\n\n[TOC]\n\n## Section"
-        assert _has_toc_placeholder(content) is True
+    def test_toc_in_middle(self) -> None:
+        assert _TOC_ELEMENT in markdown_to_html("# Title\n\n[TOC]\n\n## Section")
 
-    def test_no_toc_returns_false(self) -> None:
-        """Content without [TOC] returns False."""
-        content = "# Title\n## Section"
-        assert _has_toc_placeholder(content) is False
+    def test_no_toc(self) -> None:
+        assert _TOC_ELEMENT not in markdown_to_html("# Title\n## Section")
 
-    def test_partial_toc_not_detected(self) -> None:
-        """Partial [TOC patterns are not detected."""
-        content = "[TOC and more text"
-        assert _has_toc_placeholder(content) is False
+    def test_partial_toc_is_text(self) -> None:
+        result = markdown_to_html("[TOC and more text")
+        assert _TOC_ELEMENT not in result
+        assert "[TOC and more text" in result
 
-    def test_toc_must_be_alone_on_line(self) -> None:
-        """[TOC] with other text on same line is not detected."""
-        content = "[TOC] some text after"
-        assert _has_toc_placeholder(content) is False
+    def test_toc_with_text_after_on_same_line_is_text(self) -> None:
+        result = markdown_to_html("[TOC] some text after")
+        assert _TOC_ELEMENT not in result
+        assert "[TOC] some text after" in result
 
-    def test_toc_with_text_before_not_detected(self) -> None:
-        """[TOC] with text before on same line is not detected."""
-        content = "Some text [TOC]"
-        assert _has_toc_placeholder(content) is False
+    def test_toc_with_text_before_on_same_line_is_text(self) -> None:
+        result = markdown_to_html("Some text [TOC]")
+        assert _TOC_ELEMENT not in result
+        assert "Some text [TOC]" in result
 
 
-class TestTocPlaceholderConversion:
-    """Tests for [TOC] to placeholder conversion."""
+class TestTocConversion:
+    """How [TOC] lines are converted."""
 
-    def test_converts_single_toc(self) -> None:
-        """Single [TOC] is converted to placeholder."""
-        content = "# Title\n\n[TOC]\n\n## Section"
-        result = _convert_toc_to_placeholder(content)
-        assert "§§TOC§§" in result
+    def test_only_first_toc_is_converted_and_the_rest_removed(self) -> None:
+        result = markdown_to_html("[TOC]\n## A\n[TOC]\n## B")
+        assert result.count(_TOC_ELEMENT) == 1
         assert "[TOC]" not in result
 
-    def test_only_first_toc_converted(self) -> None:
-        """Only first [TOC] is converted, rest removed."""
-        content = "[TOC]\n## A\n[TOC]\n## B"
-        result = _convert_toc_to_placeholder(content)
-        assert result.count("§§TOC§§") == 1
-        assert "[TOC]" not in result
+    def test_toc_in_code_block_is_kept(self) -> None:
+        result = markdown_to_html("```\n[TOC]\n```\n\n[TOC]")
+        assert ">[TOC]\n</code></pre>" in result
+        assert result.count(_TOC_ELEMENT) == 1
 
-    def test_toc_in_code_block_preserved(self) -> None:
-        """[TOC] inside code blocks is not processed."""
-        content = "```\n[TOC]\n```\n\n[TOC]"
-        result = _convert_toc_to_placeholder(content)
-        assert "```\n[TOC]\n```" in result
-        assert "§§TOC§§" in result
-
-    def test_toc_in_inline_code_preserved(self) -> None:
-        """[TOC] inside inline code is not processed."""
-        content = "Use `[TOC]` marker\n\n[TOC]"
-        result = _convert_toc_to_placeholder(content)
-        assert "`[TOC]`" in result
-        assert "§§TOC§§" in result
-
-    def test_no_toc_unchanged(self) -> None:
-        """Content without [TOC] is unchanged."""
-        content = "# Title\n## Section"
-        result = _convert_toc_to_placeholder(content)
-        assert result == content
+    def test_toc_in_inline_code_is_kept(self) -> None:
+        result = markdown_to_html("Use `[TOC]` marker\n\n[TOC]")
+        assert ">[TOC]</code> marker" in result
+        assert result.count(_TOC_ELEMENT) == 1
 
     def test_toc_at_document_start(self) -> None:
-        """[TOC] at the very start of document is converted."""
-        content = "[TOC]\n# Title"
-        result = _convert_toc_to_placeholder(content)
-        assert result.startswith("§§TOC§§")
-        assert "[TOC]" not in result
+        assert markdown_to_html("[TOC]\n# Title").startswith(_TOC_ELEMENT)
 
     def test_toc_at_document_end(self) -> None:
-        """[TOC] at the end of document is converted."""
-        content = "# Title\n[TOC]"
-        result = _convert_toc_to_placeholder(content)
-        assert result.endswith("§§TOC§§")
-        assert "[TOC]" not in result
+        assert markdown_to_html("# Title\n[TOC]").endswith("</table-of-contents>")
 
 
 class TestMarkdownToHtmlWithToc:
