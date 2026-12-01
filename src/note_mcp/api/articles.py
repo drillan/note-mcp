@@ -118,23 +118,6 @@ def append_image_to_body(existing_body: str, image_html: str) -> str:
     return existing_body + image_html
 
 
-def _normalize_tags(tags: list[str] | None) -> list[dict[str, Any]] | None:
-    """Normalize tags to the dict format of POST /v3/notes (create and publish).
-
-    Removes leading '#' and converts to hashtag dict format.
-
-    Args:
-        tags: List of tags (may include '#' prefix)
-
-    Returns:
-        List of hashtag dicts for API, or None if no tags
-    """
-    if not tags:
-        return None
-    normalized = [tag.lstrip("#") for tag in tags]
-    return [{"hashtag": {"name": tag}} for tag in normalized]
-
-
 async def _save_draft(session: Session, numeric_id: str, payload: dict[str, Any]) -> None:
     """Save a draft body with POST /v1/text_notes/draft_save.
 

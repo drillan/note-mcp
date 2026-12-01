@@ -151,7 +151,7 @@ def _draft_title(note_draft: NoteDraft | None, name: str | None) -> str:
 
 
 class NoteDetail(_Contract):
-    """GET /v3/notes/{key} (also POST /v3/notes)."""
+    """GET /v3/notes/{key}."""
 
     id: int
     key: str = Field(min_length=1)
@@ -243,9 +243,14 @@ class DraftSaveResponse(_Contract):
 
 
 class PublishUpdate(_Contract):
-    """PUT /v1/text_notes/{id}. Not recorded: publishing would publish on the dev account."""
+    """PUT /v1/text_notes/{id} (recorded 2026-12-01 on the dev account, Issue #322).
 
-    result: bool | None = None
+    The response is the article, with no `result` field
+    (tests/fixtures/note_responses/publish_text_note.json).
+    """
+
+    key: str = Field(min_length=1)
+    status: ArticleStatus
 
 
 class PublishUpdateResponse(_Contract):

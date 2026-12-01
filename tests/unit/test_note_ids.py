@@ -170,7 +170,6 @@ def _string_literals(tree: ast.AST) -> list[str]:
 # research.md R3, with the user endpoint decided in stage 3
 _ENDPOINTS = {
     "GET /v3/notes/{key}": r"/v3/notes/\{\}",
-    "POST /v3/notes": r"/v3/notes",
     "POST /v1/text_notes/draft_save": r"/v1/text_notes/draft_save\?.*",
     "GET /v2/note_list/contents": r"/v2/note_list/contents",
     "DELETE /v1/notes/n/{key}": r"/v1/notes/n/\{\}",

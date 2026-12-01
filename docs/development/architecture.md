@@ -84,7 +84,7 @@ class NoteClient:
 | `responses.py` | 応答のモデルと検証（下記） | — |
 | `note_ids.py` | 記事キーと数字の ID の判定・変換、記事の取得 | GET `/v3/notes/{key}` |
 | `articles.py` | 記事の作成・更新・取得 | POST `/v1/text_notes`、POST `/v1/text_notes/draft_save` |
-| `publishing.py` | 公開 | PUT `/v1/text_notes/{id}`、POST `/v3/notes` |
+| `publishing.py` | 公開（新しい記事は `articles.py` で下書きを作ってから公開する） | PUT `/v1/text_notes/{id}` |
 | `listing.py` | 記事の一覧 | GET `/v2/note_list/contents` |
 | `deletion.py` | 下書きの削除 | DELETE `/v1/notes/n/{key}` |
 | `preview.py` | プレビュー用のトークンと HTML | POST `/v2/notes/{key}/access_tokens` |
