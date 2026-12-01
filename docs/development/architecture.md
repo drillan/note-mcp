@@ -62,7 +62,7 @@ SessionManager
 └── is_authenticated() # 認証状態確認
 ```
 
-Docker環境では`USE_FILE_SESSION=1`でファイルベースストレージを使用します。
+Docker環境では`USE_FILE_SESSION=1`でファイルベースストレージを使用します。セッションファイルの保存先は`NOTE_MCP_DATA_DIR`で、未設定か空なら`~/.note-mcp`です（`/app/data`の有無では選びません）。
 
 ### API通信
 

@@ -146,6 +146,10 @@ services:
   note-mcp:
     environment:
       - USE_FILE_SESSION=1
+      # セッションファイルの保存先（ボリュームの取り付け位置）。未設定なら ~/.note-mcp
+      - NOTE_MCP_DATA_DIR=/app/data
+    volumes:
+      - note-mcp-data:/app/data
 ```
 
 詳細は[開発ガイド](../development/contributing.md)を参照してください。

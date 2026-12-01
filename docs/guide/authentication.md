@@ -132,7 +132,13 @@ keyringが利用できない環境では、ファイルベースのセッショ�
 export USE_FILE_SESSION=1
 ```
 
-セッションファイルは `~/.note-mcp/session.json` に保存されます。
+セッションファイル `session.json` は、環境変数 `NOTE_MCP_DATA_DIR` のディレクトリに保存されます。`NOTE_MCP_DATA_DIR` が未設定か空なら `~/.note-mcp/session.json` です。`/app/data` があっても、`NOTE_MCP_DATA_DIR` を設定しない限り使いません。
+
+```bash
+export NOTE_MCP_DATA_DIR=/path/to/data
+```
+
+Docker でボリュームにセッションを保存するときは、`NOTE_MCP_DATA_DIR` にボリュームの取り付け位置を渡します。investigator サービスは `docker-compose.yml` で `NOTE_MCP_DATA_DIR=/app/data`（ボリューム `investigator-data`）を設定しています。
 
 ## ユーザー名の設定
 
