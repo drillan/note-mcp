@@ -527,6 +527,7 @@ vncviewer localhost:5900
 
 - Docker内ではkeyringが利用できないため、ファイルベースセッション管理を使用
 - セッション情報は `/app/data` にマウントされたボリュームに永続化
+- キャプチャは `APP_DATA_DIR`（`docker-compose.yml` で `/app/data`）に `capture_<UNIX 時刻>.flow` として保存。`APP_DATA_DIR` が未設定または空なら `investigator_start_capture` はエラーを返す
 
 #### HTTPS証明書
 

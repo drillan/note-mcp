@@ -29,6 +29,9 @@ PAGE_CLOSE_WAIT_TIMEOUT_MS: int = 0  # Immediate timeout for page close check
 MITMDUMP_READ_TIMEOUT_SEC: int = 30  # Timeout for reading mitmdump output
 PAGE_NAVIGATION_TIMEOUT_MS: int = 30000  # Timeout for page navigation
 
+# Environment variable naming the directory where capture files are saved
+APP_DATA_DIR_ENV: str = "APP_DATA_DIR"
+
 
 @dataclass
 class CapturedRequest:
@@ -532,6 +535,25 @@ class CaptureSession:
         return f"Exported {len(traffic)} requests to {output_path}"
 
 
+def _capture_data_dir() -> Path:
+    """Return the directory where capture files are saved.
+
+    Returns:
+        Path given by the APP_DATA_DIR environment variable.
+
+    Raises:
+        RuntimeError: If APP_DATA_DIR is not set or is empty.
+    """
+    value = os.environ.get(APP_DATA_DIR_ENV)
+    if not value:
+        raise RuntimeError(
+            f"{APP_DATA_DIR_ENV} が設定されていません。"
+            f"キャプチャの保存先のディレクトリを {APP_DATA_DIR_ENV} で指定してください"
+            "（Docker の investigator サービスは docker-compose.yml で /app/data を設定しています）"
+        )
+    return Path(value)
+
+
 class CaptureSessionManager:
     """Singleton manager for sharing CaptureSession across MCP tools.
 
@@ -561,11 +583,11 @@ class CaptureSessionManager:
         """
         async with cls._lock:
             if cls._instance is None:
+                # Resolved before the session exists, so a missing directory leaves no unstarted session behind
+                data_dir = _capture_data_dir()
+                data_dir.mkdir(parents=True, exist_ok=True)
                 cls._instance = CaptureSession(port)
                 cls._domain = domain
-                # Use APP_DATA_DIR environment variable with fallback to /app/data
-                data_dir = Path(os.environ.get("APP_DATA_DIR", "/app/data"))
-                data_dir.mkdir(parents=True, exist_ok=True)
                 cls._output_file = data_dir / f"capture_{int(time.time())}.flow"
                 await cls._instance.start(
                     output=cls._output_file,
