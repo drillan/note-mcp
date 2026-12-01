@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Generator
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -18,6 +19,43 @@ from tests.api_patch import patch_api_client
 
 if TYPE_CHECKING:
     pass
+
+
+# ============================================================================
+# e2e opt-in (Issue #304)
+# ============================================================================
+
+E2E_DIR = Path(__file__).parent / "e2e"
+RUN_E2E_OPTION = "--run-e2e"
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        RUN_E2E_OPTION,
+        action="store_true",
+        help="Run tests/e2e against note.com. Use scripts/run_e2e_dev.sh, which passes it.",
+    )
+
+
+def _is_e2e(item: pytest.Item) -> bool:
+    return E2E_DIR in item.path.parents
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    # Deselecting rather than --ignore or pytest_ignore_collect: both let a path
+    # given on the command line through, so `pytest tests/e2e/test_x.py` would run
+    e2e_items = [item for item in items if _is_e2e(item)]
+    if not config.getoption(RUN_E2E_OPTION):
+        if e2e_items:
+            config.hook.pytest_deselected(items=e2e_items)
+            items[:] = [item for item in items if not _is_e2e(item)]
+        return
+    if len(e2e_items) != len(items):
+        raise pytest.UsageError(
+            f"{RUN_E2E_OPTION} を付けるときは tests/e2e だけを走らせてください。"
+            "ほかのテストの conftest が import する tests/isolation.py が、"
+            "開発用アカウントの USE_FILE_SESSION と NOTE_MCP_DATA_DIR を書き換えます"
+        )
 
 
 # ============================================================================

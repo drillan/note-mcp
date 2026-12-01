@@ -55,7 +55,7 @@ mkdir -p "$log_dir"
 log_file="$log_dir/e2e-$(date +%Y%m%d-%H%M%S).log"
 
 set +e
-uv --directory "$ROOT" run pytest tests/e2e -q -p no:cacheprovider "$@" 2>&1 | tee "$log_file"
+uv --directory "$ROOT" run pytest tests/e2e --run-e2e -q -p no:cacheprovider "$@" 2>&1 | tee "$log_file"
 status=${PIPESTATUS[0]}
 set -e
 
