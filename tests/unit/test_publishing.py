@@ -6,11 +6,13 @@ import time
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
+import httpx2
 import pytest
 
 from note_mcp.api.publishing import publish_article
-from note_mcp.models import Article, ArticleInput, ArticleStatus, ErrorCode, Session
+from note_mcp.models import Article, ArticleInput, ArticleStatus, ErrorCode, NoteAPIError, Session
 from tests.api_patch import patch_api_client
+from tests.fixtures import load_note_response
 
 
 def create_mock_session() -> Session:
@@ -102,43 +104,6 @@ class TestPublishArticle:
             assert article.id == "123456"
             assert article.status == ArticleStatus.PUBLISHED
             assert article.url == "https://note.com/testuser/n/n1234567890ab"
-
-    @pytest.mark.asyncio
-    async def test_publish_new_article(self) -> None:
-        """Test publishing a new article directly."""
-        session = create_mock_session()
-        article_input = ArticleInput(
-            title="New Published Article",
-            body="# Hello\n\nContent here.",
-            tags=["test"],
-        )
-
-        mock_response = {
-            "data": {
-                "id": "789",
-                "key": "n789",
-                "name": "New Published Article",
-                "body": "<h1>Hello</h1>\n<p>Content here.</p>\n",
-                "status": "published",
-                # POST /v3/notes is read as GET /v3/notes (NoteDetail); it is not
-                # recorded (Issue #322), so this follows note_detail_published.json
-                "hashtag_notes": [{"hashtag": {"name": "#test"}}],
-                "note_url": "https://note.com/testuser/n/n789",
-            }
-        }
-
-        with patch_api_client() as mock_client_class:
-            mock_client = AsyncMock()
-            mock_client_class.return_value = mock_client
-            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-            mock_client.__aexit__ = AsyncMock(return_value=False)
-            mock_client.post = AsyncMock(return_value=mock_response)
-
-            article = await publish_article(session, article_input=article_input)
-
-            assert article.id == "789"
-            assert article.status == ArticleStatus.PUBLISHED
-            assert "test" in article.tags
 
     @pytest.mark.asyncio
     async def test_publish_requires_id_or_input(self) -> None:
@@ -498,3 +463,153 @@ class TestPublishTitle:
 
         assert exc_info.value.code == ErrorCode.INVALID_INPUT
         client.put.assert_not_called()
+
+
+# The recorded draft (create_note.json, note_detail.json) that the fake client serves
+_NEW_KEY = "n65f7c5929080"
+_NEW_ID = "194309928"
+_YOUTUBE_URL = "https://www.youtube.com/watch?v=NMHcEDcympM"
+
+
+class _NewArticleClient:
+    """Fake NoteAPIClient serving the recorded responses of creating and publishing a draft.
+
+    GET /v3/notes/{key} returns note_detail.json with the draft edits that
+    draft_save received, as note.com does.
+    """
+
+    def __init__(self, embed_error: NoteAPIError | None = None, put_error: Exception | None = None) -> None:
+        self.calls: list[tuple[str, str]] = []
+        self.saved: dict[str, Any] | None = None
+        self.put_payload: dict[str, Any] | None = None
+        self._embed_error = embed_error
+        self._put_error = put_error
+
+    async def __aenter__(self) -> _NewArticleClient:
+        return self
+
+    async def __aexit__(self, *exc: object) -> bool:
+        return False
+
+    async def post(self, endpoint: str, json: dict[str, Any] | None = None) -> dict[str, Any]:
+        self.calls.append(("POST", endpoint))
+        if endpoint == "/v1/text_notes":
+            return load_note_response("create_note.json")
+        if endpoint.startswith("/v1/text_notes/draft_save"):
+            self.saved = json
+            return load_note_response("draft_save.json")
+        raise AssertionError(f"unexpected POST {endpoint}")
+
+    async def get(self, endpoint: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        self.calls.append(("GET", endpoint))
+        if endpoint == "/v2/embed_by_external_api":
+            if self._embed_error is not None:
+                raise self._embed_error
+            return load_note_response("external_embed.json")
+        if endpoint == f"/v3/notes/{_NEW_KEY}":
+            assert self.saved is not None, "the article is read before draft_save"
+            detail = load_note_response("note_detail.json")
+            detail["data"]["note_draft"]["name"] = self.saved["name"]
+            detail["data"]["note_draft"]["body"] = self.saved["body"]
+            return detail
+        raise AssertionError(f"unexpected GET {endpoint}")
+
+    async def put(self, endpoint: str, json: dict[str, Any] | None = None) -> dict[str, Any]:
+        self.calls.append(("PUT", endpoint))
+        self.put_payload = json
+        if self._put_error is not None:
+            raise self._put_error
+        return {"data": {"result": True}}
+
+
+async def _publish_new(client: _NewArticleClient, article_input: ArticleInput) -> Article:
+    with patch_api_client() as mock_client_class:
+        mock_client_class.return_value = client
+        return await publish_article(create_mock_session(), article_input=article_input)
+
+
+class TestPublishNewArticle:
+    """Issue #322: a new article is created as a draft and then published."""
+
+    @pytest.mark.asyncio
+    async def test_creates_a_draft_and_publishes_it(self) -> None:
+        client = _NewArticleClient()
+
+        article = await _publish_new(client, ArticleInput(title="New", body="# Hello\n\nContent."))
+
+        assert client.calls == [
+            ("POST", "/v1/text_notes"),
+            ("POST", f"/v1/text_notes/draft_save?id={_NEW_ID}&is_temp_saved=true"),
+            ("GET", f"/v3/notes/{_NEW_KEY}"),
+            ("PUT", f"/v1/text_notes/{_NEW_ID}"),
+            ("GET", f"/v3/notes/{_NEW_KEY}"),
+        ]
+        assert article.key == _NEW_KEY
+
+    @pytest.mark.asyncio
+    async def test_tags_are_sent_with_the_publish_request(self) -> None:
+        client = _NewArticleClient()
+
+        await _publish_new(client, ArticleInput(title="New", body="Content.", tags=["python", "#mcp"]))
+
+        assert client.put_payload is not None
+        assert client.put_payload["hashtags"] == ["#python", "#mcp"]
+
+    @pytest.mark.asyncio
+    async def test_publishes_the_saved_body_with_resolved_embed_keys(self) -> None:
+        client = _NewArticleClient()
+
+        await _publish_new(client, ArticleInput(title="New", body=f"Intro\n\n{_YOUTUBE_URL}\n"))
+
+        assert client.saved is not None
+        assert client.put_payload is not None
+        assert "emb4a53571a820a" in client.saved["body"]
+        assert client.put_payload["name"] == "New"
+        assert client.put_payload["free_body"] == client.saved["body"]
+
+    @pytest.mark.asyncio
+    async def test_unresolved_embed_is_not_published(self) -> None:
+        client = _NewArticleClient(embed_error=NoteAPIError(code=ErrorCode.API_ERROR, message="embed failed"))
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _publish_new(client, ArticleInput(title="New", body=f"Intro\n\n{_YOUTUBE_URL}\n"))
+
+        assert ("PUT", f"/v1/text_notes/{_NEW_ID}") not in client.calls
+        error = exc_info.value
+        assert error.code == ErrorCode.API_ERROR
+        assert _NEW_KEY in error.message
+        assert _YOUTUBE_URL in error.message
+        assert error.details["article_key"] == _NEW_KEY
+        assert error.details["failed_embed_urls"] == [_YOUTUBE_URL]
+
+    @pytest.mark.asyncio
+    async def test_publish_api_error_reports_the_unpublished_draft(self) -> None:
+        cause = NoteAPIError(code=ErrorCode.RATE_LIMITED, message="Too many requests")
+        client = _NewArticleClient(put_error=cause)
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _publish_new(client, ArticleInput(title="New", body="Content."))
+
+        error = exc_info.value
+        assert error.code == ErrorCode.RATE_LIMITED
+        assert _NEW_KEY in error.message
+        assert "未公開" in error.message
+        assert "note_publish_article" in error.message
+        assert error.details["article_key"] == _NEW_KEY
+        assert error.__cause__ is cause
+
+    @pytest.mark.asyncio
+    async def test_publish_other_error_reports_the_unpublished_draft(self) -> None:
+        cause = httpx2.ConnectTimeout("timed out")
+        client = _NewArticleClient(put_error=cause)
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _publish_new(client, ArticleInput(title="New", body="Content."))
+
+        error = exc_info.value
+        assert error.code == ErrorCode.API_ERROR
+        assert _NEW_KEY in error.message
+        assert "未公開" in error.message
+        assert error.details["article_key"] == _NEW_KEY
+        assert error.details["cause_type"] == "ConnectTimeout"
+        assert error.__cause__ is cause

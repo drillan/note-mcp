@@ -1,15 +1,14 @@
-"""Publishing articles (PUT /v1/text_notes/{id}, POST /v3/notes)."""
+"""Publishing articles (PUT /v1/text_notes/{id})."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from note_mcp.api.articles import _execute_post, _normalize_tags, get_article_via_api
+from note_mcp.api.articles import create_draft, get_article_via_api
 from note_mcp.api.client import NoteAPIClient
 from note_mcp.api.note_ids import fetch_note_detail
-from note_mcp.api.responses import NoteDetailResponse, PublishUpdateResponse, parse_response
+from note_mcp.api.responses import PublishUpdateResponse, parse_response
 from note_mcp.models import Article, ArticleInput, ErrorCode, NoteAPIError, Session
-from note_mcp.utils import markdown_to_html
 
 _OP_PUBLISH = "記事の公開"
 
@@ -23,6 +22,8 @@ async def publish_article(
     """Publish an article.
 
     Either publishes an existing draft or creates and publishes a new article.
+    A new article is created as a draft (create_draft) and then published as
+    an existing draft (Issue #322).
 
     Args:
         session: Authenticated session
@@ -37,7 +38,11 @@ async def publish_article(
     Raises:
         ValueError: If neither or both article_id and article_input are provided
         NoteAPIError: INVALID_INPUT if the existing draft has no title (neither
-            in the draft edits nor in the article), or if API request fails
+            in the draft edits nor in the article), or if API request fails.
+            For a new article whose draft was created, any failure before it is
+            published, including an embed whose key could not be resolved, is
+            raised as NoteAPIError with the draft key in details["article_key"]
+            and in the message; the draft is left unpublished
     """
     if article_id is None and article_input is None:
         raise ValueError("Either article_id or article_input must be provided")
@@ -46,78 +51,110 @@ async def publish_article(
         raise ValueError("Cannot provide both article_id and article_input")
 
     if article_id is not None:
-        # Publish existing draft
-        # Issue #250: the key is checked (in fetch_note_detail) before any request
-        # that changes the article, so a wrong ID cannot publish and then fail
-        detail = await fetch_note_detail(session, article_id)
-        numeric_id = str(detail.id)
-        # The title and the full HTML (with headings) of the draft edits are in
-        # note_draft; name and body hold the published ones (Issue #261)
-        article_title = detail.draft_title()
-        article_body = detail.draft_body()
-        if not article_title:
-            raise NoteAPIError(
-                code=ErrorCode.INVALID_INPUT,
-                message=(
-                    f"記事（{article_id}）にタイトルがないため公開できません。"
-                    "note_update_article でタイトルを保存してから公開してください。"
-                ),
-                details={"article_id": article_id},
-            )
-
-        # Issue #250: PUT /v1/text_notes/{numeric_id}; there is no
-        # POST /v3/notes/{id}/publish endpoint
-        async with NoteAPIClient(session) as client:
-            # Publish the article
-            # Issue #252: PUT /v1/text_notes/{id} requires 'free_body' (not 'body')
-            # and hashtags in ["#tag1", "#tag2"] format (not dict format)
-            payload: dict[str, Any] = {
-                "name": article_title,
-                "free_body": article_body,
-                "body_length": len(article_body),
-                "status": "published",
-                "index": False,
-            }
-
-            # Add tags if provided (using publish format with # prefix)
-            if tags:
-                hashtags = _normalize_tags_for_publish(tags)
-                if hashtags:
-                    payload["hashtags"] = hashtags
-
-            response = await client.put(f"/v1/text_notes/{numeric_id}", json=payload)
-
-        # Validate API response for logical failure
-        if parse_response(PublishUpdateResponse, response, _OP_PUBLISH).data.result is False:
-            raise NoteAPIError(
-                code=ErrorCode.API_ERROR,
-                message="Failed to publish article: API returned failure",
-                details={"article_id": article_id, "response": response},
-            )
-
+        await _publish_draft(session, article_id, tags)
         return await get_article_via_api(session, article_id)
 
-    # Create and publish new article
+    # Issue #322: a new article is created as a draft and then published as one.
+    # A single create-and-publish request (POST /v3/notes) failed with 404.
     assert article_input is not None  # Type narrowing
-    html_body = markdown_to_html(article_input.body)
+    draft = await create_draft(session, article_input)
+    if draft.failed_embed_urls:
+        raise NoteAPIError(
+            code=ErrorCode.API_ERROR,
+            message=(
+                f"埋め込みのキーを取得できなかった URL があるため公開しませんでした: "
+                f"{', '.join(draft.failed_embed_urls)}。{_unpublished_draft_note(draft.key)}"
+            ),
+            details={"article_key": draft.key, "failed_embed_urls": draft.failed_embed_urls},
+        )
 
-    new_article_payload: dict[str, Any] = {
-        "name": article_input.title,
-        "body": html_body,
-        "status": "published",
-    }
+    try:
+        await _publish_draft(session, draft.key, article_input.tags)
+    except NoteAPIError as e:
+        raise NoteAPIError(
+            code=e.code,
+            message=f"{e.message} {_unpublished_draft_note(draft.key)}",
+            details={**e.details, "article_key": draft.key},
+        ) from e
+    except Exception as e:
+        # Any failure is reported with the draft key, so the caller always learns
+        # that a draft was left behind (not only for NoteAPIError)
+        raise NoteAPIError(
+            code=ErrorCode.API_ERROR,
+            message=f"記事の公開に失敗しました（{type(e).__name__}: {e}）。{_unpublished_draft_note(draft.key)}",
+            details={"article_key": draft.key, "cause_type": type(e).__name__},
+        ) from e
 
-    # Add tags if present (using dict format for /v3/notes endpoint)
-    new_article_hashtags = _normalize_tags(article_input.tags)
-    if new_article_hashtags:
-        new_article_payload["hashtags"] = new_article_hashtags
+    return await get_article_via_api(session, draft.key)
 
-    return await _execute_post(
-        session,
-        "/v3/notes",
-        lambda response: parse_response(NoteDetailResponse, response, _OP_PUBLISH).data.to_article(),
-        payload=new_article_payload,
+
+def _unpublished_draft_note(article_key: str) -> str:
+    """Tell the caller about the draft left unpublished by a failed new-article publish."""
+    return (
+        f"下書き（{article_key}）は作成済みで、未公開のまま残っています。"
+        f"note_publish_article(article_id={article_key!r}) で公開し直すか、削除してください。"
     )
+
+
+async def _publish_draft(session: Session, article_id: str, tags: list[str] | None) -> None:
+    """Publish an existing draft with PUT /v1/text_notes/{id}.
+
+    Args:
+        session: Authenticated session
+        article_id: Article key of the draft
+        tags: Tags to set on the article (optional)
+
+    Raises:
+        NoteAPIError: INVALID_INPUT if the draft has no title (neither in the
+            draft edits nor in the article), or if the API request fails
+    """
+    # Issue #250: the key is checked (in fetch_note_detail) before any request
+    # that changes the article, so a wrong ID cannot publish and then fail
+    detail = await fetch_note_detail(session, article_id)
+    numeric_id = str(detail.id)
+    # The title and the full HTML (with headings) of the draft edits are in
+    # note_draft; name and body hold the published ones (Issue #261)
+    article_title = detail.draft_title()
+    article_body = detail.draft_body()
+    if not article_title:
+        raise NoteAPIError(
+            code=ErrorCode.INVALID_INPUT,
+            message=(
+                f"記事（{article_id}）にタイトルがないため公開できません。"
+                "note_update_article でタイトルを保存してから公開してください。"
+            ),
+            details={"article_id": article_id},
+        )
+
+    # Issue #250: PUT /v1/text_notes/{numeric_id}; there is no
+    # POST /v3/notes/{id}/publish endpoint
+    async with NoteAPIClient(session) as client:
+        # Publish the article
+        # Issue #252: PUT /v1/text_notes/{id} requires 'free_body' (not 'body')
+        # and hashtags in ["#tag1", "#tag2"] format (not dict format)
+        payload: dict[str, Any] = {
+            "name": article_title,
+            "free_body": article_body,
+            "body_length": len(article_body),
+            "status": "published",
+            "index": False,
+        }
+
+        # Add tags if provided (using publish format with # prefix)
+        if tags:
+            hashtags = _normalize_tags_for_publish(tags)
+            if hashtags:
+                payload["hashtags"] = hashtags
+
+        response = await client.put(f"/v1/text_notes/{numeric_id}", json=payload)
+
+    # Validate API response for logical failure
+    if parse_response(PublishUpdateResponse, response, _OP_PUBLISH).data.result is False:
+        raise NoteAPIError(
+            code=ErrorCode.API_ERROR,
+            message="Failed to publish article: API returned failure",
+            details={"article_id": article_id, "response": response},
+        )
 
 
 def _normalize_tags_for_publish(tags: list[str] | None) -> list[str] | None:

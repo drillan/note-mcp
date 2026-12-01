@@ -151,7 +151,7 @@ def _draft_title(note_draft: NoteDraft | None, name: str | None) -> str:
 
 
 class NoteDetail(_Contract):
-    """GET /v3/notes/{key} (also POST /v3/notes)."""
+    """GET /v3/notes/{key}."""
 
     id: int
     key: str = Field(min_length=1)
