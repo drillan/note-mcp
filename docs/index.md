@@ -61,27 +61,30 @@ development/contributing
 ### インストール
 
 ```bash
-# uvを使用（推奨）
-uv pip install note-mcp
+# GitHubからインストール
+uv pip install git+https://github.com/drillan/note-mcp.git
 
-# または pip
-pip install note-mcp
+# Playwrightブラウザのインストール
+playwright install chromium
 ```
 
 ### MCPクライアントの設定
 
-Claude Desktopの`claude_desktop_config.json`に追加：
+MCPクライアントの設定ファイルに追加します。`cwd` には note-mcp をインストールしたプロジェクトのディレクトリ（開発用インストールではクローンしたリポジトリ）を指定します：
 
 ```json
 {
   "mcpServers": {
     "note-mcp": {
       "command": "uv",
-      "args": ["run", "--from", "note-mcp", "note-mcp"]
+      "args": ["run", "python", "-m", "note_mcp"],
+      "cwd": "/path/to/your-project"
     }
   }
 }
 ```
+
+クライアントごとの設定ファイルの場所は[クイックスタートガイド](quickstart.md)の「MCPクライアント別の設定ファイル」を参照してください。
 
 ### 最初の記事を作成
 
@@ -96,5 +99,4 @@ Claude Desktopの`claude_desktop_config.json`に追加：
 ## リンク
 
 - [GitHub リポジトリ](https://github.com/drillan/note-mcp)
-- [PyPI パッケージ](https://pypi.org/project/note-mcp/)
 - [note.com](https://note.com/)
