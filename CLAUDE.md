@@ -313,6 +313,7 @@ issue対応時は以下のワークフローに従う。
 
 ## Recent Changes
 
+- 2026-12-01: Publish the draft title (Issue #261, reported by PR #265): `publish_article` sends `NoteDetail.draft_title()` (`note_draft.name` first, as `draft_body()`), so a published article with draft edits no longer goes live with the old title; an article without any title raises INVALID_INPUT before the PUT; `get_article` (`to_article()`) still returns the published title and body
 - 2026-12-01: Save after the owner check (Issue #311): `login_with_browser` returns the session without saving it; `note_login` saves it through `server._session_manager`, and `real_session` saves it through `login_dev_session` (`tests/e2e/helpers/dev_account.py`) only after `require_dev_session` passes, so logging in with another account no longer overwrites the dev session file
 - 2026-12-01: Dependency update (Issue #313): playwright 1.65, pytest 9.2, pytest-asyncio 1.5, sphinx 9; every direct dependency's lower bound in `pyproject.toml` matches the locked version; the Docker base image follows the playwright version because it uses the browsers baked into that image; `asyncio_default_fixture_loop_scope = "fixture-scope"` keeps the loop scope that pytest-asyncio warns about; types-beautifulsoup4 and sphinxcontrib-mermaid are removed (bs4 ships its own types, docs have no diagrams)
 - 2026-12-01: e2e opt-in (Issue #304): `tests/e2e` is deselected unless pytest gets `--run-e2e`, which `scripts/run_e2e_dev.sh` passes; the `dev_user` fixture in `tests/e2e/conftest.py` stops e2e (exit 2) outside the dev account's file session
