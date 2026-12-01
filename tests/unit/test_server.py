@@ -17,6 +17,7 @@ from note_mcp.models import (
     NoteAPIError,
 )
 from note_mcp.utils.file_parser import LocalImage, ParsedArticle
+from tests.api_patch import patch_api_client
 
 
 class TestNoteListArticles:
@@ -1229,3 +1230,47 @@ class TestCreateFromFileTags:
             result = await _tool_fn("note_create_from_file")(file_path=str(md))
 
         assert "タグ" not in result
+
+
+class TestDeleteAllDraftsInterrupted:
+    """Issue #374: the tool shows the interrupted deletion's report as an error message."""
+
+    @pytest.mark.asyncio
+    async def test_transport_error_report_is_returned(self) -> None:
+        drafts = {
+            "data": {
+                "notes": [
+                    {"id": "111", "key": "n1111111111aa", "name": "一つ目", "status": "draft"},
+                    {"id": "222", "key": "n2222222222bb", "name": "二つ目", "status": "draft"},
+                ],
+                "totalCount": 2,
+                "isLastPage": True,
+            }
+        }
+
+        def delete(path: str) -> dict[str, bool]:
+            if "n2222222222bb" in path:
+                raise httpx2.ReadTimeout("timed out")
+            return {"success": True}
+
+        client = AsyncMock()
+        client.__aenter__.return_value = client
+        client.__aexit__.return_value = None
+        client.get.return_value = drafts
+        client.delete.side_effect = delete
+        with (
+            patch("note_mcp.decorators._session_manager") as manager,
+            patch_api_client() as client_cls,
+        ):
+            manager.load.return_value = _valid_session()
+            client_cls.return_value = client
+            result = await _tool_fn("note_delete_all_drafts")(confirm=True)
+
+        assert result == (
+            "エラー [api_error]: ReadTimeout: timed out。"
+            "下書き2件のうち「二つ目」(n2222222222bb)の削除中に失敗したため中断しました。"
+            "この下書きは削除されたか分かりません。\n"
+            "\n"
+            "削除成功:\n"
+            "  - 一つ目 (キー: n1111111111aa)"
+        )

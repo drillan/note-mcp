@@ -1,8 +1,10 @@
 """Unit tests for draft deletion (api/deletion.py): delete_draft and delete_all_drafts."""
 
+import asyncio
 from typing import Any
 from unittest.mock import AsyncMock
 
+import httpx2
 import pytest
 
 from note_mcp.api.deletion import DELETE_ALL_DRAFTS_MAX_PAGES, delete_all_drafts, delete_draft
@@ -782,3 +784,131 @@ class TestDeleteAllDraftsLastPage:
         assert exc_info.value.code == ErrorCode.API_ERROR
         assert "削除は行っていません" in exc_info.value.message
         assert exc_info.value.details == {"page": 2, "listed_count": 1}
+
+
+def _mock_client_deleting(
+    drafts: list[dict[str, Any]],
+    delete_side_effect: Any,
+) -> AsyncMock:
+    mock_client = AsyncMock()
+    mock_client.__aenter__.return_value = mock_client
+    mock_client.__aexit__.return_value = None
+    mock_client.get.side_effect = create_paginated_get_side_effect(drafts)
+    mock_client.delete.side_effect = delete_side_effect
+    return mock_client
+
+
+def _failing_on(failures: dict[str, BaseException]) -> Any:
+    def side_effect(path: str) -> dict[str, bool]:
+        for key, error in failures.items():
+            if key in path:
+                raise error
+        return {"success": True}
+
+    return side_effect
+
+
+class TestDeleteAllDraftsInterrupted:
+    """Issue #374: a failure other than NoteAPIError stops the deletion and reports what was done."""
+
+    @pytest.mark.asyncio
+    async def test_transport_error_stops_and_reports_deleted_and_remaining(self) -> None:
+        drafts = [
+            create_mock_draft_article("111", "n1111111111aa", "一つ目"),
+            create_mock_draft_article("222", "n2222222222bb", "二つ目"),
+            create_mock_draft_article("333", "n3333333333cc", "三つ目"),
+        ]
+        cause = httpx2.ReadTimeout("timed out")
+        with patch_api_client() as mock_client_cls:
+            mock_client = _mock_client_deleting(drafts, _failing_on({"n2222222222bb": cause}))
+            mock_client_cls.return_value = mock_client
+
+            with pytest.raises(NoteAPIError) as exc_info:
+                await delete_all_drafts(create_mock_session(), confirm=True)
+
+        error = exc_info.value
+        assert error.code == ErrorCode.API_ERROR
+        assert error.__cause__ is cause
+        assert error.details == {
+            "cause_type": "ReadTimeout",
+            "total_count": 3,
+            "interrupted_article_key": "n2222222222bb",
+            "deleted_article_keys": ["n1111111111aa"],
+            "failed_articles": [],
+            "remaining_count": 1,
+        }
+        assert mock_client.delete.call_count == 2
+        assert error.message == (
+            "ReadTimeout: timed out。下書き3件のうち「二つ目」(n2222222222bb)の削除中に失敗したため中断しました。"
+            "この下書きは削除されたか分かりません。1件は削除していません。\n"
+            "\n"
+            "削除成功:\n"
+            "  - 一つ目 (キー: n1111111111aa)"
+        )
+
+    @pytest.mark.asyncio
+    async def test_reports_note_api_errors_collected_before_the_interruption(self) -> None:
+        drafts = [
+            create_mock_draft_article("111", "n1111111111aa", "失敗した"),
+            create_mock_draft_article("222", "n2222222222bb", "消えた"),
+            create_mock_draft_article("333", "n3333333333cc", "中断した"),
+            create_mock_draft_article("444", "n4444444444dd", "残った"),
+        ]
+        failures: dict[str, BaseException] = {
+            "n1111111111aa": NoteAPIError(code=ErrorCode.API_ERROR, message="サーバーエラー"),
+            "n3333333333cc": httpx2.ConnectTimeout("timed out"),
+        }
+        with patch_api_client() as mock_client_cls:
+            mock_client_cls.return_value = _mock_client_deleting(drafts, _failing_on(failures))
+
+            with pytest.raises(NoteAPIError) as exc_info:
+                await delete_all_drafts(create_mock_session(), confirm=True)
+
+        error = exc_info.value
+        assert error.details["deleted_article_keys"] == ["n2222222222bb"]
+        assert error.details["failed_articles"] == [
+            {"article_key": "n1111111111aa", "title": "失敗した", "error": "サーバーエラー"}
+        ]
+        assert error.details["interrupted_article_key"] == "n3333333333cc"
+        assert error.details["remaining_count"] == 1
+        assert error.message.endswith(
+            "削除成功:\n  - 消えた (キー: n2222222222bb)\n\n削除失敗:\n  - 失敗した: サーバーエラー"
+        )
+
+    @pytest.mark.asyncio
+    async def test_interruption_on_first_draft_lists_no_deletion(self) -> None:
+        drafts = [
+            create_mock_draft_article("111", "n1111111111aa", "一つ目"),
+            create_mock_draft_article("222", "n2222222222bb", "二つ目"),
+        ]
+        with patch_api_client() as mock_client_cls:
+            mock_client_cls.return_value = _mock_client_deleting(
+                drafts, _failing_on({"n1111111111aa": httpx2.ReadTimeout("timed out")})
+            )
+
+            with pytest.raises(NoteAPIError) as exc_info:
+                await delete_all_drafts(create_mock_session(), confirm=True)
+
+        error = exc_info.value
+        assert error.details["deleted_article_keys"] == []
+        assert error.details["remaining_count"] == 1
+        assert error.message == (
+            "ReadTimeout: timed out。下書き2件のうち「一つ目」(n1111111111aa)の削除中に失敗したため中断しました。"
+            "この下書きは削除されたか分かりません。1件は削除していません。"
+        )
+
+    @pytest.mark.asyncio
+    async def test_cancellation_propagates_unchanged(self) -> None:
+        drafts = [
+            create_mock_draft_article("111", "n1111111111aa", "一つ目"),
+            create_mock_draft_article("222", "n2222222222bb", "二つ目"),
+            create_mock_draft_article("333", "n3333333333cc", "三つ目"),
+        ]
+        with patch_api_client() as mock_client_cls:
+            mock_client = _mock_client_deleting(drafts, _failing_on({"n2222222222bb": asyncio.CancelledError()}))
+            mock_client_cls.return_value = mock_client
+
+            with pytest.raises(asyncio.CancelledError):
+                await delete_all_drafts(create_mock_session(), confirm=True)
+
+        assert mock_client.delete.call_count == 2

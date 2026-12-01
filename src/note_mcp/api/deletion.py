@@ -127,7 +127,13 @@ async def delete_all_drafts(
         NoteAPIError: If the draft list cannot be read to its last page (an
             empty page not marked last, or DELETE_ALL_DRAFTS_MAX_PAGES pages
             without the last one), in both modes and before anything is
-            deleted, or if a list request fails
+            deleted, or if a list request fails. Also API_ERROR when deleting one
+            draft fails with an exception other than NoteAPIError (a timeout, for
+            example): the deletion stops there, and the message and details list the
+            drafts deleted and failed so far, the interrupted draft (which may or may
+            not be deleted) and the number not deleted; the original exception is
+            the cause. A NoteAPIError for one draft is collected in failed_articles
+            and the deletion goes on.
 
     Example:
         # Step 1: Preview what will be deleted
@@ -188,6 +194,13 @@ async def delete_all_drafts(
                         error=e.message,
                     )
                 )
+            except Exception as e:
+                # Issue #374: whether this draft was deleted is unknown (e.g. a timeout
+                # after the request was sent), and the next requests are likely to fail
+                # the same way, so stop instead of collecting it and moving on.
+                # CancelledError and KeyboardInterrupt are not caught: they must stay
+                # cancellations, and nobody receives a report for them.
+                raise _interrupted_error(e, summary, total_count, deleted_articles, failed_articles) from e
 
     deleted_count = len(deleted_articles)
     failed_count = len(failed_articles)
@@ -209,6 +222,48 @@ async def delete_all_drafts(
         deleted_articles=deleted_articles,
         failed_articles=failed_articles,
         message=message,
+    )
+
+
+def _interrupted_error(
+    error: Exception,
+    interrupted: ArticleSummary,
+    total_count: int,
+    deleted_articles: list[ArticleSummary],
+    failed_articles: list[FailedArticle],
+) -> NoteAPIError:
+    """Build the error that reports a bulk deletion stopped by a failure other than NoteAPIError.
+
+    The tool shows only the message, so it lists what was deleted and what failed
+    before the interruption; details carry the same for the log and library callers.
+    """
+    cause_type = type(error).__name__
+    remaining_count = total_count - len(deleted_articles) - len(failed_articles) - 1
+    lines = [
+        f"{cause_type}: {error}。下書き{total_count}件のうち「{interrupted.title}」({interrupted.article_key})"
+        "の削除中に失敗したため中断しました。この下書きは削除されたか分かりません。"
+        + (f"{remaining_count}件は削除していません。" if remaining_count > 0 else "")
+    ]
+    if deleted_articles:
+        lines += ["", "削除成功:"]
+        lines += [f"  - {article.title} (キー: {article.article_key})" for article in deleted_articles]
+    if failed_articles:
+        lines += ["", "削除失敗:"]
+        lines += [f"  - {failed.title}: {failed.error}" for failed in failed_articles]
+    return NoteAPIError(
+        code=ErrorCode.API_ERROR,
+        message="\n".join(lines),
+        details={
+            "cause_type": cause_type,
+            "total_count": total_count,
+            "interrupted_article_key": interrupted.article_key,
+            "deleted_article_keys": [article.article_key for article in deleted_articles],
+            "failed_articles": [
+                {"article_key": failed.article_key, "title": failed.title, "error": failed.error}
+                for failed in failed_articles
+            ],
+            "remaining_count": remaining_count,
+        },
     )
 
 
