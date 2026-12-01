@@ -250,3 +250,112 @@ class TestLoginLogging:
         assert "_note_session_v5" in caplog.text
         assert "https://note.com/settings/account" in caplog.text
         assert "user344" in caplog.text
+
+
+class TestLoginClosesBrowser:
+    """ログインは成功しても失敗しても、終わりにブラウザを閉じる（Issue #343）."""
+
+    @staticmethod
+    def _browser_manager(page: MagicMock, events: list[str]) -> MagicMock:
+        async def close() -> None:
+            events.append("close")
+
+        async def get_page(headless: bool | None = None) -> MagicMock:
+            events.append("get_page")
+            return page
+
+        manager = MagicMock()
+        manager.close = AsyncMock(side_effect=close)
+        manager.get_page = AsyncMock(side_effect=get_page)
+        return manager
+
+    @staticmethod
+    async def _login(
+        page: MagicMock,
+        events: list[str],
+        *,
+        credentials: tuple[str, str] | None,
+        get_current_user: AsyncMock,
+    ) -> None:
+        from note_mcp.auth.browser import login_with_browser
+
+        session_manager = MagicMock()
+        session_manager.load.return_value = None
+        with (
+            patch(
+                "note_mcp.auth.browser.BrowserManager.get_instance",
+                return_value=TestLoginClosesBrowser._browser_manager(page, events),
+            ),
+            patch("note_mcp.auth.browser.SessionManager", return_value=session_manager),
+            patch("note_mcp.auth.browser.get_current_user", get_current_user),
+            patch("asyncio.sleep", AsyncMock()),
+        ):
+            await login_with_browser(timeout=1, credentials=credentials)
+
+    @pytest.mark.asyncio
+    async def test_closes_after_the_last_page_operation_on_success(self) -> None:
+        events: list[str] = []
+        page = _login_page()
+        cookies: list[dict[str, str]] = page.context.cookies.return_value
+
+        async def record_cookies() -> list[dict[str, str]]:
+            events.append("cookies")
+            return cookies
+
+        page.context.cookies = AsyncMock(side_effect=record_cookies)
+
+        await self._login(
+            page, events, credentials=(_EMAIL, _PASSWORD), get_current_user=AsyncMock(return_value=_LOGGED_IN_USER)
+        )
+
+        assert events == ["close", "get_page", "cookies", "close"]
+
+    @pytest.mark.asyncio
+    async def test_closes_when_manual_login_times_out(self) -> None:
+        from playwright.async_api import TimeoutError as PlaywrightTimeout
+
+        events: list[str] = []
+        page = MagicMock()
+        page.url = "https://note.com/login"
+        page.goto = AsyncMock()
+        page.wait_for_url = AsyncMock(side_effect=PlaywrightTimeout("timed out"))
+
+        with pytest.raises(TimeoutError, match="Login not completed within 1 seconds"):
+            await self._login(page, events, credentials=None, get_current_user=AsyncMock())
+
+        assert events == ["close", "get_page", "close"]
+
+    @pytest.mark.asyncio
+    async def test_closes_when_automatic_login_fails(self) -> None:
+        from playwright.async_api import TimeoutError as PlaywrightTimeout
+
+        from note_mcp.models import LoginError
+
+        events: list[str] = []
+        page = MagicMock()
+        page.url = "https://note.com/login"
+        page.goto = AsyncMock()
+        form = MagicMock()
+        form.wait_for = AsyncMock(side_effect=PlaywrightTimeout("no form"))
+        page.locator = MagicMock(return_value=form)
+
+        with pytest.raises(LoginError) as exc_info:
+            await self._login(page, events, credentials=(_EMAIL, _PASSWORD), get_current_user=AsyncMock())
+
+        assert exc_info.value.code == "FORM_NOT_FOUND"
+        assert events == ["close", "get_page", "close"]
+
+    @pytest.mark.asyncio
+    async def test_closes_when_reading_the_user_fails(self) -> None:
+        from note_mcp.models import ErrorCode
+
+        events: list[str] = []
+        error = NoteAPIError(code=ErrorCode.API_ERROR, message="ユーザー情報の取得に失敗しました（HTTP 500）")
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            await self._login(
+                _login_page(), events, credentials=(_EMAIL, _PASSWORD), get_current_user=AsyncMock(side_effect=error)
+            )
+
+        assert exc_info.value is error
+        assert events == ["close", "get_page", "close"]

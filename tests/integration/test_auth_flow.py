@@ -72,7 +72,7 @@ class TestLoginFlow:
 
         This ensures the headless parameter is respected by forcing a fresh
         browser launch, since get_page() ignores the parameter when a browser
-        already exists.
+        already exists. The browser is closed again when the login ends (Issue #343).
         """
         call_order: list[str] = []
 
@@ -113,8 +113,8 @@ class TestLoginFlow:
 
                 await login_with_browser(timeout=60)
 
-                # Verify close() was called before get_page()
-                assert call_order == ["close", "get_page"]
+                # Verify close() was called before get_page(), and again at the end
+                assert call_order == ["close", "get_page", "close"]
 
     @pytest.mark.asyncio
     async def test_login_flow_extracts_cookies(self) -> None:

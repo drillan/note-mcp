@@ -229,6 +229,9 @@ async def login_with_browser(
     Does not save the session. The caller saves it with SessionManager.save
     after checking it, as note_login does.
 
+    Closes the browser when the login ends, whether it succeeds or fails, so the
+    next preview launches its own browser in the mode NOTE_MCP_TEST_HEADLESS sets.
+
     Args:
         timeout: Maximum time to wait for login (seconds)
         credentials: Optional tuple of (username, password) for automatic login.
@@ -248,6 +251,35 @@ async def login_with_browser(
     logger.info("Closing existing browser...")
     await manager.close()
 
+    try:
+        return await _login_in_new_browser(manager, timeout, credentials)
+    finally:
+        # Closed on failure too: a headed window left open would also be reused by the next preview,
+        # which then ignores NOTE_MCP_TEST_HEADLESS (Issue #343)
+        logger.info("Closing login browser...")
+        await manager.close()
+
+
+async def _login_in_new_browser(
+    manager: BrowserManager,
+    timeout: int,
+    credentials: tuple[str, str] | None,
+) -> Session:
+    """Log in through a headed page of a just-closed browser and extract the session.
+
+    Args:
+        manager: The browser manager, closed by the caller before and after
+        timeout: Maximum time to wait for manual login (seconds)
+        credentials: Optional (username, password) for automatic login
+
+    Returns:
+        Session object with cookies and user info
+
+    Raises:
+        TimeoutError: If login is not completed within timeout
+        ValueError: If required cookies are not found
+        LoginError: If automatic login encounters obstacles
+    """
     # Get fresh page in headful mode (user needs to see browser for manual login)
     logger.info("Getting fresh page in headful mode...")
     page = await manager.get_page(headless=False)
