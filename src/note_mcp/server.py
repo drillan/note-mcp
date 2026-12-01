@@ -7,9 +7,11 @@ Supports investigator mode for API investigation via INVESTIGATOR_MODE=1.
 from __future__ import annotations
 
 import os
-from typing import Annotated
+from collections.abc import AsyncIterator
+from typing import Annotated, Any
 
 from fastmcp import FastMCP
+from fastmcp.server.lifespan import lifespan
 
 from note_mcp.api.articles import create_draft, get_article, update_article
 from note_mcp.api.deletion import delete_all_drafts, delete_draft
@@ -19,14 +21,42 @@ from note_mcp.api.preview import get_preview_html
 from note_mcp.api.publishing import publish_article
 from note_mcp.auth.browser import login_with_browser
 from note_mcp.auth.session import SessionManager
+from note_mcp.browser.manager import BrowserManager, close_browser_after_failure
 from note_mcp.browser.preview import show_preview
 from note_mcp.decorators import handle_api_error, require_session
 from note_mcp.investigator import register_investigator_tools
 from note_mcp.models import Article, ArticleInput, ArticleStatus, ErrorCode, NoteAPIError, Session, with_article_key
 from note_mcp.utils.file_parser import parse_markdown_file, replace_local_image_path
 
+
+@lifespan
+async def close_browser_on_exit(server: FastMCP[Any]) -> AsyncIterator[None]:
+    """Close the browser and Playwright when the server stops.
+
+    Runs on the server's own event loop, which created the Playwright objects;
+    an atexit hook would run after that loop is closed (Issue #351).
+
+    Args:
+        server: The FastMCP server being run.
+
+    Yields:
+        None, so the lifespan context is empty.
+
+    Raises:
+        Exception: If closing the browser fails on a normal exit. When the server
+            itself stops with an exception, that exception is raised with the
+            close failure in its notes.
+    """
+    try:
+        yield None
+    except BaseException as server_error:
+        await close_browser_after_failure(BrowserManager.get_instance(), server_error)
+        raise
+    await BrowserManager.get_instance().close()
+
+
 # Create MCP server instance
-mcp = FastMCP("note-mcp")
+mcp = FastMCP("note-mcp", lifespan=close_browser_on_exit)
 
 
 # Session manager instance

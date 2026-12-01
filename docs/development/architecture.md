@@ -121,12 +121,16 @@ Playwrightを使用したブラウザ操作は、**ログイン**と**プレビ�
 
 ```
 BrowserManager (Singleton)
-├── get_page()         # ページ取得
-├── close()            # ブラウザ終了
-└── ensure_logged_in() # ログイン状態確認
+├── get_instance()     # シングルトンの取得
+├── get_page()         # ページ取得（なければブラウザを起動）
+└── close()            # ブラウザを閉じ、Playwright を停止（失敗は例外）
+
+close_browser_on_exit (server.py の lifespan)
+└── サーバーの停止時に BrowserManager.close() を await
 ```
 
 シングルトンパターンにより、複数の操作間でブラウザインスタンスを再利用します。
+ブラウザは MCP サーバーの lifespan の終わりで閉じます。Playwright のオブジェクトはサーバーのイベントループに属し、atexit の時点ではそのループが閉じているため、atexit では閉じません。
 
 ### Markdown変換
 

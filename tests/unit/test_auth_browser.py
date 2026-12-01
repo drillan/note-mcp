@@ -359,3 +359,48 @@ class TestLoginClosesBrowser:
 
         assert exc_info.value is error
         assert events == ["close", "get_page", "close"]
+
+
+class TestLoginCloseFailure:
+    """ログインの後に閉じる処理が失敗したときの例外（Issue #351）."""
+
+    @staticmethod
+    async def _login(page: MagicMock, close: AsyncMock, get_current_user: AsyncMock) -> None:
+        from note_mcp.auth.browser import login_with_browser
+
+        manager = MagicMock()
+        manager.close = close
+        manager.get_page = AsyncMock(return_value=page)
+        session_manager = MagicMock()
+        session_manager.load.return_value = None
+        with (
+            patch("note_mcp.auth.browser.BrowserManager.get_instance", return_value=manager),
+            patch("note_mcp.auth.browser.SessionManager", return_value=session_manager),
+            patch("note_mcp.auth.browser.get_current_user", get_current_user),
+            patch("asyncio.sleep", AsyncMock()),
+        ):
+            await login_with_browser(timeout=1, credentials=(_EMAIL, _PASSWORD))
+
+    @pytest.mark.asyncio
+    async def test_failed_login_keeps_its_error_and_notes_the_close_failure(self) -> None:
+        from note_mcp.models import ErrorCode
+
+        login_error = NoteAPIError(code=ErrorCode.API_ERROR, message="ユーザー情報の取得に失敗しました（HTTP 500）")
+        # The close before the login succeeds; the close after the failed login fails
+        close = AsyncMock(side_effect=[None, RuntimeError("browser close failed")])
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            await self._login(_login_page(), close, AsyncMock(side_effect=login_error))
+
+        assert exc_info.value is login_error
+        assert any("RuntimeError: browser close failed" in note for note in exc_info.value.__notes__)
+
+    @pytest.mark.asyncio
+    async def test_successful_login_raises_the_close_failure(self) -> None:
+        close_error = RuntimeError("browser close failed")
+        close = AsyncMock(side_effect=[None, close_error])
+
+        with pytest.raises(RuntimeError) as exc_info:
+            await self._login(_login_page(), close, AsyncMock(return_value=_LOGGED_IN_USER))
+
+        assert exc_info.value is close_error

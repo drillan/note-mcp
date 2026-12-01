@@ -261,3 +261,129 @@ class TestBrowserManagerLock:
 
         assert len(results) == 3
         assert all(r is mock_page for r in results)
+
+
+class TestBrowserManagerCleanup:
+    """閉じる処理は最後までやり、失敗は握らずに送出する（Issue #351）."""
+
+    @pytest.fixture(autouse=True)
+    def reset_singleton(self) -> None:
+        """Reset singleton instance before each test."""
+        BrowserManager._instance = None
+        BrowserManager._browser = None
+        BrowserManager._context = None
+        BrowserManager._page = None
+        BrowserManager._lock = None
+        BrowserManager._playwright = None
+
+    @staticmethod
+    def _open(browser_error: Exception | None, playwright_error: Exception | None) -> tuple[AsyncMock, AsyncMock]:
+        browser = AsyncMock()
+        browser.close = AsyncMock(side_effect=browser_error)
+        playwright = AsyncMock()
+        playwright.stop = AsyncMock(side_effect=playwright_error)
+        BrowserManager._browser = browser
+        BrowserManager._playwright = playwright
+        BrowserManager._context = AsyncMock()
+        BrowserManager._page = AsyncMock()
+        return browser, playwright
+
+    @staticmethod
+    def _assert_forgotten() -> None:
+        assert BrowserManager._browser is None
+        assert BrowserManager._playwright is None
+        assert BrowserManager._context is None
+        assert BrowserManager._page is None
+
+    def test_get_instance_registers_no_atexit_hook(self) -> None:
+        with patch("atexit.register") as register:
+            BrowserManager.get_instance()
+
+        register.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_browser_close_failure_still_stops_playwright_and_raises(self) -> None:
+        error = RuntimeError("browser close failed")
+        _, playwright = self._open(error, None)
+
+        with pytest.raises(RuntimeError) as exc_info:
+            await BrowserManager.get_instance().close()
+
+        assert exc_info.value is error
+        playwright.stop.assert_awaited_once()
+        self._assert_forgotten()
+
+    @pytest.mark.asyncio
+    async def test_playwright_stop_failure_raises(self) -> None:
+        error = RuntimeError("playwright stop failed")
+        browser, _ = self._open(None, error)
+
+        with pytest.raises(RuntimeError) as exc_info:
+            await BrowserManager.get_instance().close()
+
+        assert exc_info.value is error
+        browser.close.assert_awaited_once()
+        self._assert_forgotten()
+
+    @pytest.mark.asyncio
+    async def test_both_failures_raise_the_browser_error_with_the_stop_failure_noted(self) -> None:
+        browser_error = RuntimeError("browser close failed")
+        self._open(browser_error, ValueError("playwright stop failed"))
+
+        with pytest.raises(RuntimeError) as exc_info:
+            await BrowserManager.get_instance().close()
+
+        assert exc_info.value is browser_error
+        assert any("ValueError: playwright stop failed" in note for note in exc_info.value.__notes__)
+        self._assert_forgotten()
+
+    @pytest.mark.asyncio
+    async def test_get_page_after_a_failed_close_launches_a_new_browser(self) -> None:
+        self._open(RuntimeError("browser close failed"), None)
+        manager = BrowserManager.get_instance()
+        with pytest.raises(RuntimeError):
+            await manager.close()
+
+        new_page = AsyncMock()
+        new_page.is_closed = MagicMock(return_value=False)
+        new_pw = AsyncMock()
+        new_browser = AsyncMock()
+        new_pw.chromium.launch = AsyncMock(return_value=new_browser)
+        new_browser.new_context = AsyncMock(return_value=AsyncMock(new_page=AsyncMock(return_value=new_page)))
+        with patch("note_mcp.browser.manager.async_playwright") as async_playwright:
+            async_playwright.return_value.start = AsyncMock(return_value=new_pw)
+            page = await manager.get_page(headless=True)
+
+        assert page is new_page
+        new_pw.chromium.launch.assert_awaited_once_with(headless=True)
+
+
+class TestCloseBrowserAfterFailure:
+    """元の例外があるときの閉じる処理は、閉じる失敗を元の例外に添える（Issue #351）."""
+
+    @pytest.mark.asyncio
+    async def test_close_failure_is_noted_on_the_original_error(self, caplog: pytest.LogCaptureFixture) -> None:
+        from note_mcp.browser.manager import close_browser_after_failure
+
+        original = TimeoutError("login timed out")
+        manager = MagicMock()
+        manager.close = AsyncMock(side_effect=RuntimeError("browser close failed"))
+
+        await close_browser_after_failure(manager, original)
+
+        manager.close.assert_awaited_once()
+        assert any("RuntimeError: browser close failed" in note for note in original.__notes__)
+        assert "browser close failed" in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_successful_close_adds_no_note(self) -> None:
+        from note_mcp.browser.manager import close_browser_after_failure
+
+        original = TimeoutError("login timed out")
+        manager = MagicMock()
+        manager.close = AsyncMock()
+
+        await close_browser_after_failure(manager, original)
+
+        manager.close.assert_awaited_once()
+        assert not hasattr(original, "__notes__")

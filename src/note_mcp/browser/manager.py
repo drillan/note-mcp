@@ -6,7 +6,6 @@ Provides singleton browser instance management with page reuse.
 from __future__ import annotations
 
 import asyncio
-import atexit
 import logging
 from typing import TYPE_CHECKING, ClassVar
 
@@ -21,7 +20,8 @@ if TYPE_CHECKING:
 class BrowserManager:
     """Manages Playwright browser instance as singleton.
 
-    Provides page reuse and proper cleanup on exit.
+    Provides page reuse. The owner closes the browser with close(): the MCP
+    server does it when its lifespan ends (note_mcp.server.close_browser_on_exit).
     Uses asyncio.Lock for thread-safe access.
 
     Class Attributes:
@@ -56,59 +56,34 @@ class BrowserManager:
         if cls._instance is None:
             cls._instance = cls()
             cls._lock = asyncio.Lock()
-            # Register cleanup on exit
-            atexit.register(cls._sync_cleanup)
         return cls._instance
 
     @classmethod
-    def _sync_cleanup(cls) -> None:
-        """Synchronous cleanup for atexit hook."""
-        if cls._browser is not None:
-            try:
-                loop = asyncio.get_event_loop()
-                if loop.is_running():
-                    # Schedule cleanup if loop is running
-                    loop.create_task(cls._async_cleanup())
-                else:
-                    # Run cleanup directly if loop is not running
-                    loop.run_until_complete(cls._async_cleanup())
-            except RuntimeError as e:
-                # Only handle "no event loop" errors, re-raise others
-                error_msg = str(e).lower()
-                if "no running event loop" in error_msg or "no current event loop" in error_msg:
-                    asyncio.run(cls._async_cleanup())
-                else:
-                    raise
-
-    @classmethod
     async def _async_cleanup(cls) -> None:
-        """Async cleanup for browser resources."""
-        if cls._browser is not None:
-            await cls._safe_close_browser()
-            cls._browser = None
-        if cls._playwright is not None:
-            await cls._safe_stop_playwright()
-            cls._playwright = None
+        """Close the browser and stop Playwright, raising the first failure.
+
+        Both steps are attempted and every reference is dropped even when a step
+        fails, so the next get_page() launches a new browser instead of reusing a
+        half-closed one.
+
+        Raises:
+            Exception: The first failure of browser.close() or playwright.stop();
+                a failure of the second step is attached to it as a note.
+        """
+        browser, playwright = cls._browser, cls._playwright
+        cls._browser = None
+        cls._playwright = None
         cls._context = None
         cls._page = None
 
-    @classmethod
-    async def _safe_close_browser(cls) -> None:
-        """Safely close browser, logging errors at debug level."""
         try:
-            if cls._browser is not None:
-                await cls._browser.close()
-        except Exception as e:  # noqa: BLE001 - intentionally broad for cleanup
-            logger.debug("Browser cleanup error (non-fatal): %s", e, exc_info=True)
-
-    @classmethod
-    async def _safe_stop_playwright(cls) -> None:
-        """Safely stop playwright, logging errors at debug level."""
-        try:
-            if cls._playwright is not None:
-                await cls._playwright.stop()
-        except Exception as e:  # noqa: BLE001 - intentionally broad for cleanup
-            logger.debug("Playwright cleanup error (non-fatal): %s", e, exc_info=True)
+            if browser is not None:
+                await browser.close()
+        except Exception as close_error:
+            await _stop_after_failure(playwright, close_error)
+            raise
+        if playwright is not None:
+            await playwright.stop()
 
     async def _ensure_browser(self, headless: bool | None = None) -> None:
         """Ensure browser is started.
@@ -172,7 +147,12 @@ class BrowserManager:
             return self._page
 
     async def close(self) -> None:
-        """Close browser and cleanup resources."""
+        """Close browser and cleanup resources.
+
+        Raises:
+            Exception: If closing the browser or stopping Playwright fails; the
+                references are dropped anyway (see _async_cleanup).
+        """
         if self._lock is None:
             self.__class__._lock = asyncio.Lock()
         lock = self._lock
@@ -180,3 +160,35 @@ class BrowserManager:
 
         async with lock:
             await self._async_cleanup()
+
+
+async def close_browser_after_failure(manager: BrowserManager, error: BaseException) -> None:
+    """Close the browser after error was raised, keeping error as the exception to raise.
+
+    Args:
+        manager: The browser manager to close.
+        error: The exception the caller is about to re-raise.
+    """
+    try:
+        await manager.close()
+    except Exception as close_error:
+        # Not raised in place of error: the caller needs why its operation failed, so the close failure is attached
+        logger.exception("Failed to close the browser after an error")
+        error.add_note(f"Closing the browser also failed: {type(close_error).__name__}: {close_error}")
+
+
+async def _stop_after_failure(playwright: Playwright | None, error: BaseException) -> None:
+    """Stop Playwright after closing the browser failed, keeping error as the exception to raise.
+
+    Args:
+        playwright: The Playwright instance to stop, if one was started.
+        error: The browser close failure the caller is about to re-raise.
+    """
+    if playwright is None:
+        return
+    try:
+        await playwright.stop()
+    except Exception as stop_error:
+        # Not raised in place of error: the browser failure happened first
+        logger.exception("Stopping Playwright also failed after closing the browser failed")
+        error.add_note(f"Stopping Playwright also failed: {type(stop_error).__name__}: {stop_error}")
