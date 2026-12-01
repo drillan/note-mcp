@@ -21,10 +21,10 @@ src/note_mcp/
 │   ├── preview.py     # プレビュー表示
 │   └── url_helpers.py # URL操作ヘルパー
 ├── utils/             # ユーティリティ
-│   ├── markdown_to_html.py # Markdown→HTML変換
+│   ├── file_parser.py # Markdownファイル解析（フロントマター・ローカル画像）
 │   ├── html_to_markdown.py # HTML→Markdown変換
 │   ├── markdown.py    # Markdown共通処理
-│   └── logging.py     # ロギング設定
+│   └── markdown_to_html.py # Markdown→HTML変換
 └── investigator/      # API調査ツール
     ├── __main__.py    # CLIエントリーポイント
     ├── cli.py         # CLIコマンド定義
