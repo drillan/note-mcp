@@ -222,13 +222,16 @@ class TestArticleCRUD:
         article_key = extract_article_key(create_result)
         assert isinstance(create_result, str)
 
-        # Step 2: List to find our article
-        list_result = await note_list_articles(status="draft")
-        assert test_title in list_result or "E2E-TEST" in list_result
-
-        # Step 3: Cleanup (Issue #200)
-        delete_result = await note_delete_draft(article_key=article_key, confirm=True)
-        assert "削除" in delete_result
+        try:
+            # Step 2: List to find our article (Issue #383)
+            # Only page 1 is read: this assumes the new draft is on page 1.
+            # note.com's order of the draft list is not recorded.
+            list_result = await note_list_articles(status="draft")
+            assert test_title in list_result
+        finally:
+            # Step 3: Cleanup (Issue #200), also when the list check fails
+            delete_result = await note_delete_draft(article_key=article_key, confirm=True)
+            assert "削除" in delete_result
 
 
 class TestImageAndPreview:
