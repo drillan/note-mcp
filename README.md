@@ -350,6 +350,8 @@ docker build -t note-mcp .
 
 ### 実行モード
 
+テスト用のサービス（`test`・`test-headed`・`test-vnc`・`test-x11`）と、以下の `docker run … uv run pytest -v` は、`uv run pytest -v` を走らせます。pytest に `--run-e2e` を付けないので、`tests/e2e/` のテストは選択から外れ（deselected）、E2Eテストは走りません。E2Eテストは開発用アカウントで `scripts/run_e2e_dev.sh` から走らせます（詳細: [テストガイド](docs/development/testing.md)）。
+
 #### 1. Headless（デフォルト）
 
 CI/CD環境やバックグラウンド実行向け:

@@ -535,6 +535,8 @@ Expected element not found: h2#heading-text
 
 ## Docker環境でのテスト
 
+テスト用のサービス（`test`・`test-headed`・`test-vnc`・`test-x11`）は `uv run pytest -v` を走らせます。pytest に `--run-e2e` を付けないので、`tests/e2e/` のテストは選択から外れ（deselected）、E2Eテストは走りません。E2Eテストは[開発用アカウントでの実行](#開発用アカウントでの実行)のとおり、`scripts/run_e2e_dev.sh` から走らせます。
+
 ### Headlessモード
 
 ```bash
