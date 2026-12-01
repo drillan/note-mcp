@@ -11,8 +11,9 @@ Investigator mode (HTTP for remote access):
     uv run python -m note_mcp --investigator --http --port 9000
     This exposes MCP tools via HTTP transport for Claude Code on host.
 
-Run through main(), SIGTERM closes the browser and the capture session before
-the process ends by SIGTERM (Issue #363); `fastmcp run` does not do this.
+Run through main(), SIGTERM and SIGINT (Ctrl-C) close the browser and the
+capture session before the process ends by the same signal (Issue #363, #369);
+`fastmcp run` does not do this.
 """
 
 from __future__ import annotations
@@ -33,37 +34,44 @@ from note_mcp.utils.cleanup import CloseStep, close_all
 logger = logging.getLogger(__name__)
 
 
-async def _close_on_sigterm(
+async def _close_on_signal(
     close_steps: Callable[[], list[CloseStep]], *, task_status: TaskStatus[None] = anyio.TASK_STATUS_IGNORED
 ) -> None:
-    """Wait for SIGTERM, run the close steps, then end the process by SIGTERM.
+    """Wait for SIGTERM or SIGINT, run the close steps, then end the process by that signal.
 
     Not cancelling the server instead: with stdio, the cancellation waits for
     the thread reading stdin, so the lifespan's close would not run until the
-    client closes stdin. Under HTTP, uvicorn re-raises SIGTERM with the default
-    handler after it stops, which ends the process before the lifespan's close.
+    client closes stdin (asyncio's own SIGINT handling takes this path). Under
+    HTTP, uvicorn re-raises SIGTERM with the default handler after it stops,
+    which ends the process before the lifespan's close.
 
     Args:
         close_steps: Returns the steps to run, the same ones the lifespan runs.
-        task_status: Reports when the SIGTERM handler is installed.
+        task_status: Reports when the signal handlers are installed.
     """
-    with anyio.open_signal_receiver(signal.SIGTERM) as signals:
+    with anyio.open_signal_receiver(signal.SIGTERM, signal.SIGINT) as signals:
         task_status.started()
-        async for _ in signals:
-            break
-    # Leaving the receiver restores the default handler, so a second SIGTERM
-    # ends the process even when a close step hangs
+        received = await anext(signals)
+    # Not left to the receiver's exit: it restores signal.default_int_handler
+    # for SIGINT, whose KeyboardInterrupt waits for the thread reading stdin.
+    # With the default action, a second signal ends the process even when a
+    # close step hangs (not under HTTP once uvicorn has restored its handler, below)
+    signal.signal(received, signal.SIG_DFL)
     try:
         await close_all(close_steps())
     except Exception:
-        # Not raised: the process ends by SIGTERM below either way, and raising
-        # would wait for the server, which may not stop while stdin is open
-        logger.exception("Closing the resources on SIGTERM failed")
-    signal.raise_signal(signal.SIGTERM)
+        # Not raised: the process ends by the signal below either way, and
+        # raising would wait for the server, which may not stop while stdin is open
+        logger.exception("Closing the resources on %s failed", received.name)
+    # Set again: under HTTP, uvicorn handles the signal during serve() and, when
+    # serve() returns, restores the handler it found (asyncio's no-op handler),
+    # which would ignore the signal raised below and let the process exit with 0
+    signal.signal(received, signal.SIG_DFL)
+    signal.raise_signal(received)
 
 
 async def _serve(run_server: Callable[[], Awaitable[None]], close_steps: Callable[[], list[CloseStep]]) -> None:
-    """Run the server, closing the resources if SIGTERM arrives first.
+    """Run the server, closing the resources if SIGTERM or SIGINT arrives first.
 
     Args:
         run_server: Runs the server until it stops.
@@ -71,11 +79,12 @@ async def _serve(run_server: Callable[[], Awaitable[None]], close_steps: Callabl
     """
     if sys.platform == "win32":
         # Not handled on Windows: another process ends this one with
-        # TerminateProcess, which no handler can catch
+        # TerminateProcess, which no handler can catch, and asyncio's loop
+        # there installs no signal handlers, so Ctrl-C keeps asyncio's handling
         await run_server()
         return
     async with anyio.create_task_group() as tg:
-        await tg.start(_close_on_sigterm, close_steps)
+        await tg.start(_close_on_signal, close_steps)
         await run_server()
         tg.cancel_scope.cancel()
 

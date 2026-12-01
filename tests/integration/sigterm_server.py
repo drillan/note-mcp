@@ -1,10 +1,10 @@
 """Child process of tests/integration/test_main.py: note_mcp's main() with marker close steps.
 
-Usage: python -m tests.integration.sigterm_server <marker> <close|hang> [note_mcp arguments]
+Usage: python -m tests.integration.sigterm_server <marker> <close|slow|hang> [note_mcp arguments]
 
 The close steps the server runs when it stops are replaced by steps that append
-"closing" and then "closed" to the marker file ("hang" stops after "closing"),
-so no browser or mitmdump is started. This process does not go through the
+"closing" and then "closed" to the marker file ("slow" waits SLOW_CLOSE_SEC in
+between, "hang" stops after "closing"), so no browser or mitmdump is started. This process does not go through the
 conftest that isolates tests, so it blocks the network and keyring itself.
 """
 
@@ -22,6 +22,9 @@ from tests.isolation import block_external_access
 CLOSING_LINE = "closing"
 CLOSED_LINE = "closed"
 HANG_MODE = "hang"
+SLOW_MODE = "slow"
+# Longer than uvicorn takes to stop, so the close is still running when it returns from serve()
+SLOW_CLOSE_SEC = 1.0
 
 
 def _append(marker: Path, line: str) -> None:
@@ -31,7 +34,7 @@ def _append(marker: Path, line: str) -> None:
 
 def _run() -> None:
     marker = Path(sys.argv[1])
-    hang = sys.argv[2] == HANG_MODE
+    mode = sys.argv[2]
     sys.argv[1:] = sys.argv[3:]
 
     # Never undone: the block lasts until this process exits
@@ -41,8 +44,10 @@ def _run() -> None:
 
     async def mark_closed() -> None:
         _append(marker, CLOSING_LINE)
-        if hang:
+        if mode == HANG_MODE:
             await anyio.sleep_forever()
+        if mode == SLOW_MODE:
+            await anyio.sleep(SLOW_CLOSE_SEC)
         _append(marker, CLOSED_LINE)
 
     server.exit_close_steps = lambda: [("Marking the close", mark_closed)]
