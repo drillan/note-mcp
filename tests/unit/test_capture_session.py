@@ -456,6 +456,26 @@ class TestProxyStart:
         log_handle.close.assert_called_once()
         assert proxy._log_handle is None
 
+    def test_stop_failure_keeps_start_error(self, log_handle: MagicMock, caplog: pytest.LogCaptureFixture) -> None:
+        proxy = ProxyManager(port=8080)
+        process = MagicMock()
+        process.poll.return_value = 1
+        process.terminate.side_effect = OSError("terminate failed")
+
+        with (
+            patch(f"{CORE}.tempfile.TemporaryFile", return_value=log_handle),
+            patch(f"{CORE}.subprocess.Popen", return_value=process),
+            patch(f"{CORE}._port_accepts_connections", return_value=False),
+            patch(f"{CORE}.time.monotonic", return_value=0.0),
+            patch(f"{CORE}.time.sleep"),
+            pytest.raises(RuntimeError, match="exit code 1") as exc_info,
+        ):
+            proxy.start(Path("capture.flow"))
+
+        notes = getattr(exc_info.value, "__notes__", [])
+        assert any("OSError: terminate failed" in note for note in notes)
+        assert "Failed to stop mitmdump after its start failed" in caplog.text
+
 
 class TestCaptureSessionStartUsesProxyCheck:
     """The port check lives in ProxyManager.start; CaptureSession adds no second wait."""

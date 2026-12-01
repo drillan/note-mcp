@@ -133,8 +133,16 @@ class ProxyManager:
                 stderr=self._log_handle,
             )
             self._wait_until_accepting(self.process)
-        except BaseException:
-            self.stop()
+        except BaseException as start_error:
+            try:
+                self.stop()
+            except Exception as stop_error:
+                # Not raised in place of start_error: the caller needs why the start failed;
+                # the stop failure is attached to it
+                logger.exception("Failed to stop mitmdump after its start failed")
+                start_error.add_note(
+                    f"Stopping mitmdump after the failed start also failed: {type(stop_error).__name__}: {stop_error}"
+                )
             raise
 
     def _wait_until_accepting(self, process: subprocess.Popen[bytes]) -> None:
