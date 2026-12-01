@@ -95,7 +95,7 @@ _EMBED_FIGURE_PATTERN = re.compile(
     r'<figure[^>]*\sdata-src="([^"]+)"[^>]*>\s*</figure>',
     re.IGNORECASE,
 )
-# Stock notation is stored as an embed of these URLs (markdown_to_html._convert_stock_notation)
+# Stock notation is stored as an embed of these URLs (markdown_to_html._block_embed)
 _STOCK_JP_URL_PATTERN = re.compile(r"https://money\.note\.com/companies/(\d{4,5})")
 _STOCK_US_URL_PATTERN = re.compile(r"https://money\.note\.com/us-companies/([A-Z]+)")
 

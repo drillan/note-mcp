@@ -1230,3 +1230,107 @@ class TestBlockNotationWithoutBlankLine:
     )
     def test_notation_not_at_the_start_of_a_line_is_not_converted(self, markdown: str, expected: str) -> None:
         assert _strip_ids(markdown_to_html(markdown)) == expected
+
+
+_YOUTUBE = "https://www.youtube.com/watch?v=NMHcEDcympM"
+_X = "https://x.com/patraqushe/status/1326880858007990275"
+_NOTE = "https://note.com/drillan/n/n7379c02632c9"
+_GIST = "https://gist.github.com/drillan/71aab0a37b413be66bedf6c011d7cd37"
+_JP_STOCK_URL = "https://money.note.com/companies/7203"
+_US_STOCK_URL = "https://money.note.com/us-companies/AAPL"
+
+
+def _strip_ids_and_keys(html: str) -> str:
+    return re.sub(r'\sembedded-content-key="[^"]+"', "", _strip_ids(html))
+
+
+def _embedded(url: str, service: str) -> str:
+    return f'<figure data-src="{url}" embedded-service="{service}" contenteditable="false"></figure>'
+
+
+class TestEmbedLineWithoutBlankLine:
+    """Issue #333: a stock notation or embed URL line at the start of a line is an embed of its own.
+
+    Without a blank line before or after it, the line used to join the
+    paragraph, list item, blockquote or heading next to it, so no embed was
+    made. Stock notation inside a ~~~ fence or an HTML block was replaced too.
+    """
+
+    @pytest.mark.parametrize(
+        ("line", "embed"),
+        [
+            ("^7203", _embedded(_JP_STOCK_URL, "oembed")),
+            ("$AAPL", _embedded(_US_STOCK_URL, "oembed")),
+            (_YOUTUBE, _embedded(_YOUTUBE, "youtube")),
+            (_X, _embedded(_X, "twitter")),
+            (_NOTE, _embedded(_NOTE, "note")),
+            (_GIST, _embedded(_GIST, "gist")),
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("before", "before_html"),
+        [
+            ("- 項目", "<ul><li><p>項目</p></li></ul>"),
+            ("1. 項目", "<ol><li><p>項目</p></li></ol>"),
+            ("段落", "<p>段落</p>"),
+            ("> 引用", _quoted("引用")),
+            ("| a | b |\n|---|---|\n| 1 | 2 |", "<p>| a | b ||---|---|| 1 | 2 |</p>"),
+        ],
+    )
+    def test_line_ends_the_block_before_it(self, before: str, before_html: str, line: str, embed: str) -> None:
+        assert _strip_ids_and_keys(markdown_to_html(f"{before}\n{line}\n")) == f"{before_html}{embed}"
+
+    @pytest.mark.parametrize(
+        ("line", "embed"),
+        [
+            ("^7203", _embedded(_JP_STOCK_URL, "oembed")),
+            (_YOUTUBE, _embedded(_YOUTUBE, "youtube")),
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("after", "after_html"),
+        [
+            ("段落", "<p>段落</p>"),
+            ("===", "<p>===</p>"),
+            ("---", "<hr />"),
+        ],
+    )
+    def test_line_is_not_continued_by_the_next_line(self, line: str, embed: str, after: str, after_html: str) -> None:
+        assert _strip_ids_and_keys(markdown_to_html(f"{line}\n{after}\n")) == f"{embed}{after_html}"
+
+    def test_line_between_paragraph_lines(self) -> None:
+        html = _strip_ids_and_keys(markdown_to_html(f"前\n{_YOUTUBE}\n後\n"))
+
+        assert html == f"<p>前</p>{_embedded(_YOUTUBE, 'youtube')}<p>後</p>"
+
+    @pytest.mark.parametrize(
+        ("markdown", "expected"),
+        [
+            ("~~~\n^7203\n$AAPL\n~~~\n", '<pre class="codeBlock"><code>^7203\n$AAPL\n</code></pre>'),
+            ("```\n^7203\n$AAPL\n```\n", '<pre class="codeBlock"><code>^7203\n$AAPL\n</code></pre>'),
+            ("    ^7203\n", '<pre class="codeBlock"><code>^7203\n</code></pre>'),
+            ("<div>\n^7203\n$AAPL\n</div>\n", "<div>^7203$AAPL</div>"),
+            ("<!--\n^7203\n-->\n", "<!--^7203-->"),
+            (f"~~~\n{_YOUTUBE}\n~~~\n", f'<pre class="codeBlock"><code>{_YOUTUBE}\n</code></pre>'),
+        ],
+    )
+    def test_line_in_code_and_html_blocks_is_kept_as_text(self, markdown: str, expected: str) -> None:
+        assert _strip_ids_and_keys(markdown_to_html(markdown)) == expected
+
+    @pytest.mark.parametrize(
+        ("markdown", "expected"),
+        [
+            (f"見て {_YOUTUBE} です\n", f"<p>見て {_YOUTUBE} です</p>"),
+            ("段落\nhttps://example.com\n", "<p>段落https://example.com</p>"),
+            (f"段落\n  {_YOUTUBE}\n", f"<p>段落{_YOUTUBE}</p>"),
+            ("- 項目\n  ^7203\n", "<ul><li><p>項目^7203</p></li></ul>"),
+            (f"- {_YOUTUBE}\n", f"<ul><li><p>{_YOUTUBE}</p></li></ul>"),
+            ("> ^7203\n", _quoted("^7203")),
+            (f"段落\n{_YOUTUBE}  \n", f"<p>段落{_YOUTUBE}</p>"),
+            ("^7203 \n", "<p>^7203</p>"),
+            ("段落\n^123\n", "<p>段落^123</p>"),
+            ("段落\n$aapl\n", "<p>段落$aapl</p>"),
+        ],
+    )
+    def test_line_out_of_scope_is_not_converted(self, markdown: str, expected: str) -> None:
+        assert _strip_ids_and_keys(markdown_to_html(markdown)) == expected
