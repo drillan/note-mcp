@@ -19,6 +19,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, ClassVar
 
+from note_mcp.utils.cleanup import CloseStep, close_all
+
 if TYPE_CHECKING:
     from playwright.async_api import Browser, BrowserContext, Page, Playwright
 
@@ -328,19 +330,32 @@ class CaptureSession:
                     raise
 
     async def close(self) -> None:
-        """Close browser and stop proxy."""
-        if self._browser:
-            await self._browser.close()
-            self._browser = None
+        """Close the browser, stop Playwright and stop the proxy.
 
-        if self._playwright:
-            await self._playwright.stop()
-            self._playwright = None
+        Every step is attempted and every reference is dropped even when a step
+        fails, so a failed browser close does not leave mitmdump holding the port.
 
-        self.proxy.stop()
-
+        Raises:
+            Exception: The first failure of the three steps; later failures are
+                attached to it as notes.
+        """
+        browser, playwright = self._browser, self._playwright
+        self._browser = None
+        self._playwright = None
         self._context = None
         self._page = None
+
+        steps: list[CloseStep] = []
+        if browser is not None:
+            steps.append(("Closing the browser", browser.close))
+        if playwright is not None:
+            steps.append(("Stopping Playwright", playwright.stop))
+        steps.append(("Stopping the proxy", self._stop_proxy))
+        await close_all(steps)
+
+    async def _stop_proxy(self) -> None:
+        """Stop the proxy, as a close step for close_all."""
+        self.proxy.stop()
 
     # =========================================================================
     # Browser operation methods for MCP tools

@@ -519,3 +519,107 @@ class TestRunCaptureSessionNavigation:
 
         session.wait_for_close.assert_not_awaited()
         session.close.assert_awaited_once()
+
+
+def _started_capture() -> tuple[CaptureSession, MagicMock, MagicMock, MagicMock]:
+    """CaptureSession whose browser, Playwright and proxy are doubles."""
+    session = CaptureSession()
+    browser = MagicMock()
+    browser.close = AsyncMock()
+    playwright = MagicMock()
+    playwright.stop = AsyncMock()
+    proxy = MagicMock()
+    session._browser = browser
+    session._playwright = playwright
+    session._context = MagicMock()
+    session._page = MagicMock()
+    session.proxy = proxy
+    return session, browser, playwright, proxy
+
+
+def _assert_closed(session: CaptureSession) -> None:
+    assert session._browser is None
+    assert session._playwright is None
+    assert session._context is None
+    assert session._page is None
+
+
+class TestClose:
+    """close closes the browser, stops Playwright and the proxy even when a step fails (Issue #364)."""
+
+    @pytest.mark.asyncio
+    async def test_closes_every_resource(self) -> None:
+        session, browser, playwright, proxy = _started_capture()
+
+        await session.close()
+
+        browser.close.assert_awaited_once()
+        playwright.stop.assert_awaited_once()
+        proxy.stop.assert_called_once()
+        _assert_closed(session)
+
+    @pytest.mark.asyncio
+    async def test_browser_close_failure_still_stops_playwright_and_proxy(self) -> None:
+        session, browser, playwright, proxy = _started_capture()
+        close_error = PlaywrightError("browser close failed")
+        browser.close.side_effect = close_error
+
+        with pytest.raises(PlaywrightError) as exc_info:
+            await session.close()
+
+        assert exc_info.value is close_error
+        playwright.stop.assert_awaited_once()
+        proxy.stop.assert_called_once()
+        _assert_closed(session)
+
+    @pytest.mark.asyncio
+    async def test_playwright_stop_failure_still_stops_proxy(self) -> None:
+        session, _browser, playwright, proxy = _started_capture()
+        stop_error = PlaywrightError("playwright stop failed")
+        playwright.stop.side_effect = stop_error
+
+        with pytest.raises(PlaywrightError) as exc_info:
+            await session.close()
+
+        assert exc_info.value is stop_error
+        proxy.stop.assert_called_once()
+        _assert_closed(session)
+
+    @pytest.mark.asyncio
+    async def test_proxy_stop_failure_is_raised(self) -> None:
+        session, _browser, _playwright, proxy = _started_capture()
+        stop_error = subprocess.TimeoutExpired("mitmdump", 5)
+        proxy.stop.side_effect = stop_error
+
+        with pytest.raises(subprocess.TimeoutExpired) as exc_info:
+            await session.close()
+
+        assert exc_info.value is stop_error
+        _assert_closed(session)
+
+    @pytest.mark.asyncio
+    async def test_first_failure_is_raised_and_later_ones_noted(self) -> None:
+        session, browser, playwright, proxy = _started_capture()
+        close_error = PlaywrightError("browser close failed")
+        browser.close.side_effect = close_error
+        playwright.stop.side_effect = RuntimeError("playwright stop failed")
+        proxy.stop.side_effect = OSError("proxy stop failed")
+
+        with pytest.raises(PlaywrightError) as exc_info:
+            await session.close()
+
+        assert exc_info.value is close_error
+        notes = exc_info.value.__notes__
+        assert any("Stopping Playwright also failed: RuntimeError: playwright stop failed" in n for n in notes)
+        assert any("Stopping the proxy also failed: OSError: proxy stop failed" in n for n in notes)
+        _assert_closed(session)
+
+    @pytest.mark.asyncio
+    async def test_unstarted_session_closes_without_error(self) -> None:
+        session = CaptureSession()
+        session.proxy = MagicMock()
+
+        await session.close()
+
+        session.proxy.stop.assert_called_once()
+        _assert_closed(session)

@@ -21,7 +21,7 @@ class BrowserManager:
     """Manages Playwright browser instance as singleton.
 
     Provides page reuse. The owner closes the browser with close(): the MCP
-    server does it when its lifespan ends (note_mcp.server.close_browser_on_exit).
+    server does it when its lifespan ends (note_mcp.server.close_resources_on_exit).
     Uses asyncio.Lock for thread-safe access.
 
     Class Attributes:
