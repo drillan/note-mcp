@@ -248,6 +248,26 @@ class NoteAPIError(Exception):
         super().__init__(message)
 
 
+def _api_error_with_note(error: Exception, note: str, details: dict[str, object]) -> NoteAPIError:
+    """Append a note and details to a failure, as a NoteAPIError.
+
+    A NoteAPIError keeps its code and details; any other exception becomes
+    API_ERROR with its type name in the message and in details["cause_type"].
+    """
+    if isinstance(error, NoteAPIError):
+        return NoteAPIError(
+            code=error.code,
+            message=f"{error.message} {note}",
+            details={**error.details, **details},
+        )
+    cause_type = type(error).__name__
+    return NoteAPIError(
+        code=ErrorCode.API_ERROR,
+        message=f"{cause_type}: {error}。{note}",
+        details={**details, "cause_type": cause_type},
+    )
+
+
 def with_article_key(error: Exception, article_key: str, note: str) -> NoteAPIError:
     """Build the NoteAPIError that reports a failure after an article was created.
 
@@ -262,18 +282,23 @@ def with_article_key(error: Exception, article_key: str, note: str) -> NoteAPIEr
     Returns:
         NoteAPIError with the article key in details["article_key"]
     """
-    if isinstance(error, NoteAPIError):
-        return NoteAPIError(
-            code=error.code,
-            message=f"{error.message} {note}",
-            details={**error.details, "article_key": article_key},
-        )
-    cause_type = type(error).__name__
-    return NoteAPIError(
-        code=ErrorCode.API_ERROR,
-        message=f"{cause_type}: {error}。{note}",
-        details={"article_key": article_key, "cause_type": cause_type},
-    )
+    return _api_error_with_note(error, note, {"article_key": article_key})
+
+
+def with_draft_may_exist(error: Exception, note: str) -> NoteAPIError:
+    """Build the NoteAPIError for a creation that may have created a draft without telling its key.
+
+    A NoteAPIError keeps its code and details; any other exception becomes
+    API_ERROR with its type name in the message and in details["cause_type"].
+
+    Args:
+        error: The failure of the creation request
+        note: How the caller finds the draft (appended to the message)
+
+    Returns:
+        NoteAPIError with details["draft_may_exist"] set to True
+    """
+    return _api_error_with_note(error, note, {"draft_may_exist": True})
 
 
 class LoginError(Exception):

@@ -12,7 +12,6 @@ import pytest
 
 from note_mcp.api.articles import (
     _build_article_payload,
-    _execute_post,
     _parse_create_response,
     get_article,
     get_article_raw_html,
@@ -282,72 +281,6 @@ class TestGetArticleViaApiDeletedArticle:
             assert exc_info.value.details == {"article_key": "n123abc"}
 
 
-class TestExecutePost:
-    """Tests for _execute_post helper function."""
-
-    @pytest.fixture
-    def mock_session(self) -> Session:
-        """Create a mock session for testing."""
-        return Session(
-            cookies={"note_gql_auth_token": "test_token", "XSRF-TOKEN": "test_xsrf"},
-            user_id="test_user",
-            username="testuser",
-            created_at=1700000000,
-        )
-
-    @pytest.mark.asyncio
-    async def test_execute_post_calls_client_and_parses_response(self, mock_session: Session) -> None:
-        """_execute_post should call client.post and apply parser to response."""
-        mock_response = {"data": {"result": True, "note_days_count": 1}}
-
-        with patch_api_client() as mock_client_class:
-            mock_client = AsyncMock()
-            mock_client_class.return_value = mock_client
-            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-            mock_client.__aexit__ = AsyncMock(return_value=None)
-            mock_client.post = AsyncMock(return_value=mock_response)
-
-            def parser(resp: dict[str, Any]) -> bool:
-                return bool(resp["data"]["result"])
-
-            result = await _execute_post(
-                mock_session,
-                "/v1/text_notes/draft_save?id=123",
-                parser,
-                payload={"name": "Test", "body": "<p>Content</p>"},
-            )
-
-            assert result is True
-            mock_client.post.assert_called_once_with(
-                "/v1/text_notes/draft_save?id=123",
-                json={"name": "Test", "body": "<p>Content</p>"},
-            )
-
-    @pytest.mark.asyncio
-    async def test_execute_post_without_payload(self, mock_session: Session) -> None:
-        """_execute_post should work without payload."""
-        mock_response = {"data": {"status": "published"}}
-
-        with patch_api_client() as mock_client_class:
-            mock_client = AsyncMock()
-            mock_client_class.return_value = mock_client
-            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-            mock_client.__aexit__ = AsyncMock(return_value=None)
-            mock_client.post = AsyncMock(return_value=mock_response)
-
-            def parser(resp: dict[str, Any]) -> str:
-                return str(resp["data"]["status"])
-
-            result = await _execute_post(
-                mock_session,
-                "/v3/notes/n123abc/publish",
-                parser,
-            )
-
-            assert result == "published"
-            mock_client.post.assert_called_once_with("/v3/notes/n123abc/publish", json=None)
-
-
 class TestParseCreateResponse:
     """Tests for _parse_create_response function."""
 
@@ -576,6 +509,154 @@ class TestCreateDraftFailureAfterCreation:
 
         assert exc_info.value is cause
         assert "article_key" not in exc_info.value.details
+
+
+class TestCreateDraftFailureOnCreation:
+    """A failure of POST /v1/text_notes after it was sent tells that the draft may exist (Issue #340)."""
+
+    _KEY = "n65f7c5929080"
+    _TITLE = "作成の失敗"
+
+    @staticmethod
+    def _session() -> Session:
+        return Session(
+            cookies={"note_gql_auth_token": "test_token", "XSRF-TOKEN": "test_xsrf"},
+            user_id="test_user",
+            username="testuser",
+            created_at=1700000000,
+        )
+
+    async def _create(self, client: AsyncMock) -> Article:
+        from note_mcp.api.articles import create_draft
+
+        resolver = AsyncMock(return_value=EmbedResolution(html="<p>本文</p>", failed_urls=[]))
+        with (
+            patch_api_client() as mock_client_cls,
+            patch("note_mcp.api.articles.resolve_embed_keys", resolver),
+        ):
+            client.__aenter__.return_value = client
+            client.__aexit__.return_value = None
+            mock_client_cls.return_value = client
+            return await create_draft(self._session(), ArticleInput(title=self._TITLE, body="本文"))
+
+    async def _fail(self, first_post: object) -> tuple[NoteAPIError | BaseException, AsyncMock]:
+        client = AsyncMock()
+        client.post.side_effect = [first_post]
+        with pytest.raises(BaseException) as exc_info:
+            await self._create(client)
+        return exc_info.value, client
+
+    def _assert_may_exist(self, error: NoteAPIError) -> None:
+        assert error.details["draft_may_exist"] is True
+        assert "article_key" not in error.details
+        assert "下書きが作成されたか分かりません" in error.message
+        assert f"note_list_articles(status='draft') で「{self._TITLE}」の下書きを確かめ" in error.message
+        assert "note_delete_draft" in error.message
+
+    @staticmethod
+    def _contract_violation_with_key() -> dict[str, Any]:
+        # Not a recorded response: the recorded one with a state no new draft has
+        body = load_note_response("create_note.json")
+        body["data"]["status"] = "published"
+        return body
+
+    @pytest.mark.asyncio
+    async def test_contract_violation_reports_the_raw_key(self) -> None:
+        error, client = await self._fail(self._contract_violation_with_key())
+
+        assert isinstance(error, NoteAPIError)
+        assert error.code == ErrorCode.API_ERROR
+        assert "data.status" in error.message
+        assert isinstance(error.__cause__, NoteAPIError)
+        assert error.details["article_key"] == self._KEY
+        assert f"下書き（{self._KEY}）は作成済みの可能性があり、本文は保存していません。" in error.message
+        assert f"note_update_article(article_id={self._KEY!r}" in error.message
+        assert f"note_delete_draft(article_key={self._KEY!r})" in error.message
+        # Neither embeds nor the body are processed after the failure
+        assert client.post.call_count == 1
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "body",
+        [
+            {"data": {"id": 1}},
+            {"data": {"id": 1, "key": ""}},
+            {"data": {"id": 1, "key": 123}},
+            {"data": "x"},
+            {"other": 1},
+        ],
+    )
+    async def test_contract_violation_without_a_key_says_the_draft_may_exist(self, body: dict[str, Any]) -> None:
+        error, _ = await self._fail(body)
+
+        assert isinstance(error, NoteAPIError)
+        assert error.code == ErrorCode.API_ERROR
+        assert "記事の作成の応答が想定と違います" in error.message
+        assert isinstance(error.__cause__, NoteAPIError)
+        self._assert_may_exist(error)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "cause",
+        [
+            httpx2.ReadTimeout("timed out"),
+            httpx2.ReadError("connection reset"),
+            httpx2.RemoteProtocolError("server disconnected"),
+            httpx2.WriteTimeout("timed out"),
+            httpx2.WriteError("broken pipe"),
+        ],
+    )
+    async def test_failure_after_sending_says_the_draft_may_exist(self, cause: httpx2.HTTPError) -> None:
+        error, _ = await self._fail(cause)
+
+        assert isinstance(error, NoteAPIError)
+        assert error.code == ErrorCode.API_ERROR
+        assert error.details["cause_type"] == type(cause).__name__
+        assert error.message.startswith(f"{type(cause).__name__}: {cause}。")
+        assert error.__cause__ is cause
+        self._assert_may_exist(error)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "cause",
+        [
+            httpx2.ConnectError("refused"),
+            httpx2.ConnectTimeout("timed out"),
+            httpx2.PoolTimeout("timed out"),
+            httpx2.UnsupportedProtocol("ftp"),
+            httpx2.ProxyError("proxy"),
+            httpx2.LocalProtocolError("bad header"),
+        ],
+    )
+    async def test_failure_before_sending_is_raised_as_is(self, cause: httpx2.HTTPError) -> None:
+        """No request reached note.com, so no draft was created."""
+        error, _ = await self._fail(cause)
+
+        assert error is cause
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "cause",
+        [
+            NoteAPIError(code=ErrorCode.API_ERROR, message="Server error.", details={"status_code": 502}),
+            NoteAPIError(code=ErrorCode.API_ERROR, message="JSON ではありません", details={"status_code": 200}),
+        ],
+    )
+    async def test_received_error_response_is_raised_as_is(self, cause: NoteAPIError) -> None:
+        """A failure with a response (HTTP 5xx, a non-JSON 2xx) is not a failed transfer (hub's ruling A)."""
+        error, _ = await self._fail(cause)
+
+        assert error is cause
+
+    @pytest.mark.asyncio
+    async def test_note_error_body_is_raised_without_a_note(self) -> None:
+        """A 2xx note.com error body is note.com's answer, not a failed transfer (hub's ruling A)."""
+        error, _ = await self._fail({"error": {"message": "作れません"}})
+
+        assert isinstance(error, NoteAPIError)
+        assert error.message == "記事の作成に失敗しました: 作れません"
+        assert "draft_may_exist" not in error.details
+        assert "article_key" not in error.details
 
 
 def create_mock_session() -> Session:

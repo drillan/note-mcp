@@ -10,13 +10,20 @@ from __future__ import annotations
 import html
 import logging
 import uuid
-from collections.abc import Callable
 from typing import Any
+
+import httpx2
 
 from note_mcp.api.client import NoteAPIClient
 from note_mcp.api.embeds import EMBED_FIGURE_PATTERN, resolve_embed_keys
 from note_mcp.api.note_ids import fetch_note_detail, is_article_key, is_numeric_id, resolve_numeric_id
-from note_mcp.api.responses import CreateNote, CreateNoteResponse, DraftSaveResponse, parse_response
+from note_mcp.api.responses import (
+    CreateNote,
+    CreateNoteResponse,
+    DraftSaveResponse,
+    parse_response,
+    raise_for_note_error,
+)
 from note_mcp.models import (
     Article,
     ArticleInput,
@@ -25,6 +32,7 @@ from note_mcp.models import (
     NoteAPIError,
     Session,
     with_article_key,
+    with_draft_may_exist,
 )
 from note_mcp.utils import markdown_to_html
 from note_mcp.utils.html_to_markdown import html_to_markdown
@@ -35,40 +43,20 @@ logger = logging.getLogger(__name__)
 _OP_CREATE_NOTE = "記事の作成"
 _OP_SAVE_DRAFT = "下書きの保存"
 
+# Failures that happen before a request leaves the client, so note.com never
+# saw it. Every other httpx2 error may come after note.com received it (Issue #340).
+_NOT_SENT_ERRORS: tuple[type[httpx2.HTTPError], ...] = (
+    httpx2.ConnectError,
+    httpx2.ConnectTimeout,
+    httpx2.PoolTimeout,
+    httpx2.UnsupportedProtocol,
+    httpx2.ProxyError,
+    httpx2.LocalProtocolError,
+)
+
 # Default image dimensions used by note.com's editor (Issue #114)
 NOTE_DEFAULT_IMAGE_WIDTH: int = 620
 NOTE_DEFAULT_IMAGE_HEIGHT: int = 457
-
-
-async def _execute_post[T](
-    session: Session,
-    endpoint: str,
-    response_parser: Callable[[dict[str, Any]], T],
-    *,
-    payload: dict[str, Any] | None = None,
-) -> T:
-    """Execute POST request and parse response.
-
-    Common pattern for API operations that:
-    1. Open NoteAPIClient context
-    2. Execute POST request with payload
-    3. Parse response with provided parser
-
-    Args:
-        session: Authenticated session
-        endpoint: API endpoint path
-        response_parser: Function to parse response dict into result type
-        payload: JSON payload for request (optional, defaults to None)
-
-    Returns:
-        Parsed result of type T
-
-    Raises:
-        NoteAPIError: If API request fails (401, 403, 404, 429, 5xx)
-    """
-    async with NoteAPIClient(session) as client:
-        response = await client.post(endpoint, json=payload)
-    return response_parser(response)
 
 
 def generate_image_html(
@@ -261,6 +249,75 @@ def _left_draft_note(step: str, article_key: str) -> str:
     )
 
 
+def _unknown_draft_note(title: str) -> str:
+    """Tell the caller how to find a draft whose creation may have succeeded (Issue #340)."""
+    return (
+        "下書きが作成されたか分かりません。"
+        f"note_list_articles(status='draft') で「{title}」の下書きを確かめ、"
+        "あれば note_update_article で本文を保存するか、note_delete_draft で削除してください。"
+    )
+
+
+def _created_draft_note(article_key: str) -> str:
+    """Tell the caller about a draft whose creation response broke the contract (Issue #340)."""
+    return (
+        f"下書き（{article_key}）は作成済みの可能性があり、本文は保存していません。"
+        f"note_update_article(article_id={article_key!r}, ...) で本文を保存するか、"
+        f"note_delete_draft(article_key={article_key!r}) で削除してください。"
+    )
+
+
+def _raw_created_key(response: dict[str, Any]) -> str | None:
+    """Read data.key of a creation response that did not match CreateNoteResponse.
+
+    Returns None when the response has no non-empty string there; the caller
+    then reports that the draft may exist without a key.
+    """
+    if "data" not in response:
+        return None
+    data = response["data"]
+    if not isinstance(data, dict) or "key" not in data:
+        return None
+    key = data["key"]
+    if isinstance(key, str) and key:
+        return key
+    return None
+
+
+async def _create_note(session: Session, payload: dict[str, Any], title: str) -> CreateNote:
+    """Send POST /v1/text_notes and read the created note.
+
+    A failure after note.com may have created the draft is raised with what
+    the caller needs to find it (Issue #340): the raw key when the response
+    breaks the contract but carries one, or details["draft_may_exist"] and a
+    pointer to note_list_articles otherwise. A failure before sending, an HTTP
+    error status, a non-JSON body and a note.com error body are raised as is:
+    a response with no draft, or no request sent.
+
+    Raises:
+        NoteAPIError: If the request or the response fails
+        httpx2.HTTPError: If the request was not sent (_NOT_SENT_ERRORS)
+    """
+    try:
+        async with NoteAPIClient(session) as client:
+            response = await client.post("/v1/text_notes", json=payload)
+    except _NOT_SENT_ERRORS:
+        raise
+    except httpx2.HTTPError as e:
+        raise with_draft_may_exist(e, _unknown_draft_note(title)) from e
+
+    # Not given the draft notes: a received answer of failure is not a lost
+    # transfer (the hub's ruling on Issue #340 keeps it as it was)
+    raise_for_note_error(response, _OP_CREATE_NOTE)
+    try:
+        return _parse_create_response(response)
+    except NoteAPIError as e:
+        article_key = _raw_created_key(response)
+        if article_key is None:
+            raise with_draft_may_exist(e, _unknown_draft_note(title)) from e
+        raise with_article_key(e, article_key, _created_draft_note(article_key)) from e
+
+
 async def create_draft(
     session: Session,
     article_input: ArticleInput,
@@ -294,7 +351,10 @@ async def create_draft(
             created (resolving embed keys, saving the body) is raised as
             NoteAPIError with the draft key in details["article_key"] and in
             the message; the draft is not deleted. A NoteAPIError keeps its
-            code; other exceptions become API_ERROR with details["cause_type"]
+            code; other exceptions become API_ERROR with details["cause_type"].
+            A failure of POST /v1/text_notes after it was sent is raised with
+            the raw key or details["draft_may_exist"] (Issue #340, _create_note)
+        httpx2.HTTPError: If POST /v1/text_notes was not sent (_NOT_SENT_ERRORS)
     """
     # Convert Markdown to HTML for API (embeds get random keys initially)
     html_body = markdown_to_html(article_input.body)
@@ -304,12 +364,7 @@ async def create_draft(
 
     # Step 1: Create the article entry (without body)
     # The body is saved separately via draft_save to preserve <br> tags
-    created = await _execute_post(
-        session,
-        "/v1/text_notes",
-        _parse_create_response,
-        payload=create_payload,
-    )
+    created = await _create_note(session, create_payload, article_input.title)
     article_id, article_key = str(created.id), created.key
 
     # Step 2: Resolve embed keys via API

@@ -1274,3 +1274,28 @@ class TestDeleteAllDraftsInterrupted:
             "削除成功:\n"
             "  - 一つ目 (キー: n1111111111aa)"
         )
+
+
+class TestCreateDraftTransferFailure:
+    """Issue #340: a failed transfer of the creation is returned as an error message."""
+
+    @pytest.mark.asyncio
+    async def test_read_timeout_on_creation_is_returned(self) -> None:
+        client = AsyncMock()
+        client.__aenter__.return_value = client
+        client.__aexit__.return_value = None
+        client.post.side_effect = [httpx2.ReadTimeout("timed out")]
+        with (
+            patch("note_mcp.decorators._session_manager") as manager,
+            patch_api_client() as client_cls,
+        ):
+            manager.load.return_value = _valid_session()
+            client_cls.return_value = client
+            result = await _tool_fn("note_create_draft")(title="題", body="本文")
+
+        assert result == (
+            "エラー [api_error]: ReadTimeout: timed out。"
+            "下書きが作成されたか分かりません。"
+            "note_list_articles(status='draft') で「題」の下書きを確かめ、"
+            "あれば note_update_article で本文を保存するか、note_delete_draft で削除してください。"
+        )
