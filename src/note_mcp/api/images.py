@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any, NamedTuple
 
 from note_mcp.api.articles import (
     append_image_to_body,
@@ -26,19 +26,11 @@ from note_mcp.api.responses import (
 )
 from note_mcp.models import ErrorCode, Image, ImageType, NoteAPIError, Session
 
-if TYPE_CHECKING:
-    pass
-
 logger = logging.getLogger(__name__)
 
 
-# Allowed image file extensions
-ALLOWED_EXTENSIONS: set[str] = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
-
-# Maximum file size in bytes (10MB)
-MAX_FILE_SIZE: int = 10 * 1024 * 1024
-
-# Content-type mapping for image files (single source of truth - DRY)
+# Content-Type of each allowed image extension. The only list of allowed
+# extensions: a separate list could allow an extension with no Content-Type.
 CONTENT_TYPE_MAP: dict[str, str] = {
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",
@@ -46,6 +38,12 @@ CONTENT_TYPE_MAP: dict[str, str] = {
     ".gif": "image/gif",
     ".webp": "image/webp",
 }
+
+# Allowed image file extensions, for messages and callers
+ALLOWED_EXTENSIONS: set[str] = set(CONTENT_TYPE_MAP)
+
+# Maximum file size in bytes (10MB)
+MAX_FILE_SIZE: int = 10 * 1024 * 1024
 
 # Eyecatch upload endpoint. Body images go through the presigned POST instead
 # (upload_body_image), which does not replace the eyecatch.
@@ -72,7 +70,7 @@ def validate_image_file(file_path: str) -> None:
         )
 
     # Check file extension
-    if path.suffix.lower() not in ALLOWED_EXTENSIONS:
+    if path.suffix.lower() not in CONTENT_TYPE_MAP:
         raise NoteAPIError(
             code=ErrorCode.INVALID_INPUT,
             message=(f"Invalid file format: {path.suffix}. Allowed formats: {', '.join(sorted(ALLOWED_EXTENSIONS))}"),
@@ -89,70 +87,34 @@ def validate_image_file(file_path: str) -> None:
         )
 
 
-async def _upload_image_internal(
-    session: Session,
-    file_path: str,
-    note_id: str,
-    image_type: ImageType,
-) -> Image:
-    """Internal function for uploading an image to note.com.
+class _ImageFile(NamedTuple):
+    """An image file read for upload."""
 
-    Validates the file format and size before uploading.
-    Uses multipart/form-data for the upload.
+    name: str
+    content: bytes
+    content_type: str
+
+
+def _read_image_file(file_path: str) -> _ImageFile:
+    """Validate an image file and read it with the Content-Type of its extension.
 
     Args:
-        session: Authenticated session
         file_path: Path to the image file
-        note_id: The note ID to associate the image with (numeric or key format)
-        image_type: Type of image (eyecatch or body)
 
     Returns:
-        Image object with upload result
+        The file name, its bytes and its Content-Type
 
     Raises:
-        NoteAPIError: If validation fails or API request fails
+        NoteAPIError: If the file is invalid (see validate_image_file)
+        OSError: If the file cannot be read
     """
-    # Validate file before upload
     validate_image_file(file_path)
-
-    # Resolve note ID to numeric format (API requirement)
-    numeric_note_id = await resolve_numeric_id(session, note_id)
-
     path = Path(file_path)
-    file_size = path.stat().st_size
-
-    # Prepare file for multipart upload
-    with open(file_path, "rb") as f:
-        file_content = f.read()
-
-    # Determine content type based on extension
-    content_type = CONTENT_TYPE_MAP.get(path.suffix.lower(), "application/octet-stream")
-
-    # Prepare files for multipart request
-    files = {
-        "file": (path.name, file_content, content_type),
-    }
-
-    # note_id is required by the API (must be numeric)
-    data = {"note_id": numeric_note_id}
-
-    # Get endpoint for the image type
-    endpoint = EYECATCH_UPLOAD_ENDPOINT
-
-    async with NoteAPIClient(session) as client:
-        response = await client.post(endpoint, files=files, data=data)
-
-    # The eyecatch endpoint returns only 'url'; note.com errors such as a wrong
-    # aspect ratio come back with HTTP 200 and are raised by parse_response (#271)
-    uploaded = parse_response(EyecatchUploadResponse, response, "アイキャッチ画像のアップロード").data
-
-    return Image(
-        key=uploaded.key,
-        url=uploaded.url,
-        original_path=file_path,
-        size_bytes=file_size,
-        uploaded_at=int(time.time()),
-        image_type=image_type,
+    # validate_image_file accepts only the keys of CONTENT_TYPE_MAP
+    return _ImageFile(
+        name=path.name,
+        content=path.read_bytes(),
+        content_type=CONTENT_TYPE_MAP[path.suffix.lower()],
     )
 
 
@@ -163,21 +125,45 @@ async def upload_eyecatch_image(
 ) -> Image:
     """Upload an eyecatch (header) image to note.com.
 
-    Validates the file format and size before uploading.
+    Validates and reads the file before any request.
     Uses multipart/form-data for the upload.
 
     Args:
         session: Authenticated session
         file_path: Path to the image file
-        note_id: The note ID to associate the image with (required by API)
+        note_id: The note ID to associate the image with (numeric or key format)
 
     Returns:
         Image object with upload result
 
     Raises:
         NoteAPIError: If validation fails or API request fails
+        OSError: If the file cannot be read
     """
-    return await _upload_image_internal(session, file_path, note_id, ImageType.EYECATCH)
+    image_file = _read_image_file(file_path)
+
+    # Resolve note ID to numeric format (API requirement)
+    numeric_note_id = await resolve_numeric_id(session, note_id)
+
+    files = {"file": (image_file.name, image_file.content, image_file.content_type)}
+    # note_id is required by the API (must be numeric)
+    data = {"note_id": numeric_note_id}
+
+    async with NoteAPIClient(session) as client:
+        response = await client.post(EYECATCH_UPLOAD_ENDPOINT, files=files, data=data)
+
+    # The eyecatch endpoint returns only 'url'; note.com errors such as a wrong
+    # aspect ratio come back with HTTP 200 and are raised by parse_response (#271)
+    uploaded = parse_response(EyecatchUploadResponse, response, "アイキャッチ画像のアップロード").data
+
+    return Image(
+        key=uploaded.key,
+        url=uploaded.url,
+        original_path=file_path,
+        size_bytes=len(image_file.content),
+        uploaded_at=int(time.time()),
+        image_type=ImageType.EYECATCH,
+    )
 
 
 async def upload_body_image(
@@ -202,20 +188,17 @@ async def upload_body_image(
 
     Raises:
         NoteAPIError: If validation fails or API request fails
+        OSError: If the file cannot be read
     """
     import httpx2
 
-    # Validate file before upload
-    validate_image_file(file_path)
-
-    path = Path(file_path)
-    file_size = path.stat().st_size
+    image_file = _read_image_file(file_path)
 
     # Step 1: Get presigned POST URL from note.com
     async with NoteAPIClient(session) as client:
         response = await client.post(
             "/v3/images/upload/presigned_post",
-            data={"filename": path.name},
+            data={"filename": image_file.name},
         )
 
     # PresignedPostResponse checks the required S3 fields and keeps every field in order
@@ -225,9 +208,6 @@ async def upload_body_image(
     post_fields = presigned.post
 
     # Step 2: Upload file directly to S3
-    with open(file_path, "rb") as f:
-        file_content = f.read()
-
     # Forward every presigned field as received: the signed policy may require
     # fields beyond the fixed set (e.g. x-amz-security-token for STS credentials).
     # A hardcoded field list caused 403 when such a field was omitted (Issue #267).
@@ -235,11 +215,8 @@ async def upload_body_image(
         field_name: (None, field_value) for field_name, field_value in post_fields.items()
     }
 
-    # Determine content type
-    content_type = CONTENT_TYPE_MAP.get(path.suffix.lower(), "application/octet-stream")
-
     # Add file last (S3 requirement)
-    files_data["file"] = (path.name, file_content, content_type)
+    files_data["file"] = (image_file.name, image_file.content, image_file.content_type)
 
     async with httpx2.AsyncClient() as http_client:
         s3_response = await http_client.post(s3_url, files=files_data)
@@ -256,7 +233,7 @@ async def upload_body_image(
         key=post_fields["key"],
         url=image_url,
         original_path=file_path,
-        size_bytes=file_size,
+        size_bytes=len(image_file.content),
         uploaded_at=int(time.time()),
         image_type=ImageType.BODY,
     )
