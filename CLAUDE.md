@@ -302,7 +302,7 @@ issue対応時は以下のワークフローに従う。
 
 ## Technology Stack
 
-- **Runtime**: Python >= 3.11
+- **Runtime**: Python >= 3.13
 - **Package Manager**: uv
 - **MCP**: fastmcp >= 4.2.6（MCP Python SDK 2 系の上に構築）
 - **HTTP Client**: httpx2 >= 2.17.0（httpx は使わない）

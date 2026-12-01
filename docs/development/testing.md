@@ -105,7 +105,7 @@ CI/CD環境では環境変数を設定することで、完全自動でE2Eテス
 SKIPPED: E2Eテスト用セッション取得失敗: reCAPTCHAが検出されました
 ```
 
-この場合は、手動でログインしてセッションを保存してください。詳細は[認証ガイド](../guide/authentication.md#loginerror例外)を参照してください。
+この場合は、手動でログインしてセッションを保存してください。詳細は[認証ガイド](../guide/authentication.md#loginerror-exception)を参照してください。
 
 ### E2Eテストの実行
 
@@ -147,43 +147,6 @@ NOTE_MCP_E2E_DEV_USER=<開発用アカウントのユーザー名> scripts/run_e
 - `tests/e2e/conftest.py` の fixture `dev_user` が、最初のテストの前に `USE_FILE_SESSION=1` と `NOTE_MCP_E2E_DEV_USER` を求め、保存済みのセッションの持ち主を比べる。ブラウザでログインした場合は、ログイン後のセッションも比べる。条件を満たさなければ、終了コード 2 で全体を止める
 
 これらの守りはどれも conftest.py にあります。pytest に `--noconftest` を付けると conftest.py が読まれず、守りはすべて外れます。`--run-e2e` が無くても e2e が集められ、保存済みのセッションの持ち主も確かめません。
-
-定期的に走らせたい開発者は、たとえば systemd のユーザータイマーを使えます。必須ではありません。プロジェクトの外のファイルなので、各自の環境で作ります。
-
-`~/.config/systemd/user/note-mcp-e2e.service`:
-
-```ini
-[Unit]
-Description=note-mcp e2e on the dev account
-
-[Service]
-Type=oneshot
-Environment=NOTE_MCP_E2E_DEV_USER=<開発用アカウントのユーザー名>
-ExecStart=<リポジトリのパス>/scripts/run_e2e_dev.sh <開発用のデータディレクトリ>
-```
-
-`~/.config/systemd/user/note-mcp-e2e.timer`:
-
-```ini
-[Unit]
-Description=Run note-mcp e2e weekly
-
-[Timer]
-OnCalendar=Mon *-*-* 09:00:00
-Persistent=true
-
-[Install]
-WantedBy=timers.target
-```
-
-```bash
-systemctl --user daemon-reload
-systemctl --user enable --now note-mcp-e2e.timer
-# 直近の結果
-journalctl --user -u note-mcp-e2e.service -n 50
-```
-
-`uv` が `PATH` に無い環境では、service に `Environment=PATH=...` を足してください。
 
 ### テスト記事のライフサイクル
 
@@ -564,7 +527,7 @@ vncviewer localhost:5900
 > **Note**: `test-vnc`サービスはVNCポート(5900)のみ公開しています。
 > noVNC (http://localhost:6080) を使用する場合は`dev`サービスを利用してください。
 
-詳細は[README.md](../../README.md#docker)を参照してください。
+詳細は[README.md](https://github.com/drillan/note-mcp#docker)を参照してください。
 
 ## カバレッジ
 
