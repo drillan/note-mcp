@@ -63,8 +63,7 @@ select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM", "BLE", "TRY", "RET"]
 ignore = ["TRY003"]
 
 [tool.ruff.lint.per-file-ignores]
-# investigator is out of scope (spec FR-024); tests catch broadly on purpose
-"src/note_mcp/investigator/**" = ["BLE", "TRY", "RET"]
+# tests catch broadly on purpose
 "tests/**" = ["BLE", "TRY", "RET"]
 
 [tool.ruff.lint.isort]

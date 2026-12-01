@@ -8,19 +8,22 @@ through direct browser interaction and traffic capture.
 from __future__ import annotations
 
 import json
-import logging
 from typing import TYPE_CHECKING, Annotated
+
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 if TYPE_CHECKING:
     from fastmcp import FastMCP
 
 from note_mcp.investigator.core import CaptureSessionManager
 
-logger = logging.getLogger(__name__)
-
 
 def register_investigator_tools(mcp: FastMCP) -> None:
     """Register investigator MCP tools with the server.
+
+    Exceptions other than the ones a tool turns into an "Error: ..." message
+    propagate, and fastmcp reports them as a tool error
+    ("Error calling tool '<name>': <message>").
 
     Args:
         mcp: FastMCP server instance to register tools with
@@ -38,12 +41,9 @@ def register_investigator_tools(mcp: FastMCP) -> None:
         """
         try:
             await CaptureSessionManager.get_or_create(domain, port)
-            return f"Capture session started for domain: {domain}, port: {port}"
         except RuntimeError as e:
             return f"Error: Failed to start capture session: {e}"
-        except Exception as e:
-            logger.error(f"Unexpected error starting capture: {e}")
-            return f"Error: {type(e).__name__}: {e}"
+        return f"Capture session started for domain: {domain}, port: {port}"
 
     @mcp.tool()
     async def investigator_stop_capture() -> str:
@@ -53,12 +53,8 @@ def register_investigator_tools(mcp: FastMCP) -> None:
         書き込まれており、停止後も残ります。停止後はトラフィックの取得・分析・
         書き出しのツールが使えなくなります。
         """
-        try:
-            await CaptureSessionManager.close()
-            return "Capture session stopped"
-        except Exception as e:
-            logger.error(f"Error stopping capture: {e}")
-            return f"Error: Failed to stop capture session: {e}"
+        await CaptureSessionManager.close()
+        return "Capture session stopped"
 
     @mcp.tool()
     async def investigator_get_status() -> str:
@@ -83,13 +79,10 @@ def register_investigator_tools(mcp: FastMCP) -> None:
             return "Error: No active capture session. Start one first."
         try:
             return await session.navigate(url)
-        except TimeoutError:
+        except PlaywrightTimeoutError:
             return f"Error: Navigation to {url} timed out."
         except RuntimeError as e:
             return f"Error: {e}"
-        except Exception as e:
-            logger.error(f"Navigation failed: {e}")
-            return f"Error: {type(e).__name__}: {e}"
 
     @mcp.tool()
     async def investigator_click(
@@ -105,13 +98,10 @@ def register_investigator_tools(mcp: FastMCP) -> None:
             return "Error: No active capture session. Start one first."
         try:
             return await session.click(selector)
-        except TimeoutError:
+        except PlaywrightTimeoutError:
             return f"Error: Click on '{selector}' timed out."
         except RuntimeError as e:
             return f"Error: {e}"
-        except Exception as e:
-            logger.error(f"Click failed: {e}")
-            return f"Error: {type(e).__name__}: {e}"
 
     @mcp.tool()
     async def investigator_type(
@@ -127,13 +117,10 @@ def register_investigator_tools(mcp: FastMCP) -> None:
             return "Error: No active capture session. Start one first."
         try:
             return await session.type_text(selector, text)
-        except TimeoutError:
+        except PlaywrightTimeoutError:
             return f"Error: Typing into '{selector}' timed out."
         except RuntimeError as e:
             return f"Error: {e}"
-        except Exception as e:
-            logger.error(f"Type failed: {e}")
-            return f"Error: {type(e).__name__}: {e}"
 
     @mcp.tool()
     async def investigator_screenshot() -> str:
@@ -148,9 +135,6 @@ def register_investigator_tools(mcp: FastMCP) -> None:
             return await session.screenshot()
         except RuntimeError as e:
             return f"Error: {e}"
-        except Exception as e:
-            logger.error(f"Screenshot failed: {e}")
-            return f"Error: {type(e).__name__}: {e}"
 
     @mcp.tool()
     async def investigator_get_page_content() -> str:
@@ -165,9 +149,6 @@ def register_investigator_tools(mcp: FastMCP) -> None:
             return await session.get_page_content()
         except RuntimeError as e:
             return f"Error: {e}"
-        except Exception as e:
-            logger.error(f"Get page content failed: {e}")
-            return f"Error: {type(e).__name__}: {e}"
 
     @mcp.tool()
     async def investigator_get_traffic(
@@ -183,10 +164,9 @@ def register_investigator_tools(mcp: FastMCP) -> None:
             return "Error: No active capture session. Start one first."
         try:
             traffic = session.get_traffic(pattern)
-            return json.dumps(traffic, ensure_ascii=False, indent=2)
-        except Exception as e:
-            logger.error(f"Get traffic failed: {e}")
-            return f"Error: {type(e).__name__}: {e}"
+        except RuntimeError as e:
+            return f"Error: {e}"
+        return json.dumps(traffic, ensure_ascii=False, indent=2)
 
     @mcp.tool()
     async def investigator_analyze(
@@ -203,9 +183,8 @@ def register_investigator_tools(mcp: FastMCP) -> None:
             return "Error: No active capture session. Start one first."
         try:
             return session.analyze_traffic(pattern, method)
-        except Exception as e:
-            logger.error(f"Analyze traffic failed: {e}")
-            return f"Error: {type(e).__name__}: {e}"
+        except RuntimeError as e:
+            return f"Error: {e}"
 
     @mcp.tool()
     async def investigator_export(
@@ -222,6 +201,5 @@ def register_investigator_tools(mcp: FastMCP) -> None:
             return session.export_traffic(output_path)
         except OSError as e:
             return f"Error: Failed to write file: {e}"
-        except Exception as e:
-            logger.error(f"Export failed: {e}")
-            return f"Error: {type(e).__name__}: {e}"
+        except RuntimeError as e:
+            return f"Error: {e}"
