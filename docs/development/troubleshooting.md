@@ -111,18 +111,15 @@ Timeout 30000ms exceeded.
 ### Headlessモードで問題が発生する
 
 **症状**:
-- 一部の操作が失敗する
-- 予期しないエラーが発生する
+- プレビュー表示が期待どおりに動かない
 
 **原因**:
-- headlessモードとheadedモードで動作が異なる場合がある
+- headlessモードとheadedモードで動作が異なる場合がある。プレビュー表示は既定で headless で動く（ログインは常に headed）
 
 **解決方法**:
 ```bash
-# headedモードに切り替え
-unset NOTE_MCP_HEADLESS
-# または
-export NOTE_MCP_HEADLESS=false
+# MCPサーバーを起動する前に設定し、headedモードに切り替える
+export NOTE_MCP_TEST_HEADLESS=false
 ```
 
 ## API関連
