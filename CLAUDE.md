@@ -37,8 +37,11 @@ uv sync --all-groups
 ### Running Tests
 
 ```bash
-# すべてのテストを実行
+# e2e 以外のすべてのテストを実行（tests/e2e は --run-e2e を付けたときだけ走る）
 uv run pytest
+
+# e2e は開発用アカウントでだけ、スクリプトから走らせる（絞り込みは -k、詳細: docs/development/testing.md）
+NOTE_MCP_E2E_DEV_USER=<開発用アカウントのユーザー名> scripts/run_e2e_dev.sh <開発用のデータディレクトリ>
 
 # 特定のテストファイルを実行
 uv run pytest tests/path/to/test_file.py
@@ -106,10 +109,10 @@ E2Eテストおよびブラウザ自動化はデフォルトで**headlessモー�
 
 ```bash
 # デフォルト: headlessモード（ブラウザウィンドウ非表示）
-uv run pytest tests/e2e/
+NOTE_MCP_E2E_DEV_USER=<開発用アカウントのユーザー名> scripts/run_e2e_dev.sh <開発用のデータディレクトリ>
 
 # ブラウザウィンドウを表示してデバッグする場合
-NOTE_MCP_TEST_HEADLESS=false uv run pytest tests/e2e/
+NOTE_MCP_TEST_HEADLESS=false NOTE_MCP_E2E_DEV_USER=<開発用アカウントのユーザー名> scripts/run_e2e_dev.sh <開発用のデータディレクトリ>
 ```
 
 環境変数 `NOTE_MCP_TEST_HEADLESS`:
@@ -310,6 +313,7 @@ issue対応時は以下のワークフローに従う。
 
 ## Recent Changes
 
+- 2026-12-01: e2e opt-in (Issue #304): `tests/e2e` is deselected unless pytest gets `--run-e2e`, which `scripts/run_e2e_dev.sh` passes; the `dev_user` fixture in `tests/e2e/conftest.py` stops e2e (exit 2) outside the dev account's file session
 - 2026-12-01: Dependency update (Issue #300): fastmcp 4, httpx2 (replaces httpx), markdown-it-py 4, mypy 2; every test outside `tests/e2e/` runs under `tests/isolation.py`, and `tests/unit/test_isolation.py` fails for a test file placed where no conftest imports it
 - 2026-11-30: Resilient architecture (Issue #280, #281-#286): note.com responses are validated by models in `api/responses.py`; each endpoint is called from one place (`api/note_ids.py`, `listing.py`, `deletion.py`, `publishing.py`); all session tools use `require_session`/`handle_api_error`; conversion rules are pinned by `tests/golden/`; ruff BLE/TRY/RET and the ast-grep rule `rules/no-default-get.yml` run in CI; `scripts/run_e2e_dev.sh` runs e2e on the dev account
 - 2026-01-13: Removed Playwright-based editor helpers (Issue #131), content operations now API-only

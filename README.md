@@ -533,11 +533,8 @@ claude            # Claude Code起動
 # Install dev dependencies
 uv sync --group dev
 
-# Run tests
+# Run tests (tests/e2e is deselected unless --run-e2e is given)
 uv run pytest
-
-# Run E2E tests
-uv run pytest tests/e2e/ -v
 
 # Run linter
 uv run ruff check .

@@ -15,12 +15,14 @@ note-mcpのテスト戦略と実行方法について説明します。
 
 `tests/e2e/` 以外のテストは、`tests/isolation.py` の遮断の下で走ります。httpx2 で通信しようとしたり、キーリングを読み書きしようとしたりすると、`RuntimeError` で失敗します。セッションファイルについては、`NOTE_MCP_DATA_DIR` を一時ディレクトリに向け、`USE_FILE_SESSION` を外して、開発者のセッションファイルを読まないようにしています（例外は出しません）。テストファイルは遮断のあるディレクトリ（各ディレクトリの `conftest.py` が `tests/isolation.py` を import している）に置きます。`tests/` の直下や新しいディレクトリに置くと、`tests/unit/test_isolation.py` が失敗します。
 
+`tests/e2e/` のテストは、pytest に `--run-e2e` を付けたときだけ走ります。付けなければ、`uv run pytest` でも、`uv run pytest tests/e2e/test_mcp_tools.py` のようにパスを指定しても、deselected になります。`--run-e2e` は `scripts/run_e2e_dev.sh` が付けるので、e2e はこのスクリプトから走らせます（[開発用アカウントでの実行](#開発用アカウントでの実行)）。`tests/e2e/helpers/` の単体テスト（`test_retry.py`・`test_html_validator.py`・`test_image_utils.py`）と `tests/e2e/test_headless_config.py` も `tests/e2e/` の下にあるので、素の `uv run pytest` では走りません。
+
 ## テストの実行
 
 ### 基本的な実行
 
 ```bash
-# すべてのテストを実行
+# e2e 以外のすべてのテストを実行（e2e は deselected になる）
 uv run pytest
 
 # 詳細出力で実行
@@ -33,9 +35,6 @@ uv run pytest tests/unit/test_markdown.py::test_heading -v
 ### マーカーによるフィルタリング
 
 ```bash
-# E2Eテストのみ実行
-uv run pytest -m e2e
-
 # 認証が必要なテストをスキップ
 uv run pytest -m "not requires_auth"
 
@@ -85,7 +84,7 @@ npm install -g @dotenvx/dotenvx
 dotenvx encrypt
 
 # テスト実行時に復号化
-dotenvx run -- uv run pytest tests/e2e/ -v
+NOTE_MCP_E2E_DEV_USER=<開発用アカウントのユーザー名> dotenvx run -- scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v
 ```
 
 ### 自動ログイン動作
@@ -110,15 +109,23 @@ SKIPPED: E2Eテスト用セッション取得失敗: reCAPTCHAが検出されま
 
 ### E2Eテストの実行
 
+e2e は `scripts/run_e2e_dev.sh` から走らせます（次の節）。データディレクトリの後ろに書いた引数は、そのまま pytest に渡ります。スクリプトは pytest に `tests/e2e` を必ず渡すので、パスを足しても絞り込めません。絞り込みは `-k` で行います。以下の例では、`NOTE_MCP_E2E_DEV_USER` を export 済みとします。
+
 ```bash
 # すべてのE2Eテストを実行
-uv run pytest tests/e2e/ -v
+scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v
 
-# 特定のテストを実行
-uv run pytest tests/e2e/test_markdown_conversion.py -v
+# 特定のファイルのテストを実行
+scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v -k test_markdown_conversion
 
 # 失敗時に詳細情報を表示
-uv run pytest tests/e2e/ -v --tb=short
+scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v --tb=short
+```
+
+`-k` で選ばれる項目は、収集だけをする `--collect-only` で事前に確認できます。収集ではテストも fixture も実行されないので、note.com には届きません。
+
+```bash
+uv run pytest tests/e2e --run-e2e --collect-only -q -k test_markdown_conversion
 ```
 
 ### 開発用アカウントでの実行
@@ -131,7 +138,13 @@ e2e は開発用アカウントで、開発者が手動で走らせます。い�
 NOTE_MCP_E2E_DEV_USER=<開発用アカウントのユーザー名> scripts/run_e2e_dev.sh <開発用のデータディレクトリ>
 ```
 
-出力は `<データディレクトリ>/e2e-logs/e2e-<日時>.log` にも残ります。終了コードは pytest のものです。
+出力は `<データディレクトリ>/e2e-logs/e2e-<日時>.log` にも残ります。終了コードは pytest のものです。e2e が 1 件も選ばれなかったときは、pytest の終了コード 5 が返ります。
+
+スクリプトを通さずに走らせた場合にも、本番のアカウントに届かないよう、次の守りがあります。
+
+- `--run-e2e` を付けずに走らせると、e2e は deselected になる
+- `--run-e2e` を付けて `tests/e2e/` 以外のテストも同じ実行に含めると、pytest は使い方の誤り（終了コード 4）で止まる。ほかのテストの conftest が import する `tests/isolation.py` が、`USE_FILE_SESSION` と `NOTE_MCP_DATA_DIR` を書き換えるため
+- `tests/e2e/conftest.py` の fixture `dev_user` が、最初のテストの前に `USE_FILE_SESSION=1` と `NOTE_MCP_E2E_DEV_USER` を求め、保存済みのセッションの持ち主を比べる。ブラウザでログインした場合は、ログイン後のセッションも比べる。条件を満たさなければ、終了コード 2 で全体を止める
 
 定期的に走らせたい開発者は、たとえば systemd のユーザータイマーを使えます。必須ではありません。プロジェクトの外のファイルなので、各自の環境で作ります。
 
@@ -220,19 +233,6 @@ Markdown変換テストは以下の要素を検証します：
 4. **ネイティブHTML検証**: note.comが生成したHTMLを検証
 
 これにより、実際のユーザー体験を反映したテストが可能になります。
-
-#### ネイティブ検証テストの実行
-
-```bash
-# 見出し変換テスト
-uv run pytest tests/e2e/test_native_html_validation.py::TestNativeHeadingConversion -v
-
-# 打消し線変換テスト
-uv run pytest tests/e2e/test_native_html_validation.py::TestNativeStrikethroughConversion -v
-
-# すべてのネイティブ検証テスト
-uv run pytest tests/e2e/test_native_html_validation.py -v
-```
 
 #### テストケース一覧
 
@@ -350,19 +350,16 @@ MCPツールテストは、note-mcpが提供する17個のMCPツールの動作�
 
 ```bash
 # すべてのMCPツールテストを実行
-uv run pytest tests/e2e/test_mcp_tools.py -v
+scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v -k test_mcp_tools
 
 # 認証フローテストのみ
-uv run pytest tests/e2e/test_mcp_tools.py::TestAuthenticationFlow -v
+scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v -k 'test_mcp_tools and TestAuthenticationFlow'
 
 # 記事CRUDテストのみ
-uv run pytest tests/e2e/test_mcp_tools.py::TestArticleCRUD -v
+scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v -k 'test_mcp_tools and TestArticleCRUD'
 
-# 画像操作テストのみ
-uv run pytest tests/e2e/test_mcp_tools.py::TestImageOperations -v
-
-# プレビューテストのみ
-uv run pytest tests/e2e/test_mcp_tools.py::TestPreviewOperations -v
+# 画像操作とプレビューのテストのみ
+scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v -k 'test_mcp_tools and TestImageAndPreview'
 ```
 
 ### テストの依存関係
@@ -493,13 +490,13 @@ assert result.success, f"Image validation failed: {result.message}"
 
 ```bash
 # すべてのファイルベース記事作成テストを実行
-uv run pytest tests/e2e/test_create_from_file.py -v
+scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v -k test_create_from_file
 
 # 数式テストのみ
-uv run pytest tests/e2e/test_create_from_file.py::TestCreateFromFile::test_create_from_math_file -v
+scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v -k 'test_create_from_file and TestCreateFromFile and test_create_from_math_file'
 
 # TOC + 画像の組み合わせテスト
-uv run pytest tests/e2e/test_create_from_file.py::TestCreateFromFile::test_create_from_toc_and_image_file -v
+scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v -k 'test_create_from_file and TestCreateFromFile and test_create_from_toc_and_image_file'
 ```
 
 ### トラブルシューティング

@@ -75,7 +75,7 @@ uv run ruff check --fix . && uv run ruff format . && uv run mypy . && uv run ast
 ### テストの実行
 
 ```bash
-# 全テストを実行
+# e2e 以外の全テストを実行（e2e は deselected になる）
 uv run pytest
 
 # 詳細出力
@@ -93,12 +93,11 @@ uv run pytest tests/unit/test_file.py::test_function -v
 # 認証が必要なテストをスキップ
 uv run pytest -m "not requires_auth"
 
-# E2Eテストのみ実行
-uv run pytest -m e2e
-
 # Dockerが必要なテストをスキップ
 uv run pytest -m "not docker"
 ```
+
+E2Eテストは `uv run pytest` では走りません。開発用アカウントで `scripts/run_e2e_dev.sh` から走らせます（詳細: [テスト](testing.md)）。
 
 ## Docker環境
 
