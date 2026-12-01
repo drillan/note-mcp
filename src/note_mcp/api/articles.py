@@ -288,7 +288,8 @@ async def create_draft(
         article_input: Article content and metadata
 
     Returns:
-        Created Article object
+        Created Article object. Its tags are empty: the creation response
+        does not return tags, even when they were sent (Issue #321).
 
     Raises:
         NoteAPIError: If API request fails

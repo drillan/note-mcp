@@ -42,6 +42,8 @@ def create_mock_article_data(
         "name": title,
         "body": "<p>Test content</p>",
         "status": status,
+        # Sent for drafts, published and deleted articles alike (recorded, Issue #321)
+        "hashtag_notes": [],
     }
 
 

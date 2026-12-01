@@ -8,6 +8,13 @@ note_detail_published*.json were recorded from the dev account on 2026-12-01
 GET /v3/notes/{key} was recorded right after publishing (note_detail_published)
 and after note_update_article saved a new title and body
 (note_detail_published_draft_edits), then the article was deleted.
+
+create_note_with_tags.json and note_list_with_tags.json were recorded from the
+dev account on 2026-12-01 (Issue #321): a draft was created with the tags
+e2etest321a and e2etest321b, the creation response and the draft list were
+recorded (cut down to that draft, without user), then the draft was deleted.
+Neither response has a field for tags. note_detail_deleted.json is
+GET /v3/notes/{key} of another draft right after it was deleted.
 """
 
 from __future__ import annotations
@@ -158,6 +165,7 @@ _REQUIRED_ITEMS: list[tuple[type[BaseModel], str, tuple[str | int, ...]]] = [
     (NoteDetailResponse, "note_detail.json", ("data", "id")),
     (NoteDetailResponse, "note_detail.json", ("data", "key")),
     (NoteDetailResponse, "note_detail.json", ("data", "status")),
+    (NoteDetailResponse, "note_detail.json", ("data", "hashtag_notes")),
     (CreateNoteResponse, "create_note.json", ("data", "id")),
     (CreateNoteResponse, "create_note.json", ("data", "key")),
     (DraftSaveResponse, "draft_save.json", ("data", "result")),
@@ -241,6 +249,14 @@ class TestCreateNoteStatus:
         assert article.title == body["data"]["name"]
         assert article.body == ""
 
+    def test_create_response_carries_no_tags(self) -> None:
+        # Issue #321: POST /v1/text_notes returns no tags even when tags were sent
+        body = _fixture("create_note_with_tags.json")
+
+        article = parse_response(CreateNoteResponse, body, OPERATION).data.to_article()
+
+        assert article.tags == []
+
 
 class TestPresignedPost:
     def test_post_fields_keep_order_and_unknown_fields(self) -> None:
@@ -279,7 +295,7 @@ class TestPublishUpdate:
 
 class TestNoteDetailToArticle:
     def _detail(self, **data: object) -> dict[str, Any]:
-        base: dict[str, object] = {"id": 123, "key": "n123abc", "status": "draft"}
+        base: dict[str, object] = {"id": 123, "key": "n123abc", "status": "draft", "hashtag_notes": []}
         base.update(data)
         return {"data": base}
 
@@ -298,17 +314,36 @@ class TestNoteDetailToArticle:
         assert article.url == body["data"]["note_url"]
         assert article.created_at == body["data"]["created_at"]
 
-    def test_tags_from_hashtags(self) -> None:
-        article = self._article(hashtags=[{"hashtag": {"name": "python"}}, {"hashtag": {"name": "programming"}}])
+    @pytest.mark.parametrize("fixture", ["note_detail_published.json", "note_detail_published_draft_edits.json"])
+    def test_tags_from_recorded_hashtag_notes(self, fixture: str) -> None:
+        # Issue #321: the tags are in hashtag_notes, named with a leading "#"
+        body = _fixture(fixture)
+
+        article = parse_response(NoteDetailResponse, body, OPERATION).data.to_article()
+
+        assert article.tags == ["e2etest318"]
+
+    def test_recorded_article_without_tags(self) -> None:
+        assert parse_response(NoteDetailResponse, _fixture("note_detail.json"), OPERATION).data.to_article().tags == []
+
+    def test_tags_keep_order_and_lose_hash_prefix(self) -> None:
+        article = self._article(
+            hashtag_notes=[{"hashtag": {"name": "#python"}}, {"hashtag": {"name": "programming"}}],
+        )
 
         assert article.tags == ["python", "programming"]
 
-    def test_hashtag_without_name_is_skipped(self) -> None:
-        article = self._article(
-            hashtags=[{"hashtag": {"name": "valid"}}, {"hashtag": {}}, {"hashtag": {"name": ""}}, {}]
-        )
+    @pytest.mark.parametrize(
+        "entry",
+        [{}, {"hashtag": None}, {"hashtag": {}}, {"hashtag": {"name": None}}, {"hashtag": {"name": ""}}],
+    )
+    def test_hashtag_without_name_is_rejected(self, entry: dict[str, object]) -> None:
+        # A nameless entry is not in any record; skipping it would hide a
+        # change of shape the way the hashtags field hid the tags (Issue #321)
+        with pytest.raises(NoteAPIError) as exc_info:
+            parse_response(NoteDetailResponse, self._detail(hashtag_notes=[entry]), OPERATION)
 
-        assert article.tags == ["valid"]
+        assert "data.hashtag_notes.0" in exc_info.value.message
 
     def test_title_from_note_draft(self) -> None:
         article = self._article(note_draft={"name": "Draft Title", "body": "<p>x</p>"})
@@ -321,6 +356,13 @@ class TestNoteDetailToArticle:
     def test_deleted_status(self) -> None:
         # Issue #209: note.com returns status "deleted" instead of 404
         assert self._article(status="deleted").status == ArticleStatus.DELETED
+
+    def test_recorded_deleted_article(self) -> None:
+        # Issue #321: a deleted article's response keeps hashtag_notes, so the
+        # required field does not turn ARTICLE_NOT_FOUND into a shape error
+        result = parse_response(NoteDetailResponse, _fixture("note_detail_deleted.json"), OPERATION)
+
+        assert result.data.status == ArticleStatus.DELETED
 
     def test_unknown_status_is_rejected(self) -> None:
         with pytest.raises(NoteAPIError) as exc_info:
@@ -411,3 +453,35 @@ class TestNoteListToArticle:
         article = parse_response(NoteListResponse, body, OPERATION).data.notes[0].to_article()
 
         assert article.title == "Draft"
+
+    def test_title_prefers_note_draft(self) -> None:
+        # Issue #319: the draft edits' title, as NoteDetail.draft_title()
+        body = _fixture("note_list.json")
+        notes = parse_response(NoteListResponse, body, OPERATION).data.notes
+        item = next(note for note in notes if note.key == "n65f7c5929080")
+        recorded = next(note for note in body["data"]["notes"] if note["key"] == "n65f7c5929080")
+        assert recorded["name"] != recorded["noteDraft"]["name"]
+
+        assert item.to_article().title == recorded["noteDraft"]["name"]
+
+    @pytest.mark.parametrize("note_draft", [None, {"name": None}, {"name": ""}])
+    def test_title_without_draft_name_uses_name(self, note_draft: dict[str, object] | None) -> None:
+        body = {
+            "data": {
+                "notes": [{"id": 1, "key": "n1", "status": "draft", "name": "Title", "noteDraft": note_draft}],
+                "totalCount": 1,
+                "isLastPage": True,
+            }
+        }
+
+        article = parse_response(NoteListResponse, body, OPERATION).data.notes[0].to_article()
+
+        assert article.title == "Title"
+
+    def test_list_carries_no_tags(self) -> None:
+        # Issue #321: GET /v2/note_list/contents returns no tags for a draft with tags
+        body = _fixture("note_list_with_tags.json")
+
+        article = parse_response(NoteListResponse, body, OPERATION).data.notes[0].to_article()
+
+        assert article.tags == []

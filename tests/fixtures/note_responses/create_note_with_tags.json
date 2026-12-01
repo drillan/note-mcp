@@ -1,0 +1,19 @@
+{
+ "data": {
+  "id": 194404811,
+  "key": "n4f6036390174",
+  "type": "TextNote",
+  "name": "[E2E-TEST-321] タグの記録",
+  "body": null,
+  "description": null,
+  "user_id": 13235279,
+  "status": "",
+  "price": 0,
+  "publish_at": null,
+  "created_at": "2026-12-01T12:18:47.000+09:00",
+  "slug": "slug-n4f6036390174",
+  "can_publish": true,
+  "can_update": true,
+  "can_read": true
+ }
+}

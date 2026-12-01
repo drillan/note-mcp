@@ -19,7 +19,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from note_mcp.models import Article, ArticleStatus, ErrorCode, NoteAPIError
+from note_mcp.models import Article, ArticleStatus, ErrorCode, NoteAPIError, Tag
 
 # Fields the S3 presigned POST cannot work without (the policy may require more).
 REQUIRED_PRESIGNED_FIELDS: tuple[str, ...] = (
@@ -114,17 +114,22 @@ def parse_response[M: BaseModel](model: type[M], body: object, operation: str) -
 # --- Articles ---------------------------------------------------------------
 
 
-class HashtagName(_Contract):
-    name: str | None = None
+class Hashtag(_Contract):
+    # Recorded with a leading "#" ("#e2etest318")
+    name: str = Field(min_length=1)
 
 
-class HashtagEntry(_Contract):
-    hashtag: HashtagName | None = None
+class HashtagNote(_Contract):
+    """One element of `hashtag_notes` in GET /v3/notes/{key}."""
+
+    # Required, as in every recorded element: skipping a nameless entry would
+    # hide a change of shape the way the unread `hashtags` field hid the tags
+    # (Issue #321)
+    hashtag: Hashtag
 
 
-def _tag_names(hashtags: list[HashtagEntry]) -> list[str]:
-    # A hashtag without a name carries no tag; skipping it loses nothing.
-    return [entry.hashtag.name for entry in hashtags if entry.hashtag and entry.hashtag.name]
+def _tag_names(hashtag_notes: list[HashtagNote]) -> list[str]:
+    return [Tag.normalize(entry.hashtag.name) for entry in hashtag_notes]
 
 
 class NoteDraft(_Contract):
@@ -132,6 +137,17 @@ class NoteDraft(_Contract):
 
     name: str | None = None
     body: str | None = None
+
+
+def _draft_title(note_draft: NoteDraft | None, name: str | None) -> str:
+    """Return the draft's title, or the article's title when the draft has none.
+
+    A published article with draft edits keeps the published title in `name`
+    and the edited one in the draft (Issue #261, #319).
+    """
+    if note_draft and note_draft.name:
+        return note_draft.name
+    return name or ""
 
 
 class NoteDetail(_Contract):
@@ -142,7 +158,10 @@ class NoteDetail(_Contract):
     status: ArticleStatus
     name: str | None = None
     body: str | None = None
-    hashtags: list[HashtagEntry] = []
+    # Present in every recorded response, [] for an article without tags.
+    # No default: a response without it fails instead of reading no tags
+    # (Issue #321: the tags were read from `hashtags`, which is not sent)
+    hashtag_notes: list[HashtagNote]
     created_at: str | None = None
     publish_at: str | None = None
     note_url: str | None = None
@@ -154,9 +173,7 @@ class NoteDetail(_Contract):
         Issue #261: a published article with draft edits keeps the published
         title in `name`, so the draft's title wins, as in draft_body().
         """
-        if self.note_draft and self.note_draft.name:
-            return self.note_draft.name
-        return self.name or ""
+        return _draft_title(self.note_draft, self.name)
 
     def draft_body(self) -> str:
         """Return the draft body, or the article body when there is no draft body.
@@ -176,7 +193,7 @@ class NoteDetail(_Contract):
             title=self.draft_title(),
             body=self.draft_body(),
             status=self.status,
-            tags=_tag_names(self.hashtags),
+            tags=_tag_names(self.hashtag_notes),
             created_at=self.created_at,
             published_at=self.publish_at,
             url=self.note_url,
@@ -188,7 +205,11 @@ class NoteDetailResponse(_Contract):
 
 
 class CreateNote(_Contract):
-    """POST /v1/text_notes."""
+    """POST /v1/text_notes.
+
+    The response has no tags, even when tags were sent (recorded 2026-12-01,
+    Issue #321), so the article built from it has none.
+    """
 
     id: int
     key: str = Field(min_length=1)
@@ -196,8 +217,6 @@ class CreateNote(_Contract):
     # note.com returns "" for a newly created draft (FR-005); absent or null
     # means the same. Any other state would not be a new draft.
     status: Literal["draft", ""] | None = None
-    # Not in the recorded response; read when present, as before
-    hashtags: list[HashtagEntry] = []
 
     def to_article(self) -> Article:
         return Article(
@@ -206,7 +225,6 @@ class CreateNote(_Contract):
             title=self.name or "",
             body="",
             status=ArticleStatus.DRAFT,
-            tags=_tag_names(self.hashtags),
         )
 
 
@@ -235,25 +253,29 @@ class PublishUpdateResponse(_Contract):
 
 
 class NoteListItem(_Contract):
-    """One element of GET /v2/note_list/contents (camelCase field names)."""
+    """One element of GET /v2/note_list/contents (camelCase field names).
+
+    The element has no tags (recorded 2026-12-01 for a draft with tags, Issue
+    #321; a published article's element is not recorded), so the article built
+    from it has none.
+    """
 
     id: int
     key: str = Field(min_length=1)
     status: ArticleStatus
     name: str | None = None
     body: str | None = None
-    hashtags: list[HashtagEntry] = []
     created_at: str | None = Field(default=None, alias="createdAt")
     publish_at: str | None = Field(default=None, alias="publishAt")
     note_draft: NoteDraft | None = Field(default=None, alias="noteDraft")
 
     def title(self) -> str:
-        """Return the title, taking the draft's title when the article has none."""
-        if self.name:
-            return self.name
-        if self.note_draft and self.note_draft.name:
-            return self.note_draft.name
-        return ""
+        """Return the draft's title, or the article's title when the draft has none.
+
+        Issue #319: as NoteDetail.draft_title(), so the list shows the title
+        that get_article returns and note_publish_article publishes.
+        """
+        return _draft_title(self.note_draft, self.name)
 
     def to_article(self) -> Article:
         return Article(
@@ -262,7 +284,6 @@ class NoteListItem(_Contract):
             title=self.title(),
             body=self.body or "",
             status=self.status,
-            tags=_tag_names(self.hashtags),
             created_at=self.created_at,
             published_at=self.publish_at,
         )

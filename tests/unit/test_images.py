@@ -1051,6 +1051,7 @@ class TestGetArticleRawHtml:
                 "name": "Test Article",
                 "body": "<p>HTML content</p><figure><img src='test.jpg'></figure>",
                 "status": "draft",
+                "hashtag_notes": [],
             }
         }
 
@@ -1084,6 +1085,7 @@ class TestGetArticleRawHtml:
                 "name": "Test Article",
                 "body": "<p>Content</p>",
                 "status": "draft",
+                "hashtag_notes": [],
             }
         }
 
