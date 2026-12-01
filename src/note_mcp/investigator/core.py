@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, ClassVar
 
+from note_mcp.investigator.filters import domain_filter_expression
 from note_mcp.utils.cleanup import CloseStep, close_all, close_noting_failure
 
 if TYPE_CHECKING:
@@ -92,7 +93,8 @@ class ProxyManager:
         Args:
             output: Path to save captured traffic
             domain_filter: Optional domain (e.g., "note.com"); only flows whose host
-                matches the mitmproxy filter `~d <domain>` are written to output
+                contains it as is, ignoring case, are written to output
+                (see filters.domain_filter_expression)
 
         Raises:
             RuntimeError: If the port already accepts connections before
@@ -124,7 +126,7 @@ class ProxyManager:
 
         # save_stream_filter limits the flows written by -w; a name mitmdump does not know is dropped silently
         if domain_filter:
-            cmd.extend(["--set", f"save_stream_filter=~d {domain_filter}"])
+            cmd.extend(["--set", f"save_stream_filter={domain_filter_expression(domain_filter)}"])
 
         # stderr goes to an unnamed temporary file, not PIPE: nobody reads it while mitmdump runs,
         # and a full pipe blocks the proxy (Issue #15). The file leaves no path behind.

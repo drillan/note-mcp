@@ -27,8 +27,18 @@ SET_FLAG = "--set"
 PROXY_PORT = 8080
 _CORE = "note_mcp.investigator.core"
 _CLI = "note_mcp.investigator.cli"
-# (host, method) of the flows write_flows puts in a capture file
-FLOWS: tuple[tuple[str, str], ...] = (("note.com", "GET"), ("note.com", "POST"), ("example.org", "POST"))
+# (host, method) of the flows write_flows puts in a capture file; "apixnotexcom" matches
+# "api.note.com" only when "." is read as any character (Issue #394)
+FLOWS: tuple[tuple[str, str], ...] = (
+    ("note.com", "GET"),
+    ("note.com", "POST"),
+    ("example.org", "POST"),
+    ("api.note.com", "GET"),
+    ("apixnotexcom", "GET"),
+)
+# Bodies write_flows gives each flow's request and response, formatted with the flow's path
+REQUEST_BODY_FORMAT = "request-body{path}"
+RESPONSE_BODY_FORMAT = "response-body{path}"
 # `mitmdump --options` prints each option as "name: value" at the start of a line
 _OPTION_LINE = re.compile(r"^([a-z_]+):", re.MULTILINE)
 
@@ -150,16 +160,26 @@ def write_flows(path: Path) -> None:
     """Write one HTTP flow with a response per entry of FLOWS to a capture file.
 
     The flows are built with mitmproxy's test helpers; no traffic is recorded.
-    Each request path is "/<host>-<method>".
+    Each request path is "/<host>-<method>", and the bodies are
+    REQUEST_BODY_FORMAT and RESPONSE_BODY_FORMAT with that path.
 
     Args:
         path: The capture file to write.
+
+    Raises:
+        RuntimeError: If mitmproxy's test helper builds a flow without a response.
     """
     with path.open("wb") as file:
         writer = mitmproxy_io.FlowWriter(file)
         for host, method in FLOWS:
             flow = tflow.tflow(resp=True)
+            if flow.response is None:
+                msg = "tflow.tflow(resp=True) built a flow without a response"
+                raise RuntimeError(msg)
+            flow_path = f"/{host}-{method}"
             flow.request.host = host
             flow.request.method = method
-            flow.request.path = f"/{host}-{method}"
+            flow.request.path = flow_path
+            flow.request.text = REQUEST_BODY_FORMAT.format(path=flow_path)
+            flow.response.text = RESPONSE_BODY_FORMAT.format(path=flow_path)
             writer.add(flow)

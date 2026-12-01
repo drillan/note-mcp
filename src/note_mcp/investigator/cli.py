@@ -14,6 +14,11 @@ from typing import Annotated
 
 import typer
 
+from note_mcp.investigator.filters import domain_filter_expression
+
+# mitmdump's flow_detail that prints request and response bodies without cutting them
+FULL_FLOW_DETAIL = 4
+
 app = typer.Typer(
     name="investigator",
     help="note.com API investigation tool - capture and analyze HTTP traffic",
@@ -176,15 +181,18 @@ def analyze(
     # Build mitmdump filter
     filters: list[str] = []
     if domain:
-        filters.append(f"~d {domain}")
+        filters.append(domain_filter_expression(domain))
     if method:
         filters.append(f"~m {method.upper()}")
 
-    # Use mitmdump to read and display the flow
-    cmd = ["mitmdump", "-n", "-r", str(file)]
+    # Use uv run, as the capture and get_traffic do, to run mitmdump within the project's virtual environment
+    cmd = ["uv", "run", "mitmdump", "-n", "-r", str(file)]
     if filters:
         # dumper_filter limits the flows mitmdump prints; a name mitmdump does not know is dropped silently
         cmd.extend(["--set", f"dumper_filter={' & '.join(filters)}"])
+    if show_body:
+        # 3 would also print bodies but cut each after content_view_lines_cutoff lines without a mark
+        cmd.extend(["--set", f"flow_detail={FULL_FLOW_DETAIL}"])
 
     try:
         result = subprocess.run(
@@ -194,7 +202,8 @@ def analyze(
             check=False,
         )
     except FileNotFoundError:
-        typer.echo("❌ mitmdump not found. Install mitmproxy first.", err=True)
+        # Raised only when uv itself is missing; a missing mitmdump makes uv run exit non-zero (below)
+        typer.echo("❌ uv not found. Install uv first.", err=True)
         raise typer.Exit(1) from None
 
     if result.returncode != 0:
@@ -267,6 +276,7 @@ def export(
 
     # Use mitmproxy Python API to read flows
     try:
+        from mitmproxy import flowfilter
         from mitmproxy import io as mio
         from mitmproxy.http import HTTPFlow
     except ImportError:
@@ -276,6 +286,8 @@ def export(
     import json
 
     flows_data: list[dict[str, object]] = []
+    # The same expression as the capture and analyze, so --domain keeps the same flows everywhere
+    flow_filter = flowfilter.parse(domain_filter_expression(domain)) if domain else None
 
     with open(file, "rb") as f:
         reader = mio.FlowReader(f)
@@ -284,7 +296,7 @@ def export(
                 continue
 
             # Apply domain filter
-            if domain and domain not in flow.request.host:
+            if flow_filter is not None and not flowfilter.match(flow_filter, flow):
                 continue
 
             flow_data: dict[str, object] = {
