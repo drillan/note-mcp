@@ -11,11 +11,13 @@ import json
 import logging
 import os
 import re
+import socket
 import subprocess
+import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar, TextIO
+from typing import IO, TYPE_CHECKING, Any, ClassVar
 
 if TYPE_CHECKING:
     from playwright.async_api import Browser, BrowserContext, Page, Playwright
@@ -27,9 +29,26 @@ PROXY_STOP_TIMEOUT_SEC: int = 5  # Timeout for stopping proxy process
 PAGE_CLOSE_WAIT_TIMEOUT_MS: int = 0  # Immediate timeout for page close check
 MITMDUMP_READ_TIMEOUT_SEC: int = 30  # Timeout for reading mitmdump output
 PAGE_NAVIGATION_TIMEOUT_MS: int = 30000  # Timeout for page navigation
+PROXY_START_TIMEOUT_SEC: float = 8.0  # Time mitmdump has to accept connections after it is started
+PROXY_START_POLL_INTERVAL_SEC: float = 0.5  # Wait between checks while mitmdump starts
+PROXY_CONNECT_TIMEOUT_SEC: float = 1.0  # Timeout for one connection attempt to the proxy port
 
 # Environment variable naming the directory where capture files are saved
 APP_DATA_DIR_ENV: str = "APP_DATA_DIR"
+
+
+def _port_accepts_connections(port: int) -> bool:
+    """Return whether something accepts TCP connections on 127.0.0.1:port.
+
+    Args:
+        port: Port number to try.
+
+    Returns:
+        True if a connection was accepted.
+    """
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.settimeout(PROXY_CONNECT_TIMEOUT_SEC)
+        return sock.connect_ex(("127.0.0.1", port)) == 0
 
 
 @dataclass
@@ -63,15 +82,28 @@ class ProxyManager:
         self.port = port
         self.process: subprocess.Popen[bytes] | None = None
         self.output_file: Path | None = None
-        self._log_handle: TextIO | None = None
+        self._log_handle: IO[bytes] | None = None
 
     def start(self, output: Path, domain_filter: str | None = None) -> None:
-        """Start mitmproxy in dump mode.
+        """Start mitmproxy in dump mode and wait until it accepts connections.
 
         Args:
             output: Path to save captured traffic
             domain_filter: Optional domain to filter (e.g., "note.com")
+
+        Raises:
+            RuntimeError: If the port already accepts connections before
+                mitmdump is started, if mitmdump exits while starting (the
+                message has its exit code and stderr), or if it does not
+                accept connections within PROXY_START_TIMEOUT_SEC.
         """
+        # Without this check a process already listening on the port would pass the readiness check below
+        if _port_accepts_connections(self.port):
+            msg = (
+                f"Port {self.port} is already accepting connections. Stop the process using it or choose another port."
+            )
+            raise RuntimeError(msg)
+
         self.output_file = output
 
         # Use uv run to execute mitmdump within the project's virtual environment
@@ -91,28 +123,71 @@ class ProxyManager:
         if domain_filter:
             cmd.extend(["--set", f"filter=~d {domain_filter}"])
 
-        # Don't capture stdout/stderr with PIPE - it causes blocking issues
-        # mitmproxy needs to write output freely without buffer pressure
-        # Log to file for debugging, stdout to DEVNULL
-        log_file = Path("/tmp/mitmproxy_debug.log")
-        self._log_handle = open(log_file, "w")  # noqa: SIM115
+        # stderr goes to an unnamed temporary file, not PIPE: nobody reads it while mitmdump runs,
+        # and a full pipe blocks the proxy (Issue #15). The file leaves no path behind.
+        self._log_handle = tempfile.TemporaryFile()  # noqa: SIM115
         try:
             self.process = subprocess.Popen(
                 cmd,
                 stdout=subprocess.DEVNULL,
                 stderr=self._log_handle,
             )
-
-            # Wait for proxy to start - mitmproxy needs time to initialize
-            time.sleep(3.0)
-        except BaseException:
-            self._close_log_handle()
+            self._wait_until_accepting(self.process)
+        except BaseException as start_error:
+            try:
+                self.stop()
+            except Exception as stop_error:
+                # Not raised in place of start_error: the caller needs why the start failed;
+                # the stop failure is attached to it
+                logger.exception("Failed to stop mitmdump after its start failed")
+                start_error.add_note(
+                    f"Stopping mitmdump after the failed start also failed: {type(stop_error).__name__}: {stop_error}"
+                )
             raise
 
-        if self.process.poll() is not None:
-            self._close_log_handle()
-            msg = f"Failed to start mitmproxy on port {self.port}. Check if the port is already in use."
+    def _wait_until_accepting(self, process: subprocess.Popen[bytes]) -> None:
+        """Wait until mitmdump accepts connections on the port.
+
+        Args:
+            process: The mitmdump process just started.
+
+        Raises:
+            RuntimeError: If the process exits or the port does not accept
+                connections within PROXY_START_TIMEOUT_SEC.
+        """
+        deadline = time.monotonic() + PROXY_START_TIMEOUT_SEC
+        while True:
+            exit_code = process.poll()
+            if exit_code is not None:
+                msg = (
+                    f"mitmdump exited with exit code {exit_code} while starting on port {self.port}: {self._read_log()}"
+                )
+                raise RuntimeError(msg)
+            if _port_accepts_connections(self.port):
+                logger.info("Proxy is ready on port %s", self.port)
+                return
+            if time.monotonic() >= deadline:
+                msg = (
+                    f"mitmdump did not accept connections on port {self.port} within {PROXY_START_TIMEOUT_SEC} seconds"
+                )
+                raise RuntimeError(msg)
+            time.sleep(PROXY_START_POLL_INTERVAL_SEC)
+
+    def _read_log(self) -> str:
+        """Return what mitmdump wrote to stderr so far.
+
+        Returns:
+            The stderr text, stripped.
+
+        Raises:
+            RuntimeError: If the stderr file is not open.
+        """
+        if self._log_handle is None:
+            msg = "mitmdump stderr is not open"
             raise RuntimeError(msg)
+        self._log_handle.seek(0)
+        # Not decoded strictly: an undecodable byte must not replace the startup failure being reported
+        return self._log_handle.read().decode(errors="replace").strip()
 
     def _close_log_handle(self) -> None:
         """Close the mitmdump log file if it is open."""
@@ -161,33 +236,6 @@ class CaptureSession:
         self._context: BrowserContext | None = None
         self._page: Page | None = None
 
-    def _verify_proxy_ready(self, timeout: float = 5.0) -> bool:
-        """Verify that the proxy is accepting connections.
-
-        Args:
-            timeout: Maximum time to wait for proxy
-
-        Returns:
-            True if proxy is ready, False otherwise
-        """
-        import socket
-
-        start_time = time.time()
-        while time.time() - start_time < timeout:
-            try:
-                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-                    sock.settimeout(1.0)
-                    result = sock.connect_ex(("127.0.0.1", self.proxy_port))
-                    if result == 0:
-                        logger.info(f"Proxy is ready on port {self.proxy_port}")
-                        return True
-            except OSError:
-                pass
-            time.sleep(0.5)
-
-        logger.error(f"Proxy did not become ready on port {self.proxy_port}")
-        return False
-
     async def start(
         self,
         output: Path,
@@ -204,12 +252,8 @@ class CaptureSession:
         Returns:
             Playwright Page instance for interaction
         """
-        # Start proxy first
+        # Start proxy first; it returns once the proxy accepts connections
         self.proxy.start(output, domain_filter)
-
-        # Verify proxy is accepting connections before launching browser
-        if not self._verify_proxy_ready():
-            raise RuntimeError(f"Proxy is not accepting connections on port {self.proxy_port}")
 
         # Start browser with proxy settings
         from playwright.async_api import async_playwright
