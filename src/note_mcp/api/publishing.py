@@ -42,7 +42,9 @@ async def publish_article(
             For a new article whose draft was created, any failure before it is
             published, including an embed whose key could not be resolved, is
             raised as NoteAPIError with the draft key in details["article_key"]
-            and in the message; the draft is left unpublished
+            and in the message; the draft is left unpublished. A failure to read
+            the article back after it was published is raised the same way, with
+            a message saying that it is published
     """
     if article_id is None and article_input is None:
         raise ValueError("Either article_id or article_input must be provided")
@@ -70,22 +72,16 @@ async def publish_article(
 
     try:
         await _publish_draft(session, draft.key, article_input.tags)
-    except NoteAPIError as e:
-        raise NoteAPIError(
-            code=e.code,
-            message=f"{e.message} {_unpublished_draft_note(draft.key)}",
-            details={**e.details, "article_key": draft.key},
-        ) from e
     except Exception as e:
         # Any failure is reported with the draft key, so the caller always learns
         # that a draft was left behind (not only for NoteAPIError)
-        raise NoteAPIError(
-            code=ErrorCode.API_ERROR,
-            message=f"記事の公開に失敗しました（{type(e).__name__}: {e}）。{_unpublished_draft_note(draft.key)}",
-            details={"article_key": draft.key, "cause_type": type(e).__name__},
-        ) from e
+        raise _with_article_key(e, draft.key, _unpublished_draft_note(draft.key)) from e
 
-    return await get_article_via_api(session, draft.key)
+    try:
+        return await get_article_via_api(session, draft.key)
+    except Exception as e:
+        # The article is live now; the caller must learn that, not only that a step failed
+        raise _with_article_key(e, draft.key, _published_note(draft.key)) from e
 
 
 def _unpublished_draft_note(article_key: str) -> str:
@@ -93,6 +89,34 @@ def _unpublished_draft_note(article_key: str) -> str:
     return (
         f"下書き（{article_key}）は作成済みで、未公開のまま残っています。"
         f"note_publish_article(article_id={article_key!r}) で公開し直すか、削除してください。"
+    )
+
+
+def _published_note(article_key: str) -> str:
+    """Tell the caller that the new article is published although reading it back failed."""
+    return (
+        f"記事（{article_key}）の公開は済んでいます。公開後の記事の読み直しに失敗しました。"
+        f"note_get_article({article_key!r}) で確かめてください。"
+    )
+
+
+def _with_article_key(error: Exception, article_key: str, note: str) -> NoteAPIError:
+    """Build the NoteAPIError that reports a failure after a new article was created.
+
+    A NoteAPIError keeps its code and details; any other exception becomes
+    API_ERROR with its type name in the message and in details["cause_type"].
+    """
+    if isinstance(error, NoteAPIError):
+        return NoteAPIError(
+            code=error.code,
+            message=f"{error.message} {note}",
+            details={**error.details, "article_key": article_key},
+        )
+    cause_type = type(error).__name__
+    return NoteAPIError(
+        code=ErrorCode.API_ERROR,
+        message=f"{cause_type}: {error}。{note}",
+        details={"article_key": article_key, "cause_type": cause_type},
     )
 
 

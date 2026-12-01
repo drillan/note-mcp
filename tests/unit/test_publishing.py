@@ -478,12 +478,18 @@ class _NewArticleClient:
     draft_save received, as note.com does.
     """
 
-    def __init__(self, embed_error: NoteAPIError | None = None, put_error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        embed_error: NoteAPIError | None = None,
+        put_error: Exception | None = None,
+        reread_error: Exception | None = None,
+    ) -> None:
         self.calls: list[tuple[str, str]] = []
         self.saved: dict[str, Any] | None = None
         self.put_payload: dict[str, Any] | None = None
         self._embed_error = embed_error
         self._put_error = put_error
+        self._reread_error = reread_error
 
     async def __aenter__(self) -> _NewArticleClient:
         return self
@@ -507,6 +513,8 @@ class _NewArticleClient:
                 raise self._embed_error
             return load_note_response("external_embed.json")
         if endpoint == f"/v3/notes/{_NEW_KEY}":
+            if self._reread_error is not None and self.put_payload is not None:
+                raise self._reread_error
             assert self.saved is not None, "the article is read before draft_save"
             detail = load_note_response("note_detail.json")
             detail["data"]["note_draft"]["name"] = self.saved["name"]
@@ -594,6 +602,7 @@ class TestPublishNewArticle:
         assert error.code == ErrorCode.RATE_LIMITED
         assert _NEW_KEY in error.message
         assert "未公開" in error.message
+        assert "公開は済んでいます" not in error.message
         assert "note_publish_article" in error.message
         assert error.details["article_key"] == _NEW_KEY
         assert error.__cause__ is cause
@@ -610,6 +619,42 @@ class TestPublishNewArticle:
         assert error.code == ErrorCode.API_ERROR
         assert _NEW_KEY in error.message
         assert "未公開" in error.message
+        assert "公開は済んでいます" not in error.message
+        assert error.details["article_key"] == _NEW_KEY
+        assert error.details["cause_type"] == "ConnectTimeout"
+        assert error.__cause__ is cause
+
+    @pytest.mark.asyncio
+    async def test_reread_api_error_reports_the_published_article(self) -> None:
+        cause = NoteAPIError(code=ErrorCode.RATE_LIMITED, message="Too many requests")
+        client = _NewArticleClient(reread_error=cause)
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _publish_new(client, ArticleInput(title="New", body="Content."))
+
+        assert ("PUT", f"/v1/text_notes/{_NEW_ID}") in client.calls
+        error = exc_info.value
+        assert error.code == ErrorCode.RATE_LIMITED
+        assert _NEW_KEY in error.message
+        assert "公開は済んでいます" in error.message
+        assert "未公開" not in error.message
+        assert f"note_get_article({_NEW_KEY!r})" in error.message
+        assert error.details["article_key"] == _NEW_KEY
+        assert error.__cause__ is cause
+
+    @pytest.mark.asyncio
+    async def test_reread_other_error_reports_the_published_article(self) -> None:
+        cause = httpx2.ConnectTimeout("timed out")
+        client = _NewArticleClient(reread_error=cause)
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _publish_new(client, ArticleInput(title="New", body="Content."))
+
+        error = exc_info.value
+        assert error.code == ErrorCode.API_ERROR
+        assert _NEW_KEY in error.message
+        assert "公開は済んでいます" in error.message
+        assert "未公開" not in error.message
         assert error.details["article_key"] == _NEW_KEY
         assert error.details["cause_type"] == "ConnectTimeout"
         assert error.__cause__ is cause
