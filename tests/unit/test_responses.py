@@ -2,13 +2,17 @@
 
 Fixtures in tests/fixtures/note_responses/ were recorded from the dev account
 on 2026-11-30, with tokens and signatures replaced by "REDACTED".
+
+note_detail_published*.json were recorded from the dev account on 2026-12-01
+(Issue #318) and cut down to the fields read here: one article was published,
+GET /v3/notes/{key} was recorded right after publishing (note_detail_published)
+and after note_update_article saved a new title and body
+(note_detail_published_draft_edits), then the article was deleted.
 """
 
 from __future__ import annotations
 
 import copy
-import json
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -31,14 +35,10 @@ from note_mcp.api.responses import (
     raise_for_note_error,
 )
 from note_mcp.models import ArticleStatus, ErrorCode, NoteAPIError
+from tests.fixtures import load_note_response
 
-FIXTURES = Path(__file__).parent.parent / "fixtures" / "note_responses"
 OPERATION = "テスト用の操作"
-
-
-def _fixture(name: str) -> dict[str, Any]:
-    body: dict[str, Any] = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
-    return body
+_fixture = load_note_response
 
 
 def _without(body: dict[str, Any], path: tuple[str | int, ...]) -> dict[str, Any]:
@@ -363,12 +363,26 @@ class TestNoteDetailToArticle:
     def test_draft_title_without_any_title_is_empty(self) -> None:
         assert self._detail_model(name="", note_draft={"name": None}).draft_title() == ""
 
-    def test_article_title_stays_published_title_with_draft_edits(self) -> None:
-        # Issue #261: get_article returns the published title, as it returns the published body
-        article = self._article(name="Old", body="<p>old</p>", note_draft={"name": "New", "body": "<p>new</p>"})
+    def test_article_is_draft_edits_of_published_article(self) -> None:
+        # Issue #318: note_update_article saves to note_draft while name and body
+        # keep the published ones; get_article returns what was saved (and what
+        # note_publish_article would publish), so editing it keeps the draft edits
+        body = _fixture("note_detail_published_draft_edits.json")
 
-        assert article.title == "Old"
-        assert article.body == "<p>old</p>"
+        article = parse_response(NoteDetailResponse, body, OPERATION).data.to_article()
+
+        assert article.title == body["data"]["note_draft"]["name"]
+        assert article.body == body["data"]["note_draft"]["body"]
+        assert article.status == ArticleStatus.PUBLISHED
+
+    def test_article_of_published_article_without_draft_edits(self) -> None:
+        # Issue #318: right after publishing, note_draft is null
+        body = _fixture("note_detail_published.json")
+
+        article = parse_response(NoteDetailResponse, body, OPERATION).data.to_article()
+
+        assert article.title == body["data"]["name"]
+        assert article.body == body["data"]["body"]
 
 
 class TestNoteListToArticle:

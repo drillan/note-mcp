@@ -20,6 +20,7 @@ from note_mcp.api.images import (
 )
 from note_mcp.models import ErrorCode, ImageType, NoteAPIError, Session
 from tests.api_patch import patch_api_client
+from tests.fixtures import load_note_response
 
 if TYPE_CHECKING:
     pass
@@ -1256,6 +1257,51 @@ class TestUpdateArticleRawHtml:
 
             assert exc_info.value.code == ErrorCode.API_ERROR
             assert "data.result" in exc_info.value.message
+
+
+class TestInsertImageIntoDraftEdits:
+    """Which content insert_image_via_api adds the image to (Issue #318)."""
+
+    @pytest.mark.asyncio
+    async def test_image_is_appended_to_draft_edits(self, tmp_path: Path) -> None:
+        """A published article with draft edits keeps them when an image is inserted.
+
+        The response was recorded from the dev account on 2026-12-01 (see
+        tests/unit/test_responses.py). On that article the image insertion
+        replaced note_draft with the published title and the published body
+        plus the image.
+        """
+        from note_mcp.models import Image, ImageType
+
+        response = load_note_response("note_detail_published_draft_edits.json")
+        draft = response["data"]["note_draft"]
+        file_path = tmp_path / "test.jpg"
+        file_path.write_bytes(b"\xff\xd8\xff" + b"x" * 100)
+        image = Image(
+            key="image_key_123",
+            url="https://cdn.note.com/images/123.jpg",
+            original_path=str(file_path),
+            uploaded_at=1234567890,
+            image_type=ImageType.BODY,
+        )
+
+        with (
+            patch_api_client() as mock_client_class,
+            patch("note_mcp.api.images.upload_body_image", AsyncMock(return_value=image)),
+            patch("note_mcp.api.images.generate_image_html", return_value="<figure>image</figure>"),
+        ):
+            mock_client = AsyncMock()
+            mock_client_class.return_value = mock_client
+            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+            mock_client.__aexit__ = AsyncMock(return_value=None)
+            mock_client.get = AsyncMock(return_value=response)
+            mock_client.post = AsyncMock(return_value={"data": {"result": True}})
+
+            await insert_image_via_api(create_mock_session(), response["data"]["key"], str(file_path))
+
+        payload = mock_client.post.call_args.kwargs["json"]
+        assert payload["name"] == draft["name"]
+        assert payload["body"] == draft["body"] + "<figure>image</figure>"
 
 
 class TestInsertImageViaApiOnly:
