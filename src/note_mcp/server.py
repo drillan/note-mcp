@@ -184,6 +184,8 @@ async def note_get_article(
 
     指定したIDの記事のタイトル、本文、ステータスを取得します。
     記事を編集する前に既存内容を確認する際に使用します。
+    公開済みの記事に note_update_article で保存した未公開の変更があるときは、
+    公開中の内容ではなく、その変更（note_publish_article で公開される内容）を返します。
 
     推奨ワークフロー:
     1. note_get_article で既存内容を取得
@@ -319,6 +321,8 @@ async def note_insert_body_image(
     API経由で画像をアップロードし、ProseMirrorで直接挿入します。
     JPEG、PNG、GIF、WebP形式の画像を挿入できます。
     最大ファイルサイズは10MBです。
+    公開済みの記事に note_update_article で保存した未公開の変更があるときは、
+    その変更の本文の末尾に画像を足して保存します。公開中の記事は変わりません。
 
     note_list_articlesで記事一覧を取得し、IDを確認できます。
 

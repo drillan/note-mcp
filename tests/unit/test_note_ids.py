@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ast
-import json
 import re
 import time
 from pathlib import Path
@@ -14,9 +13,9 @@ import pytest
 
 from note_mcp.api.note_ids import fetch_note_detail, require_article_key, resolve_numeric_id
 from note_mcp.models import ArticleStatus, ErrorCode, NoteAPIError, Session
+from tests.fixtures import load_note_response
 
 SRC = Path(__file__).parent.parent.parent / "src" / "note_mcp"
-FIXTURES = Path(__file__).parent.parent / "fixtures" / "note_responses"
 
 
 def _session() -> Session:
@@ -30,7 +29,7 @@ def _session() -> Session:
 
 
 def _detail_body(**changes: object) -> dict[str, Any]:
-    body: dict[str, Any] = json.loads((FIXTURES / "note_detail.json").read_text(encoding="utf-8"))
+    body = load_note_response("note_detail.json")
     body["data"].update(changes)
     return body
 

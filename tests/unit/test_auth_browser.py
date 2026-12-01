@@ -14,6 +14,7 @@ import httpx2
 import pytest
 
 from note_mcp.models import NoteAPIError
+from tests.fixtures import load_note_response
 
 
 class TestLoginArticle6Compliance:
@@ -68,9 +69,6 @@ class TestLoginWithCorruptedSession:
         assert exc_info.value.code is ErrorCode.SESSION_CORRUPTED
 
 
-_FIXTURES = Path(__file__).parent.parent / "fixtures" / "note_responses"
-
-
 def _json_response(status: int, body: object) -> httpx2.Response:
     return httpx2.Response(status, content=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
 
@@ -80,8 +78,7 @@ class TestGetCurrentUser:
 
     @staticmethod
     def _recorded() -> dict[str, Any]:
-        body: dict[str, Any] = json.loads((_FIXTURES / "current_user.json").read_text(encoding="utf-8"))
-        return body
+        return load_note_response("current_user.json")
 
     @pytest.mark.asyncio
     async def test_reads_id_and_urlname_from_current_user(self) -> None:
@@ -117,7 +114,7 @@ class TestGetCurrentUser:
     async def test_not_logged_in_error_is_reported(self) -> None:
         from note_mcp.auth.browser import get_current_user
 
-        body = json.loads((_FIXTURES / "current_user_unauthenticated.json").read_text(encoding="utf-8"))
+        body = load_note_response("current_user_unauthenticated.json")
         with (
             patch.object(httpx2.AsyncClient, "get", AsyncMock(return_value=_json_response(200, body))),
             pytest.raises(NoteAPIError) as exc_info,

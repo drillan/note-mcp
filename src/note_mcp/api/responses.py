@@ -148,14 +148,6 @@ class NoteDetail(_Contract):
     note_url: str | None = None
     note_draft: NoteDraft | None = None
 
-    def title(self) -> str:
-        """Return the title, taking the draft's title when the article has none."""
-        if self.name:
-            return self.name
-        if self.note_draft and self.note_draft.name:
-            return self.note_draft.name
-        return ""
-
     def draft_title(self) -> str:
         """Return the draft title, or the article title when the draft has none.
 
@@ -179,8 +171,10 @@ class NoteDetail(_Contract):
         return Article(
             id=str(self.id),
             key=self.key,
-            title=self.title(),
-            body=self.body or "",
+            # Issue #318: the draft edits, not the published title and body, so
+            # get_article -> edit -> update_article keeps them
+            title=self.draft_title(),
+            body=self.draft_body(),
             status=self.status,
             tags=_tag_names(self.hashtags),
             created_at=self.created_at,

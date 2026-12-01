@@ -1,0 +1,24 @@
+{
+ "data": {
+  "id": 194398434,
+  "key": "nc59749a11ce6",
+  "status": "published",
+  "name": "[E2E-TEST-318] 確認用",
+  "body": "<p name=\"01e726a9-bfd7-4585-a7af-6a15ed14776f\" id=\"01e726a9-bfd7-4585-a7af-6a15ed14776f\">公開直後の本文。</p>",
+  "has_draft": false,
+  "is_draft": false,
+  "hashtag_notes": [
+   {
+    "id": 1411297419,
+    "created_at": "2026-12-01T11:43:23.000+09:00",
+    "hashtag": {
+     "name": "#e2etest318"
+    }
+   }
+  ],
+  "created_at": "2026-12-01T11:43:23.000+09:00",
+  "publish_at": "2026-12-01T11:43:23.000+09:00",
+  "note_url": "https://note.com/keen_bee9362/n/nc59749a11ce6",
+  "format": "3.0"
+ }
+}

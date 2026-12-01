@@ -13,6 +13,7 @@ from note_mcp.api.articles import (
     _build_article_payload,
     _execute_post,
     _parse_create_response,
+    get_article,
     get_article_raw_html,
     get_article_via_api,
 )
@@ -26,6 +27,7 @@ from note_mcp.models import (
     Session,
 )
 from tests.api_patch import patch_api_client
+from tests.fixtures import load_note_response
 
 
 class TestBuildArticlePayload:
@@ -222,6 +224,39 @@ class TestGetArticleRawHtmlDeletedArticle:
             assert exc_info.value.code == ErrorCode.ARTICLE_NOT_FOUND
             assert "deleted" in exc_info.value.message.lower()
             assert exc_info.value.details == {"article_key": "n123abc"}
+
+
+class TestGetArticleDraftEdits:
+    """get_article on a published article with draft edits (Issue #318)."""
+
+    @pytest.mark.asyncio
+    async def test_returns_draft_edits_of_published_article(self) -> None:
+        """get_article returns the title and body saved by note_update_article.
+
+        The response was recorded from the dev account on 2026-12-01 (see
+        tests/unit/test_responses.py): name and body hold the published ones,
+        note_draft the saved ones. Editing the published ones and saving them
+        would discard the draft edits.
+        """
+        response = load_note_response("note_detail_published_draft_edits.json")
+        session = Session(
+            cookies={"note_gql_auth_token": "test_token", "XSRF-TOKEN": "test_xsrf"},
+            user_id="test_user",
+            username="testuser",
+            created_at=1700000000,
+        )
+
+        with patch_api_client() as mock_client_class:
+            mock_client = AsyncMock()
+            mock_client_class.return_value = mock_client
+            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+            mock_client.__aexit__ = AsyncMock(return_value=None)
+            mock_client.get = AsyncMock(return_value=response)
+
+            article = await get_article(session, response["data"]["key"])
+
+        assert article.title == "[E2E-TEST-318] 下書きのタイトル"
+        assert article.body == "下書きの本文。"
 
 
 class TestGetArticleViaApiDeletedArticle:
