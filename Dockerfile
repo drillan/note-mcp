@@ -33,7 +33,7 @@
 # =============================================================================
 # Stage 1: Base image with Playwright browsers
 # =============================================================================
-FROM mcr.microsoft.com/playwright/python:v1.57.0-noble AS base
+FROM mcr.microsoft.com/playwright/python:v1.65.2-noble AS base
 
 # Build arguments for user creation
 ARG UID=1000

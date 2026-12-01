@@ -306,13 +306,14 @@ issue対応時は以下のワークフローに従う。
 - **Package Manager**: uv
 - **MCP**: fastmcp >= 4.2.6（MCP Python SDK 2 系の上に構築）
 - **HTTP Client**: httpx2 >= 2.17.0（httpx は使わない）
-- **Testing**: pytest >= 8.4.1
+- **Testing**: pytest >= 9.2.0, pytest-asyncio >= 1.5.0
 - **Linting/Formatting**: ruff >= 0.17.6（BLE・TRY・RET を含む）、ast-grep >= 0.51.3（`rules/`）
 - **Type Checking**: mypy >= 2.4.1
-- **Documentation**: Sphinx >= 8.2.3, MyST-Parser >= 4.0.1
+- **Documentation**: Sphinx >= 9.2.0, MyST-Parser >= 5.2.0
 
 ## Recent Changes
 
+- 2026-12-01: Dependency update (Issue #313): playwright 1.65, pytest 9.2, pytest-asyncio 1.5, sphinx 9; every direct dependency's lower bound in `pyproject.toml` matches the locked version; the Docker base image follows the playwright version because it uses the browsers baked into that image; `asyncio_default_fixture_loop_scope = "fixture-scope"` keeps the loop scope that pytest-asyncio warns about; types-beautifulsoup4 and sphinxcontrib-mermaid are removed (bs4 ships its own types, docs have no diagrams)
 - 2026-12-01: e2e opt-in (Issue #304): `tests/e2e` is deselected unless pytest gets `--run-e2e`, which `scripts/run_e2e_dev.sh` passes; the `dev_user` fixture in `tests/e2e/conftest.py` stops e2e (exit 2) outside the dev account's file session
 - 2026-12-01: Dependency update (Issue #300): fastmcp 4, httpx2 (replaces httpx), markdown-it-py 4, mypy 2; every test outside `tests/e2e/` runs under `tests/isolation.py`, and `tests/unit/test_isolation.py` fails for a test file placed where no conftest imports it
 - 2026-11-30: Resilient architecture (Issue #280, #281-#286): note.com responses are validated by models in `api/responses.py`; each endpoint is called from one place (`api/note_ids.py`, `listing.py`, `deletion.py`, `publishing.py`); all session tools use `require_session`/`handle_api_error`; conversion rules are pinned by `tests/golden/`; ruff BLE/TRY/RET and the ast-grep rule `rules/no-default-get.yml` run in CI; `scripts/run_e2e_dev.sh` runs e2e on the dev account

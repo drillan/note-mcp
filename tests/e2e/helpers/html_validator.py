@@ -47,20 +47,17 @@ class HtmlValidator:
         self,
         tag_name: str,
         text: str,
-        *,
-        attrs: dict[str, str] | None = None,
     ) -> list[Tag]:
         """Find elements containing specific text.
 
         Args:
             tag_name: HTML tag name to search
             text: Text to find (partial match)
-            attrs: Optional attributes to filter by
 
         Returns:
             List of matching Tag elements
         """
-        elements = self._soup.find_all(tag_name, attrs=attrs or {})
+        elements = self._soup.find_all(tag_name)
         return [el for el in elements if isinstance(el, Tag) and text in el.get_text()]
 
     async def validate_heading(self, level: HeadingLevel, text: str) -> ValidationResult:

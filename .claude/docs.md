@@ -8,7 +8,7 @@
 
 **例: Sphinx + MyST-Parser**
 
-Documentation is built with **Sphinx** + **MyST-Parser** (Markdown support) + **Mermaid** diagrams.
+Documentation is built with **Sphinx** + **MyST-Parser** (Markdown support).
 
 ### Building Docs
 
@@ -358,7 +358,6 @@ extensions = [
     'myst_parser',           # Markdown support
     'sphinx.ext.autodoc',    # Auto-generate docs from docstrings
     'sphinx.ext.napoleon',   # Google-style docstrings
-    'sphinxcontrib.mermaid', # Mermaid diagrams
 ]
 
 # MyST configuration
@@ -378,5 +377,4 @@ myst_enable_extensions = [
 例: Sphinx + MyST
 - [MyST Parser Documentation](https://mystmd.org/guide)
 - [Sphinx Documentation](https://www.sphinx-doc.org/)
-- [Mermaid Diagram Syntax](https://mermaid.js.org/)
 - [Claude Code Memory System](https://docs.claude.com/ja/docs/claude-code/memory)
