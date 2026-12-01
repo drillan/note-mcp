@@ -1,14 +1,21 @@
-"""Unit tests cannot reach the network through the HTTP client that src uses."""
+"""Unit tests cannot reach the network, keyring or browser through what src uses."""
 
 import ast
 import importlib
 import importlib.util
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
+from unittest.mock import patch
 
 import httpx2
 import pytest
+from playwright.async_api import async_playwright
+from playwright.async_api._context_manager import PlaywrightContextManager as AsyncPlaywrightContextManager
+from playwright.sync_api import sync_playwright
+from playwright.sync_api._context_manager import PlaywrightContextManager as SyncPlaywrightContextManager
 
+from note_mcp.browser.manager import BrowserManager
+from note_mcp.investigator.core import CaptureSession
 from tests.isolation import _blocked, _blocked_async
 
 # If the block is missing, the request fails with ConnectError instead of reaching a real host
@@ -26,6 +33,60 @@ async def test_httpx2_async_client_send_is_blocked() -> None:
 def test_httpx2_client_send_is_blocked() -> None:
     with httpx2.Client() as client, pytest.raises(RuntimeError, match="must not use the real network"):
         client.get(UNREACHABLE_URL)
+
+
+def test_async_playwright_start_is_blocked() -> None:
+    # async_playwright().start() and "async with async_playwright()" both go through __aenter__,
+    # which starts the Playwright driver before any browser can be launched
+    assert AsyncPlaywrightContextManager.__aenter__ is _blocked_async
+
+
+def test_sync_playwright_start_is_blocked() -> None:
+    assert SyncPlaywrightContextManager.__enter__ is _blocked
+
+
+# The tests below would start the Playwright driver if the block were missing, so they
+# only run with it in place (the identity checks above fail first without it)
+
+
+async def test_async_playwright_cannot_start() -> None:
+    with pytest.raises(RuntimeError, match="must not use the real network, keyring or browser"):
+        await async_playwright().start()
+
+
+async def test_async_playwright_cannot_be_entered() -> None:
+    with pytest.raises(RuntimeError, match="must not use the real network, keyring or browser"):
+        async with async_playwright():
+            pass
+
+
+def test_sync_playwright_cannot_start() -> None:
+    with pytest.raises(RuntimeError, match="must not use the real network, keyring or browser"):
+        sync_playwright().start()
+
+
+async def test_browser_manager_cannot_open_a_browser(monkeypatch: pytest.MonkeyPatch) -> None:
+    # BrowserManager keeps its Playwright objects on the class; start from none and restore them afterwards
+    for attribute in ("_instance", "_playwright", "_browser", "_context", "_page", "_lock"):
+        monkeypatch.setattr(BrowserManager, attribute, None)
+
+    with pytest.raises(RuntimeError, match="must not use the real network, keyring or browser"):
+        await BrowserManager.get_instance().get_page()
+
+    assert BrowserManager._browser is None
+
+
+async def test_capture_session_cannot_open_a_browser(tmp_path: Path) -> None:
+    # CaptureSession imports async_playwright inside start(); the proxy (mitmdump) is patched out
+    capture = CaptureSession()
+
+    with (
+        patch.object(capture.proxy, "start"),
+        pytest.raises(RuntimeError, match="must not use the real network, keyring or browser"),
+    ):
+        await capture.start(tmp_path / "capture.flow", restore_session=False)
+
+    assert capture._browser is None
 
 
 def _httpx_block_gap(httpx_module: ModuleType | SimpleNamespace) -> str | None:

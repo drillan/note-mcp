@@ -1,4 +1,4 @@
-"""Isolation for every test outside e2e: no real network, keyring or session file.
+"""Isolation for every test outside e2e: no real network, keyring, browser or session file.
 
 Tests that forget to patch a dependency must fail, not reach note.com with
 the developer's real session. On 2026-11-30 a unit test that missed a patch
@@ -22,6 +22,8 @@ from typing import NoReturn
 import httpx2
 import keyring
 import pytest
+from playwright.async_api._context_manager import PlaywrightContextManager as AsyncPlaywrightContextManager
+from playwright.sync_api._context_manager import PlaywrightContextManager as SyncPlaywrightContextManager
 
 # Module-level SessionManager instances are created at import time, so the
 # environment must be isolated before any test module imports note_mcp.
@@ -30,7 +32,7 @@ os.environ["NOTE_MCP_DATA_DIR"] = tempfile.mkdtemp(prefix="note-mcp-test-")
 
 
 def _blocked(*_args: object, **_kwargs: object) -> NoReturn:
-    raise RuntimeError("Tests outside e2e must not use the real network or keyring. Patch the dependency.")
+    raise RuntimeError("Tests outside e2e must not use the real network, keyring or browser. Patch the dependency.")
 
 
 async def _blocked_async(*_args: object, **_kwargs: object) -> NoReturn:
@@ -38,7 +40,12 @@ async def _blocked_async(*_args: object, **_kwargs: object) -> NoReturn:
 
 
 def block_external_access(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Block the HTTP client and keyring that src uses.
+    """Block the HTTP client, keyring and Playwright that src uses.
+
+    Playwright is blocked where it starts its driver, so every way of importing
+    async_playwright is covered, including the module-bound name in
+    note_mcp.browser.manager. Tests that patch async_playwright or BrowserManager
+    never reach it.
 
     Also called by tests/integration/sigterm_server.py, a child process that no
     conftest isolates.
@@ -48,6 +55,9 @@ def block_external_access(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(keyring, "get_password", _blocked)
     monkeypatch.setattr(keyring, "set_password", _blocked)
     monkeypatch.setattr(keyring, "delete_password", _blocked)
+    # Patching the names async_playwright/sync_playwright would miss modules that bound them at import
+    monkeypatch.setattr(AsyncPlaywrightContextManager, "__aenter__", _blocked_async)
+    monkeypatch.setattr(SyncPlaywrightContextManager, "__enter__", _blocked)
 
 
 @pytest.fixture(autouse=True)

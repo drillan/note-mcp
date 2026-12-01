@@ -13,7 +13,7 @@ note-mcpのテスト戦略と実行方法について説明します。
 | 契約テスト | `tests/contract/` | MCP ツールのスキーマと、外部から直接 import される Python のパス |
 | 性能テスト | `tests/performance/` | モックを使った処理時間の測定 |
 
-`tests/e2e/` 以外のテストは、`tests/isolation.py` の遮断の下で走ります。httpx2 で通信しようとしたり、キーリングを読み書きしようとしたりすると、`RuntimeError` で失敗します。セッションファイルについては、`NOTE_MCP_DATA_DIR` を一時ディレクトリに向け、`USE_FILE_SESSION` を外して、開発者のセッションファイルを読まないようにしています（例外は出しません）。テストファイルは遮断のあるディレクトリ（各ディレクトリの `conftest.py` が `tests/isolation.py` を import している）に置きます。`tests/` の直下や新しいディレクトリに置くと、`tests/unit/test_isolation.py` が失敗します。
+`tests/e2e/` 以外のテストは、`tests/isolation.py` の遮断の下で走ります。httpx2 で通信しようとしたり、キーリングを読み書きしようとしたり、Playwright を起動しようとしたり（`async_playwright()` の `start()` や `async with`）すると、`RuntimeError` で失敗します。ログインやプレビューのテストでは、`BrowserManager` か `async_playwright` を patch します。セッションファイルについては、`NOTE_MCP_DATA_DIR` を一時ディレクトリに向け、`USE_FILE_SESSION` を外して、開発者のセッションファイルを読まないようにしています（例外は出しません）。テストファイルは遮断のあるディレクトリ（各ディレクトリの `conftest.py` が `tests/isolation.py` を import している）に置きます。`tests/` の直下や新しいディレクトリに置くと、`tests/unit/test_isolation.py` が失敗します。
 
 `tests/e2e/` のテストは、pytest に `--run-e2e` を付けたときだけ走ります。付けなければ、`uv run pytest` でも、`uv run pytest tests/e2e/test_mcp_tools.py` のようにパスを指定しても、deselected になります。`--run-e2e` は `scripts/run_e2e_dev.sh` が付けるので、e2e はこのスクリプトから走らせます（[開発用アカウントでの実行](#開発用アカウントでの実行)）。`tests/e2e/helpers/` の単体テスト（`test_retry.py`・`test_html_validator.py`・`test_image_utils.py`）と `tests/e2e/test_headless_config.py` も `tests/e2e/` の下にあるので、素の `uv run pytest` では走りません。
 
@@ -182,44 +182,7 @@ Markdown変換テストは以下の要素を検証します：
 
 ### ネイティブHTML検証テスト
 
-通常のMarkdown変換テストに加えて、ネイティブHTML検証テストを提供しています。
-
-#### 背景：トートロジー問題
-
-従来のE2Eテストには「トートロジー」問題がありました：
-
-- `update_article()` が内部で `markdown_to_html()` を使用してHTMLを生成
-- 生成されたHTMLがそのままプレビューページに表示される
-- つまり「自己生成HTMLを自己検証している」状態
-
-これではnote.comプラットフォームが実際に生成するHTMLを検証できません。
-
-#### ネイティブ検証アプローチ
-
-ネイティブHTML検証テストは、この問題を解決します：
-
-1. **エディタに直接入力**: キーボード操作でMarkdown記法をエディタに入力
-2. **ProseMirror変換**: スペースをトリガーにProseMirrorがMarkdownを変換
-3. **保存とプレビュー**: 変換結果を保存し、プレビューページを開く
-4. **ネイティブHTML検証**: note.comが生成したHTMLを検証
-
-これにより、実際のユーザー体験を反映したテストが可能になります。
-
-#### テストケース一覧
-
-| テストケース | 優先度 | 入力 | 期待結果 |
-|-------------|--------|------|----------|
-| H2見出し | P1 | `## text` + スペース | `<h2>text</h2>` |
-| H3見出し | P1 | `### text` + スペース | `<h3>text</h3>` |
-| 打消し線 | P1 | `~~text~~` + スペース | `<s>text</s>` |
-| 太字 | P1 | `**text**` + スペース | `<strong>text</strong>` |
-| コードブロック | P2 | ` ``` ` | `<pre><code>` |
-| 中央揃え | P2 | `->text<-` | `text-align: center` |
-| 右揃え | P2 | `->text` | `text-align: right` |
-| 目次 | P2 | `[TOC]` | 目次HTML |
-| 引用 | P2 | `> text` | `<blockquote>` |
-| 箇条書き | P2 | `- text` | `<ul><li>` |
-| 番号付き | P2 | `1. text` | `<ol><li>` |
+エディタに Markdown を入力して note.com 自身が作る HTML を検証するテスト（ネイティブHTML検証）は、仕様が `specs/001-e2e-native-html-validation/` に残っていますが、テストは commit 3b46842 で削除され、今はありません。
 
 ## ネットワークエラー時のリトライ
 
@@ -333,24 +296,15 @@ scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v -k 'test_mcp
 scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v -k 'test_mcp_tools and TestImageAndPreview'
 ```
 
-### テストの依存関係
+### テストクラス
 
-MCPツールテストは以下の順序で実行する必要があります：
+`tests/e2e/test_mcp_tools.py` のテストは 3 つのクラスに分かれています。各テストは fixture でセッション（`real_session`）、下書き（`draft_article`）、テスト用画像（`test_image_path`）を受け取るので、実行の順序には依存しません。
 
-1. **認証フロー** (`TestAuthenticationFlow`)
-   - 他のすべてのテストの前提条件
-   - `note_login` → `note_check_auth` → `note_logout` の順で検証
-
-2. **記事CRUD** (`TestArticleCRUD`)
-   - 認証済み状態が必要
-   - `note_create_draft` → `note_get_article` → `note_update_article` → `note_list_articles`
-
-3. **画像操作** (`TestImageOperations`)
-   - 認証済み状態と下書き記事が必要
-   - テスト用画像ファイルが必要
-
-4. **プレビュー** (`TestPreviewOperations`)
-   - 認証済み状態と下書き記事が必要
+| クラス | 対象のツール |
+|---|---|
+| `TestAuthenticationFlow` | `note_check_auth`・`note_set_username`・`note_logout`（`note_login` はブラウザでのログインが要るので含まない） |
+| `TestArticleCRUD` | `note_list_articles`・`note_get_article`・`note_update_article`、`test_article_lifecycle` で `note_create_draft`・`note_delete_draft` |
+| `TestImageAndPreview` | `note_upload_eyecatch`・`note_upload_body_image`・`note_insert_body_image`・`note_show_preview` |
 
 ### テストデータ
 
@@ -553,6 +507,4 @@ GitHub Actionsでは以下の構成でテストが実行されます：
 
 - ユニットテスト（`tests/unit/`）・統合テスト（`tests/integration/`、`requires_auth` を除く）・契約テスト（`tests/contract/`）・ゴールデンテスト（`tests/golden/`）: main・`001-*` ブランチへの push と、main への pull request のたび
 - 性能テスト（`tests/performance/`）: CI では走らない
-- E2Eテスト: 手動トリガーまたはリリース前
-
-> **Note**: E2EテストはCI環境で実行するには認証情報のSecrets設定が必要です。
+- E2Eテスト: CI では走らない。開発用アカウントで、開発者が `scripts/run_e2e_dev.sh` から走らせる（[開発用アカウントでの実行](#開発用アカウントでの実行)）
