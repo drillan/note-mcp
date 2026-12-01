@@ -11,6 +11,7 @@ import pytest
 
 from note_mcp.api.images import (
     ALLOWED_EXTENSIONS,
+    CONTENT_TYPE_MAP,
     EYECATCH_UPLOAD_ENDPOINT,
     MAX_FILE_SIZE,
     insert_image_via_api,
@@ -1563,3 +1564,144 @@ class TestInsertImageIdResolution:
 
             assert exc_info.value.code == ErrorCode.INVALID_INPUT
             assert "99999999" in exc_info.value.message
+
+
+# Content-Type sent for each allowed extension, checked case-insensitively (Issue #308)
+CONTENT_TYPE_CASES: list[tuple[str, str]] = [
+    ("a.jpg", "image/jpeg"),
+    ("a.jpeg", "image/jpeg"),
+    ("a.png", "image/png"),
+    ("a.gif", "image/gif"),
+    ("a.webp", "image/webp"),
+    ("a.PNG", "image/png"),
+]
+
+PRESIGNED_RESPONSE: dict[str, object] = {
+    "data": {
+        "action": "https://s3.amazonaws.com/note-images",
+        "url": "https://assets.note.com/images/img_789012.png",
+        "post": {
+            "key": "img_789012",
+            "acl": "public-read",
+            "Expires": "2024-12-31T23:59:59Z",
+            "policy": "base64policy",
+            "x-amz-credential": "AKIAIOSFODNN7EXAMPLE",
+            "x-amz-algorithm": "AWS4-HMAC-SHA256",
+            "x-amz-date": "20241220T000000Z",
+            "x-amz-signature": "signature123",
+        },
+    }
+}
+
+
+class TestUploadedFilePart:
+    """Both upload paths send the file name, its bytes and the Content-Type of its extension."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("file_name", "content_type"), CONTENT_TYPE_CASES)
+    async def test_eyecatch_sends_file_with_content_type(
+        self, tmp_path: Path, file_name: str, content_type: str
+    ) -> None:
+        """The eyecatch multipart part is (name, bytes, Content-Type of the extension)."""
+        content = b"image-bytes"
+        file_path = tmp_path / file_name
+        file_path.write_bytes(content)
+        mock_response = {"data": {"url": "https://assets.note.com/images/img_123456.jpg"}}
+
+        with patch_api_client() as mock_client_class:
+            mock_client = AsyncMock()
+            mock_client_class.return_value = mock_client
+            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+            mock_client.__aexit__ = AsyncMock()
+            mock_client.post = AsyncMock(return_value=mock_response)
+
+            image = await upload_eyecatch_image(create_mock_session(), str(file_path), note_id="12345")
+
+        sent = mock_client.post.call_args.kwargs
+        assert sent["files"] == {"file": (file_name, content, content_type)}
+        assert sent["data"] == {"note_id": "12345"}
+        assert image.size_bytes == len(content)
+        assert image.image_type == ImageType.EYECATCH
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("file_name", "content_type"), CONTENT_TYPE_CASES)
+    async def test_body_sends_file_with_content_type(self, tmp_path: Path, file_name: str, content_type: str) -> None:
+        """The S3 file part is (name, bytes, Content-Type of the extension)."""
+        content = b"image-bytes"
+        file_path = tmp_path / file_name
+        file_path.write_bytes(content)
+        mock_s3_response = AsyncMock()
+        mock_s3_response.is_success = True
+
+        with (
+            patch_api_client() as mock_client_class,
+            patch("httpx2.AsyncClient") as mock_httpx2_class,
+        ):
+            mock_client = AsyncMock()
+            mock_client_class.return_value = mock_client
+            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+            mock_client.__aexit__ = AsyncMock()
+            mock_client.post = AsyncMock(return_value=PRESIGNED_RESPONSE)
+
+            mock_http_client = AsyncMock()
+            mock_httpx2_class.return_value = mock_http_client
+            mock_http_client.__aenter__ = AsyncMock(return_value=mock_http_client)
+            mock_http_client.__aexit__ = AsyncMock()
+            mock_http_client.post = AsyncMock(return_value=mock_s3_response)
+
+            image = await upload_body_image(create_mock_session(), str(file_path), note_id="12345")
+
+        assert mock_client.post.call_args.kwargs["data"] == {"filename": file_name}
+        assert mock_http_client.post.call_args.kwargs["files"]["file"] == (file_name, content, content_type)
+        assert image.size_bytes == len(content)
+        assert image.image_type == ImageType.BODY
+
+
+class TestUploadReadsFileBeforeRequest:
+    """A file that cannot be read fails before any request to note.com (Issue #308)."""
+
+    @pytest.mark.asyncio
+    async def test_eyecatch_unreadable_file_sends_no_request(self, tmp_path: Path) -> None:
+        """A directory named like an image passes validation but fails to read, before resolving the ID."""
+        file_path = tmp_path / "dir.png"
+        file_path.mkdir()
+
+        with (
+            patch_api_client() as mock_client_class,
+            patch("note_mcp.api.images.resolve_numeric_id", new_callable=AsyncMock) as mock_resolve,
+            pytest.raises(IsADirectoryError),
+        ):
+            await upload_eyecatch_image(create_mock_session(), str(file_path), note_id="n1234567890ab")
+
+        mock_resolve.assert_not_called()
+        mock_client_class.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_body_unreadable_file_sends_no_request(self, tmp_path: Path) -> None:
+        """A directory named like an image fails to read before the presigned POST."""
+        file_path = tmp_path / "dir.png"
+        file_path.mkdir()
+
+        with patch_api_client() as mock_client_class, pytest.raises(IsADirectoryError):
+            await upload_body_image(create_mock_session(), str(file_path), note_id="12345")
+
+        mock_client_class.assert_not_called()
+
+
+class TestContentTypeMapDefinesAllowedExtensions:
+    """CONTENT_TYPE_MAP is the only list of allowed extensions (Issue #308)."""
+
+    def test_allowed_extensions_are_content_type_map_keys(self) -> None:
+        """ALLOWED_EXTENSIONS lists exactly the extensions that have a Content-Type."""
+        assert set(CONTENT_TYPE_MAP) == ALLOWED_EXTENSIONS
+
+    def test_extension_without_content_type_is_rejected(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """An extension missing from CONTENT_TYPE_MAP fails validation, so no file is sent without a Content-Type."""
+        monkeypatch.delitem(CONTENT_TYPE_MAP, ".webp")
+        file_path = tmp_path / "a.webp"
+        file_path.write_bytes(b"image-bytes")
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            validate_image_file(str(file_path))
+
+        assert exc_info.value.code == ErrorCode.INVALID_INPUT
