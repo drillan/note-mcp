@@ -37,11 +37,20 @@ async def _blocked_async(*_args: object, **_kwargs: object) -> NoReturn:
     _blocked()
 
 
-@pytest.fixture(autouse=True)
-def _isolate_external_access(monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
+def block_external_access(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Block the HTTP client and keyring that src uses.
+
+    Also called by tests/integration/sigterm_server.py, a child process that no
+    conftest isolates.
+    """
     monkeypatch.setattr(httpx2.AsyncClient, "send", _blocked_async)
     monkeypatch.setattr(httpx2.Client, "send", _blocked)
     monkeypatch.setattr(keyring, "get_password", _blocked)
     monkeypatch.setattr(keyring, "set_password", _blocked)
     monkeypatch.setattr(keyring, "delete_password", _blocked)
+
+
+@pytest.fixture(autouse=True)
+def _isolate_external_access(monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
+    block_external_access(monkeypatch)
     yield

@@ -128,10 +128,20 @@ BrowserManager (Singleton)
 
 close_resources_on_exit (server.py の lifespan)
 └── サーバーの停止時に BrowserManager.close() と CaptureSessionManager.close() を await
+
+_close_on_sigterm (__main__.py)
+└── SIGTERM を受けたら、lifespan と同じ exit_close_steps() を close_all で実行し、SIGTERM で終わる
 ```
 
 シングルトンパターンにより、複数の操作間でブラウザインスタンスを再利用します。
 ブラウザと、API 調査用のツールのキャプチャのセッション（mitmdump とそのブラウザ）は、MCP サーバーの lifespan の終わりで閉じます。Playwright のオブジェクトはサーバーのイベントループに属し、atexit の時点ではそのループが閉じているため、atexit では閉じません。キャプチャのセッションは investigator モードかどうかに関係なく `CaptureSessionManager.close()` を呼び、セッションが無ければ何もしません。
+
+SIGTERM は lifespan を通さずに扱います。`main()`（`__main__.py`）は `mcp.run()` の代わりに自前の `anyio.run` でサーバーを動かし、SIGTERM を受けるタスクを並べます。受けたら SIGTERM の処理を既定に戻し、lifespan と同じ `exit_close_steps()` を `close_all` で実行してから、`signal.raise_signal(SIGTERM)` で終わります（終了コード 143）。閉じる処理の失敗はログに残し、そのまま SIGTERM で終わります。サーバーの取り消しで lifespan の終わりまで進める形にしないのは、stdio では取り消しが stdin を読むスレッドの戻りを待ち、クライアントが stdin を閉じるまで lifespan の終わりに届かないためです。HTTP では、uvicorn が停止の後に既定の処理で SIGTERM を送り直し、lifespan の終わりの前にプロセスが終わります。
+
+- 既定の処理に戻してから閉じるので、閉じる処理が止まっても 2 回目の SIGTERM で終わります。ただし HTTP では、uvicorn の `serve()` が終わるときに `serve()` の前の処理を戻すため、2 回目の SIGTERM が効かないことがあります
+- HTTP では uvicorn も SIGTERM で停止し、lifespan の終わりと SIGTERM のタスクの両方が閉じる処理を呼びます。`BrowserManager.close()` と `CaptureSessionManager.close()` はロックの中で参照を捨ててから閉じるので、後から呼ばれた方は何もしません
+- Windows では SIGTERM を受けるタスクを置きません。ほかのプロセスからの終了は `TerminateProcess` で、捕まえられないためです
+- `fastmcp run note_mcp.server:mcp` で起動したときは `main()` を通らないので、SIGTERM では閉じません
 
 閉じる処理は `utils/cleanup.py` の `close_all` で順に実行します。途中で失敗しても残りを閉じ、最初の失敗を送出し、2 つ目以降はその例外の note に足します。サーバー自体が例外で止まったときは、その例外を送出し、閉じる処理の失敗はすべてその例外の note に足します。
 
