@@ -90,7 +90,7 @@ class TestInsertImageViaApiE2E:
         assert result["article_id"] == draft_article.id
         assert result["article_key"] == draft_article.key
         assert result["image_url"].startswith("https://")
-        assert result["fallback_used"] is False  # API-only mode (Issue #114)
+        assert "fallback_used" not in result
 
     async def test_api_image_insertion_with_caption(
         self,
@@ -184,7 +184,7 @@ class TestInsertImageViaApiE2E:
         )
 
         assert result["success"] is True
-        assert result["fallback_used"] is False
+        assert "fallback_used" not in result
 
         # Verify caption is in the article body
         article = await get_article_raw_html(real_session, draft_article.key)
@@ -213,6 +213,6 @@ class TestInsertImageViaApiE2E:
         elapsed = time.time() - start
 
         assert result["success"] is True
-        assert result["fallback_used"] is False
+        assert "fallback_used" not in result
         # API-only should complete in under 5 seconds (browser would take 10-15s)
         assert elapsed < 5.0, f"API-only insertion took too long: {elapsed:.2f}s (expected < 5s)"

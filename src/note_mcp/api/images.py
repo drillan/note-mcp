@@ -298,7 +298,6 @@ async def insert_image_via_api(
         - file_path: Path to the uploaded file
         - image_url: URL of the uploaded image on note.com CDN
         - caption: Caption text (if provided)
-        - fallback_used: Always False (no browser fallback in API-only mode)
 
     Raises:
         NoteAPIError: If image insertion fails
@@ -355,5 +354,4 @@ async def insert_image_via_api(
         "file_path": file_path,
         "image_url": image.url,
         "caption": caption,
-        "fallback_used": False,  # No fallback in API-only mode
     }

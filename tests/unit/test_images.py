@@ -740,7 +740,7 @@ class TestInsertImageViaApi:
             assert result["article_id"] == "12345"
             assert result["article_key"] == "n12345abcdef"
             assert result["image_url"] == mock_image.url
-            assert result["fallback_used"] is False  # API-only mode
+            assert "fallback_used" not in result
 
             mock_get.assert_called_once_with(session, "n12345abcdef")
             mock_upload.assert_called_once()
@@ -1324,7 +1324,7 @@ class TestInsertImageViaApiOnly:
             assert result["article_id"] == "12345"
             assert result["article_key"] == "n12345abcdef"
             assert result["image_url"] == mock_image.url
-            assert result["fallback_used"] is False
+            assert "fallback_used" not in result
 
             # Verify API-only flow was used
             mock_get.assert_called_once()
@@ -1376,7 +1376,7 @@ class TestInsertImageViaApiOnly:
 
             # API-only mode: no Playwright, no fallback
             assert result["success"] is True
-            assert result["fallback_used"] is False
+            assert "fallback_used" not in result
 
             # All API functions should be called
             mock_get.assert_called_once()
