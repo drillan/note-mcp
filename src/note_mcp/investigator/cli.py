@@ -183,7 +183,8 @@ def analyze(
     # Use mitmdump to read and display the flow
     cmd = ["mitmdump", "-n", "-r", str(file)]
     if filters:
-        cmd.extend(["--set", f"flow_filter={'&'.join(filters)}"])
+        # dumper_filter limits the flows mitmdump prints; a name mitmdump does not know is dropped silently
+        cmd.extend(["--set", f"dumper_filter={' & '.join(filters)}"])
 
     try:
         result = subprocess.run(
@@ -192,32 +193,38 @@ def analyze(
             text=True,
             check=False,
         )
-
-        output_lines = result.stdout.strip().split("\n") if result.stdout else []
-
-        if pattern:
-            # Filter lines by pattern
-            regex = re.compile(pattern, re.IGNORECASE)
-            matched_lines: list[str] = []
-            for line in output_lines:
-                if regex.search(line):
-                    matched_lines.append(line)
-            output_lines = matched_lines
-
-        if not output_lines or (len(output_lines) == 1 and not output_lines[0]):
-            typer.echo("No matching requests found.")
-            return
-
-        typer.echo(f"Found {len(output_lines)} matching request(s):\n")
-        for line in output_lines:
-            typer.echo(line)
-
-        if result.stderr:
-            typer.echo(f"\n⚠️  Warnings: {result.stderr}", err=True)
-
     except FileNotFoundError:
         typer.echo("❌ mitmdump not found. Install mitmproxy first.", err=True)
         raise typer.Exit(1) from None
+
+    if result.returncode != 0:
+        typer.echo(
+            f"❌ mitmdump failed reading {file} (exit code {result.returncode}): {result.stderr.strip()}",
+            err=True,
+        )
+        raise typer.Exit(1)
+
+    output_lines = result.stdout.strip().split("\n") if result.stdout else []
+
+    if pattern:
+        # Filter lines by pattern
+        regex = re.compile(pattern, re.IGNORECASE)
+        matched_lines: list[str] = []
+        for line in output_lines:
+            if regex.search(line):
+                matched_lines.append(line)
+        output_lines = matched_lines
+
+    if not output_lines or (len(output_lines) == 1 and not output_lines[0]):
+        typer.echo("No matching requests found.")
+        return
+
+    typer.echo(f"Found {len(output_lines)} matching request(s):\n")
+    for line in output_lines:
+        typer.echo(line)
+
+    if result.stderr:
+        typer.echo(f"\n⚠️  Warnings: {result.stderr}", err=True)
 
 
 @app.command()

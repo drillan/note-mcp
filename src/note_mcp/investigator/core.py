@@ -91,7 +91,8 @@ class ProxyManager:
 
         Args:
             output: Path to save captured traffic
-            domain_filter: Optional domain to filter (e.g., "note.com")
+            domain_filter: Optional domain (e.g., "note.com"); only flows whose host
+                matches the mitmproxy filter `~d <domain>` are written to output
 
         Raises:
             RuntimeError: If the port already accepts connections before
@@ -121,9 +122,9 @@ class ProxyManager:
             str(output),
         ]
 
-        # Add domain filter if specified
+        # save_stream_filter limits the flows written by -w; a name mitmdump does not know is dropped silently
         if domain_filter:
-            cmd.extend(["--set", f"filter=~d {domain_filter}"])
+            cmd.extend(["--set", f"save_stream_filter=~d {domain_filter}"])
 
         # stderr goes to an unnamed temporary file, not PIPE: nobody reads it while mitmdump runs,
         # and a full pipe blocks the proxy (Issue #15). The file leaves no path behind.

@@ -187,7 +187,7 @@ uv run python -m note_mcp.investigator analyze auth.flow --pattern "login\|sessi
 | `--output` | `-o` | `traffic.flow` | 出力ファイルパス |
 | `--url` | `-u` | `https://note.com` | 初期表示URL |
 | `--port` | `-p` | `8080` | プロキシポート |
-| `--domain` | `-d` | なし | ドメインフィルタ |
+| `--domain` | `-d` | なし | ホスト名が `~d <domain>` に一致するフローだけを保存（mitmdump の `save_stream_filter`） |
 | `--no-session` | - | `False` | セッション復元を無効化 |
 
 ### analyze コマンド
@@ -195,9 +195,11 @@ uv run python -m note_mcp.investigator analyze auth.flow --pattern "login\|sessi
 | オプション | 短縮形 | 説明 |
 |-----------|--------|------|
 | `--pattern` | `-p` | 正規表現パターンで検索 |
-| `--domain` | `-d` | ドメインでフィルタ |
-| `--method` | `-m` | HTTPメソッドでフィルタ |
+| `--domain` | `-d` | ホスト名が `~d <domain>` に一致するフローだけを表示 |
+| `--method` | `-m` | メソッドが `~m <METHOD>` に一致するフローだけを表示 |
 | `--body` | `-b` | リクエスト/レスポンスボディを表示 |
+
+`--domain` と `--method` は ` & ` でつないで mitmdump の `dumper_filter` に渡します（両方を指定すると、両方に一致するフローだけを表示）。`--domain` は正規表現として扱われ、大文字・小文字を区別しません。mitmdump が 0 以外の終了コードで終わったとき（不正なフィルター式など）は、`❌ mitmdump failed reading <ファイル> (exit code <終了コード>): <mitmdump の stderr>` を表示して終了コード 1 で終わります。
 
 ### export コマンド
 

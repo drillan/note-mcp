@@ -1,4 +1,4 @@
-"""Tests for CaptureSession and ProxyManager failures (Issue #357, #358, #360)."""
+"""Tests for CaptureSession and ProxyManager failures (Issue #357, #358, #360) and the capture filter (Issue #301)."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from note_mcp.investigator.core import (
     ProxyManager,
 )
 from note_mcp.models import ErrorCode, NoteAPIError, Session
+from tests.mitmdump import SET_FLAG, proxy_start_command, set_option_names
 
 # mitmdump -r ... --set flow_detail=1 output in the format the parser documents
 # (core.py comments); not recorded from a real mitmdump run
@@ -476,6 +477,22 @@ class TestProxyStart:
         assert any("OSError: terminate failed" in note for note in notes)
         assert notes == ["Stopping mitmdump after the failed start also failed: OSError: terminate failed"]
         assert "Stopping mitmdump after the failed start failed" in caplog.text
+
+
+class TestProxyStartFilter:
+    """The domain filter limits which flows mitmdump writes to the capture file."""
+
+    def test_domain_filter_is_the_save_stream_filter(self) -> None:
+        cmd = proxy_start_command("note.com")
+
+        index = cmd.index("save_stream_filter=~d note.com")
+        assert cmd[index - 1] == SET_FLAG
+        assert set_option_names(cmd) == ["flow_detail", "save_stream_filter"]
+
+    def test_no_domain_filter_sets_no_filter(self) -> None:
+        cmd = proxy_start_command(None)
+
+        assert set_option_names(cmd) == ["flow_detail"]
 
 
 class TestCaptureSessionStartUsesProxyCheck:
