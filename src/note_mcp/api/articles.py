@@ -421,7 +421,9 @@ async def get_article(
         article_id: ID of the article to retrieve
 
     Returns:
-        Article object with title, body (as Markdown), and status
+        Article object with title, body (as Markdown), and status. For a
+        published article with draft edits, the title and body are the draft
+        edits (what publish_article would publish), not the published ones.
 
     Raises:
         NoteAPIError: If API request fails

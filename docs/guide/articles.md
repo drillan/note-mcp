@@ -136,6 +136,8 @@ $${x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}}$$
 - ステータス（draft/published）
 - タグ
 
+公開済みの記事に`note_update_article`で保存した未公開の変更があるときは、公開中の内容ではなく、その変更（`note_publish_article`で公開される内容）のタイトルと本文を返します。
+
 ## 記事編集
 
 ### 推奨ワークフロー
