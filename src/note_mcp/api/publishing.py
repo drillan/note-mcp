@@ -36,7 +36,8 @@ async def publish_article(
 
     Raises:
         ValueError: If neither or both article_id and article_input are provided
-        NoteAPIError: If API request fails
+        NoteAPIError: INVALID_INPUT if the existing draft has no title (neither
+            in the draft edits nor in the article), or if API request fails
     """
     if article_id is None and article_input is None:
         raise ValueError("Either article_id or article_input must be provided")
@@ -50,9 +51,19 @@ async def publish_article(
         # that changes the article, so a wrong ID cannot publish and then fail
         detail = await fetch_note_detail(session, article_id)
         numeric_id = str(detail.id)
-        # For drafts, the title and the full HTML (with headings) are in note_draft
-        article_title = detail.title()
+        # The title and the full HTML (with headings) of the draft edits are in
+        # note_draft; name and body hold the published ones (Issue #261)
+        article_title = detail.draft_title()
         article_body = detail.draft_body()
+        if not article_title:
+            raise NoteAPIError(
+                code=ErrorCode.INVALID_INPUT,
+                message=(
+                    f"記事（{article_id}）にタイトルがないため公開できません。"
+                    "note_update_article でタイトルを保存してから公開してください。"
+                ),
+                details={"article_id": article_id},
+            )
 
         # Issue #250: PUT /v1/text_notes/{numeric_id}; there is no
         # POST /v3/notes/{id}/publish endpoint

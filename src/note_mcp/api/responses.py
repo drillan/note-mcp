@@ -156,6 +156,16 @@ class NoteDetail(_Contract):
             return self.note_draft.name
         return ""
 
+    def draft_title(self) -> str:
+        """Return the draft title, or the article title when the draft has none.
+
+        Issue #261: a published article with draft edits keeps the published
+        title in `name`, so the draft's title wins, as in draft_body().
+        """
+        if self.note_draft and self.note_draft.name:
+            return self.note_draft.name
+        return self.name or ""
+
     def draft_body(self) -> str:
         """Return the draft body, or the article body when there is no draft body.
 
