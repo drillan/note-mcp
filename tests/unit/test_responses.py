@@ -282,15 +282,23 @@ class TestPresignedPost:
 
 
 class TestPublishUpdate:
-    def test_result_is_optional(self) -> None:
-        result = parse_response(PublishUpdateResponse, {"data": {}}, OPERATION)
+    """PUT /v1/text_notes/{id} (recorded 2026-12-01, Issue #322)."""
 
-        assert result.data.result is None
+    def test_recorded_response_is_read(self) -> None:
+        result = parse_response(PublishUpdateResponse, _fixture("publish_text_note.json"), OPERATION)
 
-    def test_result_false_is_kept(self) -> None:
-        result = parse_response(PublishUpdateResponse, {"data": {"result": False}}, OPERATION)
+        assert result.data.key == "nd564208e9422"
+        assert result.data.status == ArticleStatus.PUBLISHED
 
-        assert result.data.result is False
+    @pytest.mark.parametrize("field", ["key", "status"])
+    def test_missing_field_fails(self, field: str) -> None:
+        body = _fixture("publish_text_note.json")
+        del body["data"][field]
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            parse_response(PublishUpdateResponse, body, OPERATION)
+
+        assert f"data.{field}" in exc_info.value.message
 
 
 class TestNoteDetailToArticle:

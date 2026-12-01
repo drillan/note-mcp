@@ -46,12 +46,8 @@ class TestPublishArticle:
             }
         }
 
-        # Mock response from PUT /v1/text_notes/{numeric_id} - minimal response
-        mock_put_response: dict[str, Any] = {
-            "data": {
-                "result": True,
-            }
-        }
+        # Recorded response of PUT /v1/text_notes/{numeric_id} (Issue #322)
+        mock_put_response: dict[str, Any] = load_note_response("publish_text_note.json")
 
         # Mock article returned by get_article_via_api after publishing
         mock_published_article = Article(
@@ -134,9 +130,10 @@ class TestPublishArticle:
 
     @pytest.mark.asyncio
     async def test_publish_validates_api_response(self) -> None:
-        """Test that publish_article validates API response for failure.
+        """A publish response whose status is not published raises.
 
         Issue #250: API may return success HTTP status but logical failure.
+        Issue #322: the recorded response has no result field; its status is checked.
         """
         from note_mcp.models import NoteAPIError
 
@@ -154,12 +151,9 @@ class TestPublishArticle:
             }
         }
 
-        # Mock response indicating logical failure
-        mock_put_response: dict[str, Any] = {
-            "data": {
-                "result": False,
-            }
-        }
+        # The recorded response with a status other than published
+        mock_put_response = load_note_response("publish_text_note.json")
+        mock_put_response["data"]["status"] = "draft"
 
         with (
             patch_api_client() as mock_client_class,
@@ -174,7 +168,9 @@ class TestPublishArticle:
             with pytest.raises(NoteAPIError) as exc_info:
                 await publish_article(session, article_id="n1234567890ab")
 
-            assert "Failed to publish article" in str(exc_info.value)
+            assert exc_info.value.code == ErrorCode.API_ERROR
+            assert "n1234567890ab" in exc_info.value.message
+            assert "draft" in exc_info.value.message
 
     @pytest.mark.asyncio
     async def test_publish_handles_put_request_failure(self) -> None:
@@ -237,12 +233,8 @@ class TestPublishArticle:
             }
         }
 
-        # Mock response from PUT /v1/text_notes/{numeric_id} - minimal response
-        mock_put_response: dict[str, Any] = {
-            "data": {
-                "result": True,
-            }
-        }
+        # Recorded response of PUT /v1/text_notes/{numeric_id} (Issue #322)
+        mock_put_response: dict[str, Any] = load_note_response("publish_text_note.json")
 
         # Mock article returned by get_article_via_api after publishing
         mock_published_article = Article(
@@ -324,12 +316,8 @@ class TestPublishArticle:
             }
         }
 
-        # Mock response from PUT /v1/text_notes/{numeric_id}
-        mock_put_response: dict[str, Any] = {
-            "data": {
-                "result": True,
-            }
-        }
+        # Recorded response of PUT /v1/text_notes/{numeric_id} (Issue #322)
+        mock_put_response: dict[str, Any] = load_note_response("publish_text_note.json")
 
         # Mock article returned by get_article_via_api after publishing
         mock_published_article = Article(
@@ -386,7 +374,7 @@ def _mock_client(get_response: dict[str, Any]) -> AsyncMock:
     client.__aenter__ = AsyncMock(return_value=client)
     client.__aexit__ = AsyncMock(return_value=False)
     client.get = AsyncMock(return_value=get_response)
-    client.put = AsyncMock(return_value={"data": {"result": True}})
+    client.put = AsyncMock(return_value=load_note_response("publish_text_note.json"))
     return client
 
 
@@ -527,7 +515,7 @@ class _NewArticleClient:
         self.put_payload = json
         if self._put_error is not None:
             raise self._put_error
-        return {"data": {"result": True}}
+        return load_note_response("publish_text_note.json")
 
 
 async def _publish_new(client: _NewArticleClient, article_input: ArticleInput) -> Article:

@@ -8,7 +8,7 @@ from note_mcp.api.articles import create_draft, get_article_via_api
 from note_mcp.api.client import NoteAPIClient
 from note_mcp.api.note_ids import fetch_note_detail
 from note_mcp.api.responses import PublishUpdateResponse, parse_response
-from note_mcp.models import Article, ArticleInput, ErrorCode, NoteAPIError, Session
+from note_mcp.models import Article, ArticleInput, ArticleStatus, ErrorCode, NoteAPIError, Session
 
 _OP_PUBLISH = "記事の公開"
 
@@ -38,7 +38,8 @@ async def publish_article(
     Raises:
         ValueError: If neither or both article_id and article_input are provided
         NoteAPIError: INVALID_INPUT if the existing draft has no title (neither
-            in the draft edits nor in the article), or if API request fails.
+            in the draft edits nor in the article), API_ERROR if the publish
+            response's status is not published, or if API request fails.
             For a new article whose draft was created, any failure before it is
             published, including an embed whose key could not be resolved, is
             raised as NoteAPIError with the draft key in details["article_key"]
@@ -130,7 +131,8 @@ async def _publish_draft(session: Session, article_id: str, tags: list[str] | No
 
     Raises:
         NoteAPIError: INVALID_INPUT if the draft has no title (neither in the
-            draft edits nor in the article), or if the API request fails
+            draft edits nor in the article), API_ERROR if the publish response's
+            status is not published, or if the API request fails
     """
     # Issue #250: the key is checked (in fetch_note_detail) before any request
     # that changes the article, so a wrong ID cannot publish and then fail
@@ -172,12 +174,13 @@ async def _publish_draft(session: Session, article_id: str, tags: list[str] | No
 
         response = await client.put(f"/v1/text_notes/{numeric_id}", json=payload)
 
-    # Validate API response for logical failure
-    if parse_response(PublishUpdateResponse, response, _OP_PUBLISH).data.result is False:
+    # The response is the article; its status tells whether it went live (Issue #322)
+    published = parse_response(PublishUpdateResponse, response, _OP_PUBLISH).data
+    if published.status != ArticleStatus.PUBLISHED:
         raise NoteAPIError(
             code=ErrorCode.API_ERROR,
-            message="Failed to publish article: API returned failure",
-            details={"article_id": article_id, "response": response},
+            message=f"記事（{article_id}）を公開できませんでした。公開の応答の status が {published.status} です。",
+            details={"article_id": article_id, "status": published.status, "response": response},
         )
 
 
