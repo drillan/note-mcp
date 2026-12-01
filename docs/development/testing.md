@@ -146,6 +146,8 @@ NOTE_MCP_E2E_DEV_USER=<開発用アカウントのユーザー名> scripts/run_e
 - `--run-e2e` を付けて `tests/e2e/` 以外のテストも同じ実行に含めると、pytest は使い方の誤り（終了コード 4）で止まる。ほかのテストの conftest が import する `tests/isolation.py` が、`USE_FILE_SESSION` と `NOTE_MCP_DATA_DIR` を書き換えるため
 - `tests/e2e/conftest.py` の fixture `dev_user` が、最初のテストの前に `USE_FILE_SESSION=1` と `NOTE_MCP_E2E_DEV_USER` を求め、保存済みのセッションの持ち主を比べる。ブラウザでログインした場合は、ログイン後のセッションも比べる。条件を満たさなければ、終了コード 2 で全体を止める
 
+これらの守りはどれも conftest.py にあります。pytest に `--noconftest` を付けると conftest.py が読まれず、守りはすべて外れます。`--run-e2e` が無くても e2e が集められ、保存済みのセッションの持ち主も確かめません。
+
 定期的に走らせたい開発者は、たとえば systemd のユーザータイマーを使えます。必須ではありません。プロジェクトの外のファイルなので、各自の環境で作ります。
 
 `~/.config/systemd/user/note-mcp-e2e.service`:

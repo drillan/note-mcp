@@ -8,7 +8,8 @@ Each test validates:
 2. Embed URLs are converted to figure elements
 3. Preview page shows embed card correctly
 
-Run with: uv run pytest tests/e2e/test_embed_api.py -v
+Run with NOTE_MCP_E2E_DEV_USER set:
+    scripts/run_e2e_dev.sh <dev data dir> -v -k test_embed_api
 """
 
 from __future__ import annotations

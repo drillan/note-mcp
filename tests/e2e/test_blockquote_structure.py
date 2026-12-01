@@ -5,7 +5,8 @@ positioned OUTSIDE the blockquote element.
 
 Issue: #83 - note_create_from_fileで引用ブロック以降のコンテンツが引用内に含まれる
 
-Run with: uv run pytest tests/e2e/test_blockquote_structure.py -v
+Run with NOTE_MCP_E2E_DEV_USER set:
+    scripts/run_e2e_dev.sh <dev data dir> -v -k test_blockquote_structure
 """
 
 from __future__ import annotations

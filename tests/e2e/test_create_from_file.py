@@ -7,7 +7,8 @@ Each test validates:
 1. API response contains expected success message
 2. Preview page shows correctly converted HTML
 
-Run with: uv run pytest tests/e2e/test_create_from_file.py -v
+Run with NOTE_MCP_E2E_DEV_USER set:
+    scripts/run_e2e_dev.sh <dev data dir> -v -k test_create_from_file
 """
 
 from __future__ import annotations

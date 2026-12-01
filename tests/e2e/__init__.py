@@ -9,9 +9,11 @@ Tests in this package require:
 - Browser automation via Playwright
 
 Usage:
-    pytest tests/e2e/ -v --tb=short
+    NOTE_MCP_E2E_DEV_USER=<dev user> scripts/run_e2e_dev.sh <dev data dir> -v --tb=short
+
+    Narrow the run with -k (and -m), not with paths: the script always passes tests/e2e.
 
 Note:
-    Tests are marked with @pytest.mark.e2e and @pytest.mark.requires_auth.
-    They are skipped by default unless explicitly run.
+    Without --run-e2e, which scripts/run_e2e_dev.sh passes, tests/conftest.py deselects
+    every test in this package, even when its path is given on the command line.
 """
