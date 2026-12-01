@@ -1020,3 +1020,104 @@ class TestCreateFromFileImageFailures:
         assert "⚠️ 画像アップロード失敗: 2件" in result
         assert "./ng.png: S3 403" in result
         assert "./missing.png: ファイルが見つかりません" in result
+
+
+# --- Issue #324: 下書きのツールはタグを受け付けない ---
+
+_DRAFT_TOOLS_WITH_TAGS: list[tuple[str, str, dict[str, object]]] = [
+    ("note_create_draft", "create_draft", {"title": "t", "body": "b"}),
+    ("note_update_article", "update_article", {"article_id": "n1234567890ab", "title": "t", "body": "b"}),
+]
+
+
+class TestDraftToolsRejectTags:
+    """note.com は下書きにタグを保存しないので、下書きのツールはタグを拒む（Issue #324）."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("name", "api_name", "kwargs"), _DRAFT_TOOLS_WITH_TAGS)
+    async def test_tags_are_rejected_before_saving(self, name: str, api_name: str, kwargs: dict[str, object]) -> None:
+        with (
+            patch("note_mcp.decorators._session_manager") as manager,
+            patch(f"note_mcp.server.{api_name}", new_callable=AsyncMock) as api,
+        ):
+            manager.load.return_value = _valid_session()
+            result = await _tool_fn(name)(**kwargs, tags=["a"])
+
+        api.assert_not_called()
+        assert result.startswith("エラー [invalid_input]: ")
+        assert "note_publish_article" in result
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("name", "api_name", "kwargs"), _DRAFT_TOOLS_WITH_TAGS)
+    @pytest.mark.parametrize("tags", [None, []])
+    async def test_no_tags_saves(
+        self, name: str, api_name: str, kwargs: dict[str, object], tags: list[str] | None
+    ) -> None:
+        with (
+            patch("note_mcp.decorators._session_manager") as manager,
+            patch(f"note_mcp.server.{api_name}", new_callable=AsyncMock) as api,
+        ):
+            manager.load.return_value = _valid_session()
+            api.return_value = _article_with_failed_embeds([])
+            result = await _tool_fn(name)(**kwargs, tags=tags)
+
+        api.assert_called_once()
+        assert not result.startswith("エラー")
+
+    @pytest.mark.asyncio
+    async def test_update_result_has_no_tags(self) -> None:
+        saved = _article_with_failed_embeds([]).model_copy(update={"tags": ["a"]})
+        with (
+            patch("note_mcp.decorators._session_manager") as manager,
+            patch("note_mcp.server.update_article", new_callable=AsyncMock) as api,
+        ):
+            manager.load.return_value = _valid_session()
+            api.return_value = saved
+            result = await _tool_fn("note_update_article")(article_id="n1234567890ab", title="t", body="b")
+
+        assert "タグ" not in result
+
+
+class TestCreateFromFileTags:
+    """フロントマターのタグは下書きに送らず、公開のときに付くと伝える（Issue #324）."""
+
+    @pytest.mark.asyncio
+    async def test_front_matter_tags_are_not_sent_and_reported(self, tmp_path: Path) -> None:
+        (tmp_path / "img.png").write_bytes(b"\x89PNG")
+        md = tmp_path / "a.md"
+        md.write_text("---\ntitle: T\ntags:\n  - Python\n  - MCP\n---\n\n![](./img.png)\n", encoding="utf-8")
+        uploaded = Image(
+            key="k", url="https://assets.st-note.com/x.png", original_path="p", uploaded_at=1, image_type=ImageType.BODY
+        )
+        with (
+            patch("note_mcp.decorators._session_manager") as manager,
+            patch("note_mcp.server.create_draft", new_callable=AsyncMock) as create,
+            patch("note_mcp.server.upload_body_image", new_callable=AsyncMock) as upload,
+            patch("note_mcp.server.update_article", new_callable=AsyncMock) as update,
+        ):
+            manager.load.return_value = _valid_session()
+            create.return_value = _article_with_failed_embeds([])
+            upload.return_value = uploaded
+            update.return_value = _article_with_failed_embeds([])
+            result = await _tool_fn("note_create_from_file")(file_path=str(md))
+
+        assert create.call_args[0][1].tags == []
+        assert update.call_args[0][2].tags == []
+        tag_lines = [line for line in result.split("\n") if "Python, MCP" in line]
+        assert len(tag_lines) == 1
+        assert "note_publish_article" in tag_lines[0]
+        assert "file_path" in tag_lines[0]
+
+    @pytest.mark.asyncio
+    async def test_no_front_matter_tags_no_tag_line(self, tmp_path: Path) -> None:
+        md = tmp_path / "a.md"
+        md.write_text("---\ntitle: T\n---\n\n本文\n", encoding="utf-8")
+        with (
+            patch("note_mcp.decorators._session_manager") as manager,
+            patch("note_mcp.server.create_draft", new_callable=AsyncMock) as create,
+        ):
+            manager.load.return_value = _valid_session()
+            create.return_value = _article_with_failed_embeds([])
+            result = await _tool_fn("note_create_from_file")(file_path=str(md))
+
+        assert "タグ" not in result

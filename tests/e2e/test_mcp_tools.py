@@ -216,7 +216,6 @@ class TestArticleCRUD:
         create_result = await note_create_draft(
             title=test_title,
             body=test_body,
-            tags=["e2e-test", "lifecycle"],
         )
         assert "作成" in create_result or "ID" in create_result
 
