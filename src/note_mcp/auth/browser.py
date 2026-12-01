@@ -17,7 +17,7 @@ from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 from note_mcp.api.responses import CurrentUser, CurrentUserResponse, extract_note_error, parse_response
 from note_mcp.auth.session import SessionManager
-from note_mcp.browser.manager import BrowserManager
+from note_mcp.browser.manager import BrowserManager, close_browser_after_failure
 from note_mcp.models import ErrorCode, LoginError, NoteAPIError, Session
 
 if TYPE_CHECKING:
@@ -244,6 +244,9 @@ async def login_with_browser(
         TimeoutError: If login is not completed within timeout
         ValueError: If required cookies are not found
         LoginError: If automatic login encounters obstacles (reCAPTCHA, 2FA, invalid credentials)
+        Exception: If closing the browser fails. After a failed login the login's
+            exception is raised instead, with the close failure in its notes; after
+            a successful login the close failure is raised and no session is returned.
     """
     manager = BrowserManager.get_instance()
 
@@ -251,13 +254,17 @@ async def login_with_browser(
     logger.info("Closing existing browser...")
     await manager.close()
 
+    # Closed on failure too: a headed window left open would also be reused by the next preview,
+    # which then ignores NOTE_MCP_TEST_HEADLESS (Issue #343)
     try:
-        return await _login_in_new_browser(manager, timeout, credentials)
-    finally:
-        # Closed on failure too: a headed window left open would also be reused by the next preview,
-        # which then ignores NOTE_MCP_TEST_HEADLESS (Issue #343)
+        session = await _login_in_new_browser(manager, timeout, credentials)
+    except BaseException as login_error:
         logger.info("Closing login browser...")
-        await manager.close()
+        await close_browser_after_failure(manager, login_error)
+        raise
+    logger.info("Closing login browser...")
+    await manager.close()
+    return session
 
 
 async def _login_in_new_browser(
