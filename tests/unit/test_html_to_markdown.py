@@ -4,6 +4,7 @@ Tests for html_to_markdown function that converts note.com HTML format back to M
 """
 
 import re
+from html import unescape
 
 import pytest
 
@@ -1149,3 +1150,206 @@ class TestBlockquoteParagraphs:
         html = _quote_figure(f"<p {_attrs(2)}>a</p><p {_attrs(3)}><br></p><p {_attrs(4)}>b</p>")
 
         assert html_to_markdown(html) == "> a\n>\n> b"
+
+
+def _image_figure(alt: str, caption: str, src: str = "https://example.com/a.png") -> str:
+    return (
+        f'<figure {_attrs(1)}><img src="{src}" alt="{alt}" width="620" height="457" '
+        f'contenteditable="false" draggable="false"><figcaption>{caption}</figcaption></figure>'
+    )
+
+
+def _with_href(html: str) -> str:
+    """The HTML without element IDs, href kept (_structure drops it)."""
+    return re.sub(r'\s(?:name|id)="[^"]*"', "", html)
+
+
+# (text as note.com stores it, its Markdown inside a line)
+_TEXT_SYMBOLS = [
+    pytest.param("a*b*c", "a\\*b*c", id="emphasis"),
+    pytest.param("x **a** y", "x \\*\\*a** y", id="strong"),
+    pytest.param("x _a_ y", "x \\_a_ y", id="underscore"),
+    pytest.param("x ~~a~~ y", "x \\~~a~~ y", id="strikethrough"),
+    pytest.param("x `a` y", "x \\`a` y", id="code"),
+    pytest.param("a\\*b", "a\\\\*b", id="backslash"),
+    pytest.param("x [a](http://x) y", "x \\[a](http://x) y", id="link"),
+    pytest.param("x ![a](http://x) y", "x !\\[a](http://x) y", id="image"),
+    pytest.param("a &lt;b&gt; c", "a \\<b> c", id="tag"),
+    pytest.param("a &lt;http://x&gt; c", "a \\<http://x> c", id="autolink"),
+    pytest.param("x &amp;lt; y", "x \\&lt; y", id="entity-lt"),
+    pytest.param("x &amp;copy; y", "x \\&copy; y", id="entity-copy"),
+    pytest.param("x $${a_b*c*}$$ y", "x $${a_b\\*c*}$$ y", id="math"),
+    pytest.param("あ**「掴んだ」**い", "あ\\**「掴んだ」**い", id="cjk-strong"),
+    pytest.param("あ~~「掴んだ」~~い", "あ\\~~「掴んだ」~~い", id="cjk-strikethrough"),
+]
+# Text whose Markdown is read as text, so nothing is escaped
+_PLAIN_TEXTS = [
+    "snake_case_name",
+    "2 * 3 * 4",
+    "C:\\dir\\x",
+    "1 &lt; 2 &gt; 0",
+    "｜漢字《かんじ》",
+    "$${x}$$",
+    "$${\\sum_{n=1}^{\\infty} \\frac{1}{n^2}}$$",
+    "a*b",
+    "a [b] (c) ! &amp; #d",
+    "AT&amp;T",
+    "__「掴んだ」__い",
+]
+
+
+class TestTextSymbolsAreEscaped:
+    """Issue #449: symbols written as text stay text in the round trip, escaped only where needed."""
+
+    @pytest.mark.parametrize(("text", "markdown"), _TEXT_SYMBOLS)
+    @pytest.mark.parametrize(
+        ("html_template", "markdown_template"),
+        [
+            pytest.param("<p>{}</p>", "{}", id="paragraph"),
+            pytest.param("<p>前<br>{}</p>", "前\n{}", id="after-br"),
+            pytest.param("<h2>{}</h2>", "## {}", id="heading"),
+            pytest.param("<ul><li><p>{}</p></li></ul>", "- {}", id="bullet"),
+            pytest.param("<ol><li><p>{}</p></li></ol>", "1. {}", id="ordered"),
+            pytest.param(_quote_figure("<p>{}</p>"), "> {}", id="quote"),
+            pytest.param(_quote_figure("<p>q</p>", "{}"), "> q\n> — {}", id="citation"),
+            pytest.param('<p style="text-align: center">{}</p>', "->{}<-", id="aligned"),
+        ],
+    )
+    def test_round_trip(self, text: str, markdown: str, html_template: str, markdown_template: str) -> None:
+        html = html_template.replace("{}", text)
+
+        result = html_to_markdown(html)
+
+        assert result == markdown_template.replace("{}", markdown)
+        assert _structure(markdown_to_html(result)) == _structure(html)
+
+    @pytest.mark.parametrize(("text", "markdown"), _TEXT_SYMBOLS)
+    @pytest.mark.parametrize("tag", ["strong", "em", "s"])
+    def test_inside_formatting(self, tag: str, text: str, markdown: str) -> None:
+        # The delimiters around the text may need more of its symbols escaped
+        # than outside, so only the HTML is compared
+        html = f"<p>あ<{tag}>{text}</{tag}>い</p>"
+
+        assert _structure(markdown_to_html(html_to_markdown(html))) == _structure(html)
+
+    @pytest.mark.parametrize("text", _PLAIN_TEXTS)
+    @pytest.mark.parametrize("template", ["<p>{}</p>", "<h2>{}</h2>", "<ul><li><p>{}</p></li></ul>"])
+    def test_text_read_as_text_is_not_escaped(self, text: str, template: str) -> None:
+        html = template.replace("{}", text)
+
+        result = html_to_markdown(html)
+
+        assert "\\" not in result.replace(unescape(text), "")
+        assert unescape(text) in result
+        assert _structure(markdown_to_html(result)) == _structure(html)
+
+    @pytest.mark.parametrize(
+        ("html", "markdown"),
+        [
+            pytest.param("<p><code>a`b</code></p>", "``a`b``", id="backtick-in-code"),
+            pytest.param("<p><code>`a`</code></p>", "`` `a` ``", id="code-in-backticks"),
+            pytest.param("<p><code>a*b* &amp;lt; &lt;b&gt; \\</code></p>", "`a*b* &lt; <b> \\`", id="symbols-in-code"),
+            pytest.param('<p><a href="https://note.com">a]b</a></p>', "[a\\]b](https://note.com)", id="link-text"),
+            pytest.param(
+                '<p><a href="https://example.com/a_b_c?x=*y*&amp;z=1">a</a></p>',
+                "[a](https://example.com/a_b_c?x=*y*&z=1)",
+                id="link-url-plain",
+            ),
+            pytest.param(
+                '<p><a href="https://example.com/a)b">a</a></p>',
+                "[a](<https://example.com/a)b>)",
+                id="link-url-paren",
+            ),
+            pytest.param("<h2>a #</h2>", "## a \\#", id="heading-closing-sequence"),
+            pytest.param('<p style="text-align: right">a&lt;-</p>', "->a<\\-", id="aligned-right-arrow"),
+            pytest.param("<p>a<br>* b*c*</p>", "a\n\\* b\\*c*", id="line-start-and-inline"),
+        ],
+    )
+    def test_elements_round_trip(self, html: str, markdown: str) -> None:
+        result = html_to_markdown(html)
+
+        assert result == markdown
+        assert _with_href(markdown_to_html(result)) == _with_href(html)
+
+    @pytest.mark.parametrize(
+        ("html", "markdown"),
+        [
+            # "**" next to a space or punctuation cannot open or close
+            pytest.param("<p><strong>a </strong>b</p>", "<strong>a </strong>b", id="space-before-close"),
+            pytest.param("<p><strong>a*</strong>b</p>", "<strong>a*</strong>b", id="asterisk-before-close"),
+            pytest.param('<p><strong>"a"</strong>b</p>', '<strong>"a"</strong>b', id="quotation-mark"),
+            pytest.param("<p><strong>a</strong><strong>b</strong></p>", "<strong>a</strong>**b**", id="adjacent"),
+            pytest.param("<p><strong><em>a</em></strong></p>", "**_a_**", id="italic-in-bold"),
+            pytest.param("<p><em><strong>a</strong></em></p>", "***a***", id="bold-in-italic"),
+            pytest.param("<p><code><strong>a</strong></code></p>", "<code>**a**</code>", id="bold-in-code"),
+        ],
+    )
+    def test_element_without_working_delimiters_is_html(self, html: str, markdown: str) -> None:
+        result = html_to_markdown(html)
+
+        assert result == markdown
+        assert _structure(markdown_to_html(result)) == _structure(html).replace('"a"', "&quot;a&quot;")
+
+    @pytest.mark.parametrize(
+        ("alt", "caption", "markdown"),
+        [
+            pytest.param("a*b*", "", "![a\\*b*](https://example.com/a.png)", id="alt-emphasis"),
+            pytest.param("a]b", "", "![a\\]b](https://example.com/a.png)", id="alt-bracket"),
+            pytest.param("a", "a*b*", '![a](https://example.com/a.png "a*b*")', id="caption-emphasis"),
+            pytest.param(
+                "a", "a&quot;b&amp;lt;", '![a](https://example.com/a.png "a\\"b\\&lt;")', id="caption-quotation-entity"
+            ),
+            pytest.param("&lt;b&gt;", "&lt;b&gt;", '![<b>](https://example.com/a.png "<b>")', id="tag"),
+        ],
+    )
+    def test_image_round_trips(self, alt: str, caption: str, markdown: str) -> None:
+        html = _image_figure(alt, caption)
+
+        result = html_to_markdown(html)
+
+        assert result == markdown
+        assert _structure(markdown_to_html(result)) == _structure(html)
+
+    @pytest.mark.parametrize(
+        ("html", "markdown"),
+        [
+            pytest.param(_quote_figure("<p>a<br>— b</p>"), "> a<br />— b", id="dash-line"),
+            pytest.param(_quote_figure("<p>a<br>— b</p>", "出典"), "> a<br />— b\n> — 出典", id="with-citation"),
+            pytest.param(_quote_figure("<p>— a</p>"), "> — a", id="first-line-is-no-citation"),
+            pytest.param(_quote_figure("<p>a<br>—b</p>"), "> a\n> —b", id="dash-without-space"),
+            pytest.param("<p>a<br>— b</p>", "a\n— b", id="outside-quote"),
+        ],
+    )
+    def test_dash_line_in_quote_is_no_citation(self, html: str, markdown: str) -> None:
+        result = html_to_markdown(html)
+
+        assert result == markdown
+        assert _structure(markdown_to_html(result)) == _structure(html)
+
+    def test_citation_link_with_symbols(self) -> None:
+        html = _quote_figure("<p>q</p>", '<a href="https://example.com/*a*?b=1&amp;c=2">x*y*</a>')
+
+        result = html_to_markdown(html)
+
+        assert result == "> q\n> — x\\*y* (https://example.com/\\*a*?b=1&c=2)"
+        assert _with_href(markdown_to_html(result)) == _with_href(html)
+
+    def test_code_block_is_unchanged(self) -> None:
+        html = '<pre class="codeBlock"><code>a*b*c &amp;lt; \\* [a](b) `x`\n</code></pre>'
+
+        assert html_to_markdown(html) == "```\na*b*c &lt; \\* [a](b) `x`\n```"
+
+    def test_code_block_in_quote_is_kept(self) -> None:
+        html = _quote_figure('<p>a</p><pre class="codeBlock"><code>x*y*z\n</code></pre>')
+
+        assert html_to_markdown(html) == "> a\n>\n> ```\n> x*y*z\n> ```"
+
+    def test_quote_in_list_item_is_kept(self) -> None:
+        html = f"<ul><li><p>a</p>{_quote_figure('<p>b*c*<br>d</p>')}</li></ul>"
+
+        assert html_to_markdown(html) == "- a\n\n  > b\\*c*\n  > d"
+
+    def test_image_in_list_item_is_not_escaped(self) -> None:
+        html = f"<ul><li><p>a</p>{_image_figure('b*c*', '')}</li></ul>"
+
+        assert html_to_markdown(html) == "- a\n\n  ![b\\*c*](https://example.com/a.png)"
