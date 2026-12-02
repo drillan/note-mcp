@@ -655,7 +655,6 @@ def _capture_data_dir() -> Path:
         raise RuntimeError(
             f"{APP_DATA_DIR_ENV} が設定されていません。"
             f"キャプチャの保存先のディレクトリを {APP_DATA_DIR_ENV} で指定してください"
-            "（Docker の investigator サービスは docker-compose.yml で /app/data を設定しています）"
         )
     return Path(value)
 

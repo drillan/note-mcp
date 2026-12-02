@@ -195,7 +195,7 @@ File size exceeds maximum allowed size (10485760 bytes)
 
 ## 環境関連
 
-### Docker環境でkeyringエラー
+### keyringエラー
 
 **症状**:
 ```
@@ -203,7 +203,7 @@ keyring.errors.NoKeyringError: No recommended backend was available.
 ```
 
 **原因**:
-- Docker環境ではOSのキーリングが利用できない
+- OSのキーリング（Secret Service など）が動いていない環境で起動している
 
 **解決方法**:
 ```bash
@@ -226,6 +226,24 @@ export USE_FILE_SESSION=1
 export INVESTIGATOR_MODE=1
 ```
 
+### Investigatorモードのサーバーが起動しない
+
+**症状**:
+```
+RuntimeError: investigator はキーリングのセッションを読みません（…）。ファイルのセッションの置き場所を指定してください。未設定: …
+```
+
+**原因**:
+- `USE_FILE_SESSION=1` と、空でない `NOTE_MCP_DATA_DIR` がそろっていない（Investigatorモードは本番のセッションとの取り違えを防ぐため、キーリングを読まない）
+
+**解決方法**:
+```bash
+export USE_FILE_SESSION=1
+export NOTE_MCP_DATA_DIR=<開発用のデータディレクトリ>
+```
+
+詳細は[Investigatorツールリファレンス](../api/investigator.md)の「手元で動かす」を参照してください。
+
 ### キャプチャを開始できない（APP_DATA_DIR）
 
 **症状**:
@@ -240,8 +258,6 @@ Error: Failed to start capture session: APP_DATA_DIR が設定されていませ
 ```bash
 export APP_DATA_DIR=/path/to/captures
 ```
-
-Docker の investigator サービスは `docker-compose.yml` で `APP_DATA_DIR=/app/data` を設定しています。
 
 ### ポートが使用中
 

@@ -17,7 +17,7 @@ export USE_FILE_SESSION=1              # セッションをファイルから読
 export NOTE_MCP_DATA_DIR=<開発用のデータディレクトリ>  # セッションのファイルの置き場所（必須）
 ```
 
-`APP_DATA_DIR` はキャプチャのファイル（`capture_<UNIX 時刻>.flow`）を保存するディレクトリです。無ければ `investigator_start_capture` が作ります。未設定または空のときは、キャプチャを開始せずにエラーを返します。Docker の investigator サービスは `docker-compose.yml` で `/app/data`（ボリューム `investigator-data`）を設定しています。
+`APP_DATA_DIR` はキャプチャのファイル（`capture_<UNIX 時刻>.flow`）を保存するディレクトリです。無ければ `investigator_start_capture` が作ります。未設定または空のときは、キャプチャを開始せずにエラーを返します。
 
 ### 手元で動かす
 
@@ -80,7 +80,7 @@ Capture session started for domain: api.note.com, port: 8080
 `APP_DATA_DIR` が未設定または空のときは、ブラウザもプロキシも起動せずに次のエラーを返します。
 
 ```
-Error: Failed to start capture session: APP_DATA_DIR が設定されていません。キャプチャの保存先のディレクトリを APP_DATA_DIR で指定してください（Docker の investigator サービスは docker-compose.yml で /app/data を設定しています）
+Error: Failed to start capture session: APP_DATA_DIR が設定されていません。キャプチャの保存先のディレクトリを APP_DATA_DIR で指定してください
 ```
 
 `USE_FILE_SESSION=1` と空でない `NOTE_MCP_DATA_DIR` がそろっていないときも、ブラウザもプロキシも起動せずにエラーを返します（[手元で動かす](#手元で動かす)。通常は MCP サーバーの起動の時点で止まります）。
@@ -431,13 +431,3 @@ Error: Navigation to https://... timed out.
 ```
 Error calling tool 'investigator_navigate': <内容>
 ```
-
-## Docker環境での使用
-
-Docker環境では、investigatorモードは専用のDocker Compose設定で起動します。`docker-compose.yml` はリポジトリの直下にあるので、リポジトリの直下で実行します：
-
-```bash
-docker compose up --build
-```
-
-詳細は[開発ガイド](../development/contributing.md)を参照してください。

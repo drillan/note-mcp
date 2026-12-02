@@ -135,26 +135,3 @@ uv run playwright install-deps chromium
 ```bash
 export NOTE_MCP_TEST_HEADLESS=false
 ```
-
-## Docker環境
-
-Docker環境ではOSのセキュアストレージを使えないため、ファイルベースのセッション管理を使います。プレビュー表示は既定でheadlessモードで動くので、表示モードの設定は要りません：
-
-```yaml
-# docker-compose.yml
-services:
-  note-mcp:
-    environment:
-      - USE_FILE_SESSION=1
-      # セッションファイルの保存先（ボリュームの取り付け位置）。未設定なら ~/.note-mcp
-      - NOTE_MCP_DATA_DIR=/app/data
-    volumes:
-      - note-mcp-data:/app/data
-
-volumes:
-  note-mcp-data:
-```
-
-リポジトリの `docker-compose.yml` の `mcp-server` サービスは `USE_FILE_SESSION` を設定しておらず、セッション用のボリュームも付けていません。ファイルにセッションを保存するときは、上の例のように設定を足します。以前の `mcp-server` が付けていたボリューム（`note-mcp_note-mcp-data`）は compose から外しても残ります。要らなければ `docker volume rm note-mcp_note-mcp-data` で消せます。
-
-詳細は[開発ガイド](../development/contributing.md)を参照してください。

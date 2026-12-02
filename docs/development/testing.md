@@ -37,9 +37,6 @@ uv run pytest tests/unit/test_markdown.py::test_heading -v
 ```bash
 # 認証が必要なテストをスキップ
 uv run pytest -m "not requires_auth"
-
-# Dockerが必要なテストをスキップ
-uv run pytest -m "not docker"
 ```
 
 ## ゴールデンテスト
@@ -498,37 +495,6 @@ scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v -k test_embe
 # 株価記法のテストのみ
 scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v -k 'test_embed_api and TestStockNotationEmbedApiConversion'
 ```
-
-## Docker環境でのテスト
-
-テスト用のサービス（`test`・`test-headed`・`test-vnc`・`test-x11`）は `uv run pytest -v` を走らせます。pytest に `--run-e2e` を付けないので、`tests/e2e/` のテストは選択から外れ（deselected）、E2Eテストは走りません。E2Eテストは[開発用アカウントでの実行](#開発用アカウントでの実行)のとおり、`scripts/run_e2e_dev.sh` から走らせます。
-
-### Headlessモード
-
-```bash
-docker compose run --rm test
-```
-
-### Headedモード（Xvfb使用）
-
-```bash
-docker compose run --rm test-headed
-```
-
-### VNC経由での視覚確認
-
-```bash
-# VNC環境起動
-docker compose up -d test-vnc
-
-# VNCクライアントでアクセス
-vncviewer localhost:5900
-```
-
-> **Note**: `test-vnc`サービスはVNCポート(5900)のみ公開しています。
-> noVNC (http://localhost:6080) を使用する場合は`dev`サービスを利用してください。
-
-詳細は[README.md](https://github.com/drillan/note-mcp#docker)を参照してください。
 
 ## カバレッジ
 

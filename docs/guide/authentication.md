@@ -124,21 +124,19 @@ sudo apt install gnome-keyring
 sudo apt install libsecret-1-0
 ```
 
-### Docker/ヘッドレス環境
+### ファイルベースのセッション
 
-keyringが利用できない環境では、ファイルベースのセッション管理を使用します：
+keyringの代わりにファイルにセッションを保存するときは、次を設定します。開発用アカウントのe2e（`scripts/run_e2e_dev.sh`）とInvestigatorモードはこの形を使い、キーリング（本番のセッションがあることがある）を読みません。keyringが利用できない環境でも使えます：
 
 ```bash
 export USE_FILE_SESSION=1
 ```
 
-セッションファイル `session.json` は、環境変数 `NOTE_MCP_DATA_DIR` のディレクトリに保存されます。`NOTE_MCP_DATA_DIR` が未設定か空なら `~/.note-mcp/session.json` です。`/app/data` があっても、`NOTE_MCP_DATA_DIR` を設定しない限り使いません。
+セッションファイル `session.json` は、環境変数 `NOTE_MCP_DATA_DIR` のディレクトリに保存されます。`NOTE_MCP_DATA_DIR` が未設定か空なら `~/.note-mcp/session.json` です。
 
 ```bash
 export NOTE_MCP_DATA_DIR=/path/to/data
 ```
-
-Docker でボリュームにセッションを保存するときは、`NOTE_MCP_DATA_DIR` にボリュームの取り付け位置を渡します。investigator サービスは `docker-compose.yml` で `NOTE_MCP_DATA_DIR=/app/data`（ボリューム `investigator-data`）を設定しています。
 
 ### Investigatorモード
 

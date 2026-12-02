@@ -92,35 +92,22 @@ uv run pytest tests/unit/test_file.py::test_function -v
 ```bash
 # 認証が必要なテストをスキップ
 uv run pytest -m "not requires_auth"
-
-# Dockerが必要なテストをスキップ
-uv run pytest -m "not docker"
 ```
 
 E2Eテストは `uv run pytest` では走りません。開発用アカウントで `scripts/run_e2e_dev.sh` から走らせます（詳細: [テスト](testing.md)）。
 
-## Docker環境
+## Investigatorモード
 
-Investigatorモードの開発にはDocker環境を使用します。
-
-### 起動
-
-リポジトリの直下（`docker-compose.yml` がある場所）で実行します。
-
-```bash
-docker compose up --build
-```
+Investigatorモードは手元の PC で直接動かします。起動の手順は[Investigatorツールリファレンス](../api/investigator.md)の「手元で動かす」を参照してください。
 
 ### 環境変数
-
-Docker環境用の環境変数：
 
 | 変数 | 説明 |
 |------|------|
 | `INVESTIGATOR_MODE=1` | Investigatorモード有効化 |
-| `APP_DATA_DIR=/app/data` | Investigator のキャプチャの保存先（未設定ならキャプチャの開始がエラーになる。investigator サービスは `docker-compose.yml` で設定済み） |
-| `USE_FILE_SESSION=1` | ファイルベースセッション |
-| `NOTE_MCP_DATA_DIR=/app/data` | セッションファイルの保存先（未設定か空なら `~/.note-mcp`。investigator サービスは `docker-compose.yml` で設定済み） |
+| `APP_DATA_DIR` | Investigator のキャプチャの保存先（未設定ならキャプチャの開始がエラーになる） |
+| `USE_FILE_SESSION=1` | ファイルベースセッション（Investigatorモードでは必須） |
+| `NOTE_MCP_DATA_DIR` | セッションファイルの保存先。開発用のデータディレクトリを指す（Investigatorモードでは空にできない。それ以外で未設定か空なら `~/.note-mcp`） |
 | `NOTE_MCP_TEST_HEADLESS=false` | プレビュー表示でブラウザウィンドウを表示（未設定なら headless。ログインは常にウィンドウを表示） |
 
 ## プロジェクト構造
@@ -130,7 +117,7 @@ note-mcp/
 ├── src/note_mcp/      # ソースコード
 ├── tests/             # テストコード
 ├── docs/              # ドキュメント
-├── docker/            # Docker設定
+├── scripts/           # 開発用スクリプト（scripts/run_e2e_dev.sh など）
 ├── pyproject.toml     # プロジェクト設定
 └── uv.lock            # 依存関係ロック
 ```
