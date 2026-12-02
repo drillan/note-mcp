@@ -75,7 +75,8 @@ class TestAuthenticationFlow:
             result = await note_check_auth()
 
             # Assert
-            assert "未認証" in result or "ログイン" in result
+            # The texts for an expired or corrupted session also contain "ログイン" (Issue #433)
+            assert result == "未認証です。note_loginを使用してログインしてください。"
         finally:
             # Restore original session if it existed
             if original_session:
@@ -112,7 +113,8 @@ class TestAuthenticationFlow:
         result = await note_set_username(invalid_username)
 
         # Assert
-        assert "無効" in result
+        # The text for a missing session also contains "無効" (Issue #433)
+        assert result == "無効なユーザー名です。英数字、アンダースコア、ハイフンのみ使用できます。"
 
     async def test_logout(
         self,
@@ -147,7 +149,8 @@ class TestArticleCRUD:
         result = await note_list_articles()
 
         # Assert
-        assert "記事" in result or "件" in result or "一覧" in result
+        # As in test_list_articles_with_status_filter: only the two success outputs (Issue #433)
+        assert result.startswith("記事一覧（") or result == "記事が見つかりませんでした。"
 
     async def test_list_articles_with_status_filter(
         self,
@@ -182,7 +185,8 @@ class TestArticleCRUD:
         result = await note_get_article(draft_article.key)
 
         # Assert
-        assert draft_article.title in result or "タイトル" in result
+        assert result.startswith(f"記事を取得しました。\n\nタイトル: {draft_article.title}\n")
+        assert "This is a test article created by E2E tests." in result
 
     async def test_update_article(
         self,
@@ -202,13 +206,18 @@ class TestArticleCRUD:
         )
 
         # Assert
-        assert "更新" in result or "成功" in result
+        assert result == f"記事を更新しました。ID: {draft_article.id}"
+
+        # The update output has neither the title nor the body, so read them back (Issue #433)
+        saved = await note_get_article(draft_article.key)
+        assert saved.startswith(f"記事を取得しました。\n\nタイトル: {new_title}\n")
+        assert "This article was updated by E2E test." in saved
 
     async def test_article_lifecycle(
         self,
         real_session: Session,
     ) -> None:
-        """記事のライフサイクル: 作成→取得→更新→削除."""
+        """記事のライフサイクル: 作成→一覧→削除."""
         # Step 1: Create
         test_title = e2e_title("Lifecycle Test")
         test_body = "# Lifecycle Test\n\nCreated by E2E test."
@@ -217,22 +226,23 @@ class TestArticleCRUD:
             title=test_title,
             body=test_body,
         )
-        assert "作成" in create_result or "ID" in create_result
 
-        # Extract article key from result for cleanup
+        # Extract key before assertions for cleanup
         article_key = extract_article_key(create_result)
-        assert isinstance(create_result, str)
 
         try:
+            assert create_result.startswith("下書きを作成しました。ID: ")
+
             # Step 2: List to find our article (Issue #383)
             # Only page 1 is read: this assumes the new draft is on page 1.
             # note.com's order of the draft list is not recorded.
             list_result = await note_list_articles(status="draft")
             assert test_title in list_result
         finally:
-            # Step 3: Cleanup (Issue #200), also when the list check fails
+            # Step 3: Cleanup (Issue #200), also when a check above fails
             delete_result = await note_delete_draft(article_key=article_key, confirm=True)
-            assert "削除" in delete_result
+            # The error for a published article also contains "削除" (Issue #433)
+            assert delete_result == f"下書き記事「{test_title}」({article_key})を削除しました。"
 
 
 class TestImageAndPreview:
@@ -252,7 +262,7 @@ class TestImageAndPreview:
         )
 
         # Assert
-        assert "アップロード" in result or "成功" in result or "URL" in result
+        assert result.startswith("アイキャッチ画像をアップロードしました。URL: ")
 
     async def test_upload_body_image(
         self,
@@ -264,7 +274,7 @@ class TestImageAndPreview:
         result = await note_upload_body_image(file_path=str(test_image_path))
 
         # Assert
-        assert "アップロード" in result or "成功" in result or "URL" in result
+        assert result.startswith("本文用画像をアップロードしました。URL: ")
 
     async def test_insert_body_image(
         self,
@@ -281,7 +291,11 @@ class TestImageAndPreview:
         )
 
         # Assert
-        assert "挿入" in result or "成功" in result or "追加" in result
+        assert result.startswith(
+            "画像を挿入しました。\n"
+            f"記事ID: {draft_article.id}、キー: {draft_article.key}、キャプション: E2E Test Image\n"
+            "画像URL: "
+        )
 
     async def test_show_preview(
         self,
@@ -295,7 +309,7 @@ class TestImageAndPreview:
         )
 
         # Assert
-        assert "プレビュー" in result or "表示" in result or "URL" in result
+        assert result == f"プレビューを表示しました。記事キー: {draft_article.key}"
 
     async def test_upload_invalid_image_path(
         self,
@@ -310,4 +324,5 @@ class TestImageAndPreview:
         )
 
         # Assert
-        assert "エラー" in result or "見つかり" in result or "存在" in result
+        # Every NoteAPIError becomes "エラー [...]", so the cause is checked too (Issue #433)
+        assert result == "エラー [invalid_input]: File not found: /nonexistent/path/image.png"

@@ -62,8 +62,10 @@ async def cleanup_browser_manager() -> AsyncGenerator[None]:
     cleaned up after each test to prevent stale browser state from
     affecting subsequent tests.
 
-    Some E2E tests (e.g., test_create_from_toc_file) trigger browser
-    automation via MCP tools, which use BrowserManager.get_instance().
+    test_show_preview (test_mcp_tools.py) opens its browser through
+    BrowserManager.get_instance(), and so does the login of real_session when
+    there is no valid saved session. The other browser tests launch their own
+    Playwright browser (preview_page, editor_page, preview_page_context).
     Without cleanup, the singleton persists and can cause hangs in
     subsequent tests that use different browser fixtures.
     """
