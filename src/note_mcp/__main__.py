@@ -1,7 +1,7 @@
 """Entry point for note-mcp MCP server.
 
 Run with: uv run python -m note_mcp
-Or via fastmcp: uv run fastmcp run note_mcp.server:mcp
+Or via fastmcp: uv run fastmcp run src/note_mcp/server.py:mcp
 
 Investigator mode (stdio):
     uv run python -m note_mcp --investigator

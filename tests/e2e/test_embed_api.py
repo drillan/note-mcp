@@ -36,6 +36,13 @@ pytestmark = [
     pytest.mark.asyncio,
 ]
 
+# From the "Test URLs" table in CLAUDE.md
+YOUTUBE_URL = "https://www.youtube.com/watch?v=NMHcEDcympM"
+X_URL = "https://x.com/patraqushe/status/1326880858007990275"
+NOTE_URL = "https://note.com/drillan/n/n7379c02632c9"
+# The same post under the old host, which the table does not list
+TWITTER_URL = X_URL.replace("https://x.com/", "https://twitter.com/")
+
 
 class TestEmbedUrlApiConversion:
     """Test embed URL conversion via API (no browser required)."""
@@ -51,7 +58,7 @@ class TestEmbedUrlApiConversion:
         - embedded-service="youtube"属性が設定される
         """
         # Arrange
-        youtube_url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+        youtube_url = YOUTUBE_URL
         body = f"""This is a test article with YouTube embed.
 
 {youtube_url}
@@ -91,7 +98,7 @@ The video should appear above."""
         - embedded-service="twitter"属性が設定される
         """
         # Arrange
-        twitter_url = "https://twitter.com/anthropaborean/status/1876108600584237308"
+        twitter_url = TWITTER_URL
         body = f"""This is a test article with Twitter embed.
 
 {twitter_url}
@@ -129,7 +136,7 @@ The tweet should appear above."""
         - embedded-service="twitter"属性が設定される
         """
         # Arrange
-        x_url = "https://x.com/anthropaborean/status/1876108600584237308"
+        x_url = X_URL
         body = f"""This is a test article with X embed.
 
 {x_url}
@@ -167,7 +174,7 @@ The post should appear above."""
         - embedded-service="note"属性が設定される
         """
         # Arrange - Use a public note.com article
-        note_url = "https://note.com/note_official/n/n0e7b8b4f5f3a"
+        note_url = NOTE_URL
         body = f"""This is a test article with note.com embed.
 
 {note_url}
@@ -204,8 +211,8 @@ The article card should appear above."""
         - YouTube, Twitter両方のURLがfigure要素に変換される
         """
         # Arrange
-        youtube_url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
-        twitter_url = "https://twitter.com/anthropaborean/status/1876108600584237308"
+        youtube_url = YOUTUBE_URL
+        twitter_url = TWITTER_URL
         body = f"""This article has multiple embeds.
 
 {youtube_url}
@@ -248,7 +255,7 @@ Both should appear as embed cards."""
         - スタンドアロンURLのみfigureに変換される
         """
         # Arrange
-        youtube_url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+        youtube_url = YOUTUBE_URL
         body = f"""Check out this video: {youtube_url} which is great."""
 
         # Act
@@ -286,7 +293,7 @@ Both should appear as embed cards."""
         - figure要素には変換されない
         """
         # Arrange
-        youtube_url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+        youtube_url = YOUTUBE_URL
         body = f"""Here's a link: [Watch this video]({youtube_url})"""
 
         # Act
@@ -324,7 +331,7 @@ class TestEmbedPreviewRendering:
         - 埋め込みカードが表示される
         """
         # Arrange
-        youtube_url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+        youtube_url = YOUTUBE_URL
         body = f"""Test embed preview.
 
 {youtube_url}

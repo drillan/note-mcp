@@ -75,8 +75,8 @@ except LoginError as e:
 ```
 
 レスポンス例：
-- 認証済み: `認証済みです（ユーザー: your_username）`
-- 未認証: `未認証です。note_loginを使用してログインしてください`
+- 認証済み: `認証済みです。ユーザー名: your_username`
+- 未認証: `未認証です。note_loginを使用してログインしてください。`
 
 ### ログアウト
 

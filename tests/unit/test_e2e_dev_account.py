@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -20,6 +21,9 @@ from tests.e2e.helpers.dev_account import (
 
 DEV_USER = "dev_user"
 SESSION_LIFETIME_SECONDS = 3600
+REPO_ROOT = Path(__file__).resolve().parents[2]
+GUIDANCE_DOC = "docs/development/testing.md"
+GUIDANCE_SECTION = "開発用アカウントのセッションの作成"
 
 
 def _session(username: str, lifetime: int = SESSION_LIFETIME_SECONDS) -> Session:
@@ -150,8 +154,13 @@ class TestAcquireDevSession:
         message = str(raised.value)
         assert raised.value.__cause__ is error
         assert DEV_USER in message
-        assert "scripts/run_e2e_dev.sh" in message
-        assert "NOTE_USERNAME" in message
+        assert "note_login" in message
+        # The document and its section must exist, or the message points nowhere
+        assert GUIDANCE_DOC in message
+        assert GUIDANCE_SECTION in message
+        assert f"# {GUIDANCE_SECTION}\n" in (REPO_ROOT / GUIDANCE_DOC).read_text(encoding="utf-8")
+        # The script exits 2 before opening a browser when there is no session file (Issue #428)
+        assert "scripts/run_e2e_dev.sh" not in message
         # login_with_browser no longer saves the session (Issue #311)
         assert "login_with_browser" not in message
         session_manager.save.assert_not_called()
