@@ -180,7 +180,7 @@ Invalid file format: .bmp
 - サポートされていない画像形式
 
 **解決方法**:
-- JPEG、PNG、GIF、WebP形式に変換
+- JPEG、PNG、GIF形式に変換
 
 **症状**:
 ```

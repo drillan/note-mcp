@@ -472,6 +472,12 @@ class TestToolDescriptions:
             )
             assert has_japanese, f"Tool {name} description should be in Japanese"
 
+    @pytest.mark.parametrize("name", ["note_upload_eyecatch", "note_upload_body_image", "note_insert_body_image"])
+    def test_image_tools_list_accepted_formats(self, name: str) -> None:
+        """Test that image tools list only the formats note.com accepts (Issue #264)."""
+        description = get_tools()[name].description or ""
+        assert "JPEG、PNG、GIF形式の画像を" in description
+
 
 class TestNoInternalParamsExposed:
     """内部パラメータがMCPスキーマに漏れていないことを検証。

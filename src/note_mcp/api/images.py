@@ -36,8 +36,11 @@ CONTENT_TYPE_MAP: dict[str, str] = {
     ".jpeg": "image/jpeg",
     ".png": "image/png",
     ".gif": "image/gif",
-    ".webp": "image/webp",
 }
+
+# Not in CONTENT_TYPE_MAP because note.com refuses WebP for body images and
+# eyecatches alike (Issue #264). Named only to advise converting the file.
+WEBP_EXTENSION = ".webp"
 
 # Allowed image file extensions, for messages and callers
 ALLOWED_EXTENSIONS: set[str] = set(CONTENT_TYPE_MAP)
@@ -70,10 +73,18 @@ def validate_image_file(file_path: str) -> None:
         )
 
     # Check file extension
-    if path.suffix.lower() not in CONTENT_TYPE_MAP:
+    extension = path.suffix.lower()
+    if extension not in CONTENT_TYPE_MAP:
+        advice = (
+            "note.com does not accept WebP images. Convert the file to JPEG or PNG. "
+            if extension == WEBP_EXTENSION
+            else ""
+        )
         raise NoteAPIError(
             code=ErrorCode.INVALID_INPUT,
-            message=(f"Invalid file format: {path.suffix}. Allowed formats: {', '.join(sorted(ALLOWED_EXTENSIONS))}"),
+            message=(
+                f"Invalid file format: {path.suffix}. {advice}Allowed formats: {', '.join(sorted(ALLOWED_EXTENSIONS))}"
+            ),
             details={"file_path": file_path, "extension": path.suffix},
         )
 

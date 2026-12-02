@@ -1023,6 +1023,37 @@ class TestCreateFromFileImageFailures:
         assert "./ng.png: S3 403" in result
         assert "./missing.png: ファイルが見つかりません" in result
 
+    @pytest.mark.asyncio
+    async def test_webp_images_are_listed_without_upload(self, tmp_path: Path) -> None:
+        """WebP の本文画像とアイキャッチは送らず、下書きを作ったうえで変換の案内を結果に書く（Issue #264）."""
+        (tmp_path / "body.webp").write_bytes(b"RIFF")
+        (tmp_path / "cover.webp").write_bytes(b"RIFF")
+        md = tmp_path / "a.md"
+        md.write_text("---\ntitle: タイトル\neyecatch: ./cover.webp\n---\n\n![](./body.webp)\n", encoding="utf-8")
+        with (
+            patch("note_mcp.decorators._session_manager") as manager,
+            patch("note_mcp.server.create_draft", new_callable=AsyncMock) as create,
+            patch("note_mcp.server.update_article", new_callable=AsyncMock) as update,
+            patch("note_mcp.api.images.resolve_numeric_id", new_callable=AsyncMock) as resolve,
+            patch("note_mcp.api.images.NoteAPIClient") as client_class,
+        ):
+            manager.load.return_value = _valid_session()
+            create.return_value = _article_with_failed_embeds([])
+            result = await _tool_fn("note_create_from_file")(file_path=str(md))
+
+        advice = (
+            "Invalid file format: .webp. note.com does not accept WebP images. "
+            "Convert the file to JPEG or PNG. Allowed formats: .gif, .jpeg, .jpg, .png"
+        )
+        lines = result.split("\n")
+        assert lines[0] == "✅ 下書きを作成しました"
+        assert "   ⚠️ 画像アップロード失敗: 1件" in lines
+        assert f"      - ./body.webp: {advice}" in lines
+        assert f"   ⚠️ アイキャッチ画像アップロード失敗: cover.webp: {advice}" in lines
+        update.assert_not_called()
+        resolve.assert_not_called()
+        client_class.assert_not_called()
+
 
 _KEY = "n1234567890ab"
 _UPLOADED_BODY_IMAGE = Image(

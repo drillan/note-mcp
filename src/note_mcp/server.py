@@ -322,7 +322,7 @@ async def note_upload_eyecatch(
 ) -> str:
     """記事のアイキャッチ（見出し）画像をアップロードします。
 
-    JPEG、PNG、GIF、WebP形式の画像をアップロードできます。
+    JPEG、PNG、GIF形式の画像をアップロードできます。
     最大ファイルサイズは10MBです。
     アップロードした画像は記事の見出し画像として設定されます。
 
@@ -348,7 +348,7 @@ async def note_upload_body_image(
 ) -> str:
     """記事本文内に埋め込む画像をアップロードします。
 
-    JPEG、PNG、GIF、WebP形式の画像をアップロードできます。
+    JPEG、PNG、GIF形式の画像をアップロードできます。
     最大ファイルサイズは10MBです。
 
     **重要**: このツールは画像をアップロードしてURLを返すだけです。
@@ -379,7 +379,7 @@ async def note_insert_body_image(
     """記事本文内に画像を直接挿入します。
 
     API経由で画像をアップロードし、ProseMirrorで直接挿入します。
-    JPEG、PNG、GIF、WebP形式の画像を挿入できます。
+    JPEG、PNG、GIF形式の画像を挿入できます。
     最大ファイルサイズは10MBです。
     公開済みの記事に note_update_article で保存した未公開の変更があるときは、
     その変更の本文の末尾に画像を足して保存します。公開中の記事は変わりません。
