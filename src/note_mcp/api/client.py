@@ -39,6 +39,37 @@ DEFAULT_TIMEOUT = 30
 # Characters of a response body kept in error messages and details
 _ERROR_BODY_LIMIT = 500
 
+# Failures that happen before a request leaves the client, so note.com never
+# saw it. Every other httpx2 error may come after note.com received it (Issue #340).
+NOT_SENT_ERRORS: tuple[type[httpx2.HTTPError], ...] = (
+    httpx2.ConnectError,
+    httpx2.ConnectTimeout,
+    httpx2.PoolTimeout,
+    httpx2.UnsupportedProtocol,
+    httpx2.ProxyError,
+    httpx2.LocalProtocolError,
+)
+
+
+def _response_status(error: NoteAPIError) -> int | None:
+    """Return the HTTP status NoteAPIClient put in the error, or None for an error without one."""
+    if "status_code" not in error.details:
+        return None
+    status = error.details["status_code"]
+    return status if isinstance(status, int) else None
+
+
+def is_server_error(error: NoteAPIError) -> bool:
+    """Tell whether NoteAPIClient raised error for an HTTP 5xx response."""
+    status = _response_status(error)
+    return status is not None and httpx2.codes.is_server_error(status)
+
+
+def is_client_error(error: NoteAPIError) -> bool:
+    """Tell whether NoteAPIClient raised error for an HTTP 4xx response (note.com refused the request)."""
+    status = _response_status(error)
+    return status is not None and httpx2.codes.is_client_error(status)
+
 
 class NoteAPIClient:
     """HTTP client for note.com API.

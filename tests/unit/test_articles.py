@@ -919,3 +919,52 @@ class TestUpdateArticleTags:
             await update_article(create_mock_session(), "12345", article_input)
 
         assert "hashtags" not in mock_client.post.call_args.kwargs["json"]
+
+
+class TestDraftSaveResult:
+    """Issue #470: a body is reported as saved only when note.com answers result true.
+
+    The responses are made for these tests: only result true is recorded (draft_save.json).
+    """
+
+    _SESSION = Session(cookies={}, user_id="u", username="u", created_at=1700000000)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("response", "expected"),
+        [({"data": {"result": False}}, "result が false"), ({"data": {"result": "true"}}, "data.result")],
+    )
+    async def test_update_raises(self, response: dict[str, Any], expected: str) -> None:
+        from note_mcp.api.articles import update_article
+
+        with patch_api_client() as mock_client_cls:
+            client = AsyncMock()
+            client.__aenter__.return_value = client
+            client.__aexit__.return_value = None
+            client.post.return_value = response
+            mock_client_cls.return_value = client
+
+            with pytest.raises(NoteAPIError) as exc_info:
+                await update_article(self._SESSION, "123456", ArticleInput(title="タイトル", body="本文"))
+
+        assert exc_info.value.code == ErrorCode.API_ERROR
+        assert "下書きの保存" in exc_info.value.message
+        assert expected in exc_info.value.message
+
+    @pytest.mark.asyncio
+    async def test_create_reports_the_created_draft(self) -> None:
+        from note_mcp.api.articles import create_draft
+
+        with patch_api_client() as mock_client_cls:
+            client = AsyncMock()
+            client.__aenter__.return_value = client
+            client.__aexit__.return_value = None
+            client.post.side_effect = [load_note_response("create_note.json"), {"data": {"result": False}}]
+            mock_client_cls.return_value = client
+
+            with pytest.raises(NoteAPIError) as exc_info:
+                await create_draft(self._SESSION, ArticleInput(title="タイトル", body="本文"))
+
+        assert "result が false" in exc_info.value.message
+        assert "作成済み" in exc_info.value.message
+        assert exc_info.value.details["article_key"] == "n65f7c5929080"

@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator
 
 from note_mcp.models import Article, ArticleStatus, ErrorCode, NoteAPIError, Tag
 
@@ -63,7 +63,8 @@ def extract_note_error(body: object) -> str | None:
 def raise_for_note_error(body: object, operation: str) -> None:
     """Raise if a successful (HTTP 2xx) body is a note.com error.
 
-    Used directly for endpoints whose success body is not read (deletion).
+    Used directly where a note.com error is handled differently from a body
+    of another shape (creating a draft).
 
     Args:
         body: Decoded JSON body.
@@ -255,14 +256,36 @@ class CreateNoteResponse(_Contract):
     data: CreateNote
 
 
-class DraftSave(_Contract):
-    """POST /v1/text_notes/draft_save (Issue #155: only the save result)."""
+class ActionResult(_Contract):
+    """POST /v1/text_notes/draft_save (Issue #155: only the save result) and DELETE /v1/notes/n/{key}.
 
-    result: bool
+    Only true is recorded for both. Strict, so "true" or 1 is not read as true.
+    """
+
+    result: StrictBool
 
 
-class DraftSaveResponse(_Contract):
-    data: DraftSave
+class ActionResultResponse(_Contract):
+    data: ActionResult
+
+
+def require_result_true(body: object, operation: str) -> None:
+    """Raise unless note.com answered {"data": {"result": true}} (Issue #470).
+
+    Args:
+        body: Decoded JSON body.
+        operation: What was being done, shown in the error.
+
+    Raises:
+        NoteAPIError: API_ERROR if the body is a note.com error, does not match
+            ActionResultResponse, or its result is false.
+    """
+    if not parse_response(ActionResultResponse, body, operation).data.result:
+        raise NoteAPIError(
+            code=ErrorCode.API_ERROR,
+            message=f"{operation}に失敗しました。note.com の応答の result が false です。",
+            details={"operation": operation, "response": body},
+        )
 
 
 class PublishUpdate(_Contract):
@@ -438,6 +461,7 @@ class CurrentUserResponse(_Contract):
 __all__ = [
     "REQUIRED_PRESIGNED_FIELDS",
     "AccessTokenResponse",
+    "ActionResultResponse",
     "AttachmentUpload",
     "AttachmentUploadResponse",
     "CreateNoteResponse",
@@ -445,7 +469,6 @@ __all__ = [
     "CurrentUserResponse",
     "DraftDetail",
     "DraftDetailResponse",
-    "DraftSaveResponse",
     "ExternalEmbedResponse",
     "EyecatchUploadResponse",
     "NoteDetail",
@@ -458,4 +481,5 @@ __all__ = [
     "extract_note_error",
     "parse_response",
     "raise_for_note_error",
+    "require_result_true",
 ]

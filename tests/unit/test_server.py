@@ -636,6 +636,27 @@ class TestNotePublishArticle:
             assert "公開しました" in result
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("title", "body"),
+        [("New", None), (None, "New"), ("New", "New"), ("", None)],
+    )
+    async def test_article_id_with_title_or_body_is_refused(self, title: str | None, body: str | None) -> None:
+        """既存の下書きの公開では title と body を使わないため、一緒に渡すと何も公開しない（Issue #470）。"""
+        with (
+            patch("note_mcp.decorators._session_manager") as mock_session_manager,
+            patch("note_mcp.server.publish_article", new_callable=AsyncMock) as mock_publish,
+        ):
+            mock_session_manager.load.return_value.is_expired.return_value = False
+
+            from note_mcp.server import note_publish_article
+
+            result = await note_publish_article(article_id="n1234567890ab", title=title, body=body)
+
+        mock_publish.assert_not_called()
+        assert result.startswith("エラー [invalid_input]: ")
+        assert "note_update_article" in result
+
+    @pytest.mark.asyncio
     async def test_file_path_with_invalid_markdown_returns_error(
         self,
         tmp_path: Path,
@@ -1287,10 +1308,10 @@ class TestDeleteAllDraftsInterrupted:
             }
         }
 
-        def delete(path: str) -> dict[str, bool]:
+        def delete(path: str) -> dict[str, dict[str, bool]]:
             if "n2222222222bb" in path:
                 raise httpx2.ReadTimeout("timed out")
-            return {"success": True}
+            return {"data": {"result": True}}
 
         client = AsyncMock()
         client.__aenter__.return_value = client

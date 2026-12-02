@@ -512,9 +512,10 @@ async def note_publish_article(
     """記事を公開します。
 
     既存の下書きを公開するか、新規記事を作成して即公開できます。
-    article_idを指定すると既存の下書きを公開します。
+    article_idを指定すると既存の下書きを公開します。title/bodyと一緒に指定するとエラーになります。
     title/bodyを指定すると新規記事を作成して公開します。新規記事は下書きを作ってから公開し、
-    途中で失敗すると、作った記事の記事キーと、未公開か公開済みかをエラーで返します。
+    途中で失敗すると、作った記事の記事キーと、未公開か、公開済みか、公開されたか分からないかをエラーで返します。
+    公開されたか分からないときは、公開し直す前に、エラーに書かれた方法で確かめてください（既存の下書きも同じ）。
     未公開の下書きは残るので、article_id にそのキーを渡して公開し直すか、削除してください。
     ただし下書きの本文の保存までに失敗したときは、本文が保存されていない可能性があるので、
     公開し直さずに note_update_article で本文を保存し直すか、削除してください（エラーに書かれます）。
@@ -540,6 +541,19 @@ async def note_publish_article(
 
     # Determine whether to publish existing or create new
     if article_id is not None:
+        if title is not None or body is not None:
+            # Issue #470: they would be ignored and the saved content published
+            raise NoteAPIError(
+                code=ErrorCode.INVALID_INPUT,
+                message=(
+                    "article_id と title・body は一緒に指定できません。何も公開していません。"
+                    "article_id を指定すると、保存済みの内容を公開します。"
+                    "内容を直して公開するときは、note_update_article で保存してから article_id だけで公開してください。"
+                    "新規記事を公開するときは、article_id を省略してください。"
+                ),
+                details={"article_id": article_id},
+            )
+
         # Publish existing draft
         publish_tags = tags
 

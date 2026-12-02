@@ -14,15 +14,15 @@ from typing import Any
 
 import httpx2
 
-from note_mcp.api.client import NoteAPIClient
+from note_mcp.api.client import NOT_SENT_ERRORS, NoteAPIClient, is_server_error
 from note_mcp.api.embeds import EMBED_FIGURE_PATTERN, resolve_embed_keys
 from note_mcp.api.note_ids import fetch_note_detail, is_article_key, is_numeric_id, resolve_numeric_id
 from note_mcp.api.responses import (
     CreateNote,
     CreateNoteResponse,
-    DraftSaveResponse,
     parse_response,
     raise_for_note_error,
+    require_result_true,
 )
 from note_mcp.models import (
     Article,
@@ -45,17 +45,6 @@ logger = logging.getLogger(__name__)
 # Operation names shown in response-contract errors
 _OP_CREATE_NOTE = "記事の作成"
 _OP_SAVE_DRAFT = "下書きの保存"
-
-# Failures that happen before a request leaves the client, so note.com never
-# saw it. Every other httpx2 error may come after note.com received it (Issue #340).
-_NOT_SENT_ERRORS: tuple[type[httpx2.HTTPError], ...] = (
-    httpx2.ConnectError,
-    httpx2.ConnectTimeout,
-    httpx2.PoolTimeout,
-    httpx2.UnsupportedProtocol,
-    httpx2.ProxyError,
-    httpx2.LocalProtocolError,
-)
 
 # Default image dimensions used by note.com's editor (Issue #114)
 NOTE_DEFAULT_IMAGE_WIDTH: int = 620
@@ -117,11 +106,11 @@ async def _save_draft(session: Session, numeric_id: str, payload: dict[str, Any]
     the save result, not the article.
 
     Raises:
-        NoteAPIError: If the request fails or the response lacks the result
+        NoteAPIError: If the request fails or the response's result is not true
     """
     async with NoteAPIClient(session) as client:
         response = await client.post(f"/v1/text_notes/draft_save?id={numeric_id}&is_temp_saved=true", json=payload)
-    parse_response(DraftSaveResponse, response, _OP_SAVE_DRAFT)
+    require_result_true(response, _OP_SAVE_DRAFT)
 
 
 def _saved_draft(article_id: str, numeric_id: str, title: str, html_body: str) -> Article:
@@ -287,14 +276,6 @@ def _raw_created_key(response: dict[str, Any]) -> str | None:
     return None
 
 
-def _is_server_error(error: NoteAPIError) -> bool:
-    """Tell whether NoteAPIClient raised error for an HTTP 5xx response (details["status_code"])."""
-    if "status_code" not in error.details:
-        return False
-    status = error.details["status_code"]
-    return isinstance(status, int) and httpx2.codes.is_server_error(status)
-
-
 async def _create_note(session: Session, payload: dict[str, Any], title: str) -> CreateNote:
     """Send POST /v1/text_notes and read the created note.
 
@@ -308,17 +289,17 @@ async def _create_note(session: Session, payload: dict[str, Any], title: str) ->
 
     Raises:
         NoteAPIError: If the request or the response fails
-        httpx2.HTTPError: If the request was not sent (_NOT_SENT_ERRORS)
+        httpx2.HTTPError: If the request was not sent (NOT_SENT_ERRORS)
     """
     try:
         async with NoteAPIClient(session) as client:
             response = await client.post("/v1/text_notes", json=payload)
-    except _NOT_SENT_ERRORS:
+    except NOT_SENT_ERRORS:
         raise
     except httpx2.HTTPError as e:
         raise with_draft_may_exist(e, _unknown_draft_note(title)) from e
     except NoteAPIError as e:
-        if _is_server_error(e):
+        if is_server_error(e):
             raise with_draft_may_exist(e, _unknown_draft_note(title)) from e
         raise
 
@@ -371,7 +352,7 @@ async def create_draft(
             A failure of POST /v1/text_notes after it was sent is raised with
             the raw key or details["draft_may_exist"] (Issue #340, _create_note),
             and so is an HTTP 5xx response (Issue #410)
-        httpx2.HTTPError: If POST /v1/text_notes was not sent (_NOT_SENT_ERRORS)
+        httpx2.HTTPError: If POST /v1/text_notes was not sent (NOT_SENT_ERRORS)
     """
     # Convert Markdown to HTML for API (embeds get random keys initially)
     html_body = markdown_to_html.markdown_to_html(article_input.body)

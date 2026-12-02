@@ -114,7 +114,7 @@ class TestDeleteDraftConfirmTrue:
             mock_client.__aenter__.return_value = mock_client
             mock_client.__aexit__.return_value = None
             mock_client.get.return_value = {"data": article_data}
-            mock_client.delete.return_value = {"success": True}
+            mock_client.delete.return_value = load_note_response("delete_note.json")
             mock_client_cls.return_value = mock_client
 
             result = await delete_draft(session, "n1234567890ab", confirm=True)
@@ -144,7 +144,7 @@ class TestDeleteDraftConfirmTrue:
             mock_client.__aenter__.return_value = mock_client
             mock_client.__aexit__.return_value = None
             mock_client.get.return_value = {"data": article_data}
-            mock_client.delete.return_value = {"success": True}
+            mock_client.delete.return_value = load_note_response("delete_note.json")
             mock_client_cls.return_value = mock_client
 
             result = await delete_draft(session, "n9876543210dc", confirm=True)
@@ -460,7 +460,7 @@ class TestDeleteAllDraftsConfirmTrue:
             mock_client.__aenter__.return_value = mock_client
             mock_client.__aexit__.return_value = None
             mock_client.get.side_effect = create_paginated_get_side_effect(drafts)
-            mock_client.delete.return_value = {"success": True}
+            mock_client.delete.return_value = load_note_response("delete_note.json")
             mock_client_cls.return_value = mock_client
 
             result = await delete_all_drafts(session, confirm=True)
@@ -548,14 +548,14 @@ class TestDeleteAllDraftsPartialFailure:
             mock_client.get.side_effect = create_paginated_get_side_effect(drafts)
 
             # First and third succeed, second fails
-            def delete_side_effect(path: str) -> dict[str, bool]:
+            def delete_side_effect(path: str) -> dict[str, Any]:
                 if "n2222222222bb" in path:
                     raise NoteAPIError(
                         code=ErrorCode.API_ERROR,
                         message="削除に失敗しました",
                         details={"status_code": 500},
                     )
-                return {"success": True}
+                return load_note_response("delete_note.json")
 
             mock_client.delete.side_effect = delete_side_effect
             mock_client_cls.return_value = mock_client
@@ -693,7 +693,7 @@ def _patch_list_pages(mock_client_cls: Any, pages: list[dict[str, Any]]) -> Asyn
     mock_client.__aenter__.return_value = mock_client
     mock_client.__aexit__.return_value = None
     mock_client.get.side_effect = pages
-    mock_client.delete.return_value = {"success": True}
+    mock_client.delete.return_value = load_note_response("delete_note.json")
     mock_client_cls.return_value = mock_client
     return mock_client
 
@@ -801,11 +801,11 @@ def _mock_client_deleting(
 
 
 def _failing_on(failures: dict[str, BaseException]) -> Any:
-    def side_effect(path: str) -> dict[str, bool]:
+    def side_effect(path: str) -> dict[str, Any]:
         for key, error in failures.items():
             if key in path:
                 raise error
-        return {"success": True}
+        return load_note_response("delete_note.json")
 
     return side_effect
 
@@ -1039,3 +1039,51 @@ class TestDeletesOnlyDrafts:
                 await delete_draft(create_mock_session(), recorded["data"]["key"], confirm=True)
 
         mock_client.delete.assert_not_called()
+
+
+# Made for these tests: only result true is recorded (delete_note.json)
+_UNSUCCESSFUL_RESPONSES = [
+    pytest.param({"data": {"result": False}}, "result が false", id="false"),
+    pytest.param({"data": {}}, "data.result", id="no result"),
+    pytest.param({"data": {"result": "true"}}, "data.result", id="not a boolean"),
+]
+
+
+class TestDeletionResult:
+    """Issue #470: a draft is reported as deleted only when note.com answers result true."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("response", "expected"), _UNSUCCESSFUL_RESPONSES)
+    async def test_single_deletion_raises(self, response: dict[str, Any], expected: str) -> None:
+        with patch_api_client() as mock_client_cls:
+            mock_client = AsyncMock()
+            mock_client.__aenter__.return_value = mock_client
+            mock_client.__aexit__.return_value = None
+            mock_client.get.return_value = {"data": create_mock_article_data()}
+            mock_client.delete.return_value = response
+            mock_client_cls.return_value = mock_client
+
+            with pytest.raises(NoteAPIError) as exc_info:
+                await delete_draft(create_mock_session(), "n1234567890ab", confirm=True)
+
+        assert exc_info.value.code == ErrorCode.API_ERROR
+        assert "下書きの削除" in exc_info.value.message
+        assert expected in exc_info.value.message
+
+    @pytest.mark.asyncio
+    async def test_bulk_deletion_collects_it_and_goes_on(self) -> None:
+        drafts = [
+            create_mock_draft_article("111", "n1111111111aa", "一つ目"),
+            create_mock_draft_article("222", "n2222222222bb", "二つ目"),
+        ]
+        with patch_api_client() as mock_client_cls:
+            mock_client_cls.return_value = _mock_client_deleting(
+                drafts, [{"data": {"result": False}}, load_note_response("delete_note.json")]
+            )
+
+            result = await delete_all_drafts(create_mock_session(), confirm=True)
+
+        assert isinstance(result, BulkDeleteResult)
+        assert result.success is False
+        assert [failed.article_key for failed in result.failed_articles] == ["n1111111111aa"]
+        assert [deleted.article_key for deleted in result.deleted_articles] == ["n2222222222bb"]

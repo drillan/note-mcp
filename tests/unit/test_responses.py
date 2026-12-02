@@ -36,11 +36,11 @@ from pydantic import BaseModel
 
 from note_mcp.api.responses import (
     AccessTokenResponse,
+    ActionResultResponse,
     AttachmentUploadResponse,
     CreateNoteResponse,
     CurrentUserResponse,
     DraftDetailResponse,
-    DraftSaveResponse,
     ExternalEmbedResponse,
     EyecatchUploadResponse,
     NoteDetailResponse,
@@ -133,7 +133,7 @@ class TestParseResponse:
 
     def test_missing_data_wrapper_is_reported(self) -> None:
         with pytest.raises(NoteAPIError) as exc_info:
-            parse_response(DraftSaveResponse, {}, OPERATION)
+            parse_response(ActionResultResponse, {}, OPERATION)
 
         assert exc_info.value.details["fields"] == ["data"]
 
@@ -148,20 +148,20 @@ class TestParseResponse:
     def test_unknown_fields_are_ignored(self) -> None:
         body = _with(_fixture("draft_save.json"), ("data", "field_added_by_note_com"), {"a": 1})
 
-        result = parse_response(DraftSaveResponse, body, OPERATION)
+        result = parse_response(ActionResultResponse, body, OPERATION)
 
         assert result.data.result is True
 
     def test_non_object_body_is_rejected(self) -> None:
         with pytest.raises(NoteAPIError) as exc_info:
-            parse_response(DraftSaveResponse, ["unexpected"], OPERATION)
+            parse_response(ActionResultResponse, ["unexpected"], OPERATION)
 
         assert OPERATION in exc_info.value.message
 
 
 class TestRaiseForNoteError:
-    def test_recorded_delete_body_passes(self) -> None:
-        raise_for_note_error(_fixture("delete_note.json"), OPERATION)
+    def test_recorded_create_body_passes(self) -> None:
+        raise_for_note_error(_fixture("create_note.json"), OPERATION)
 
     def test_error_body_raises(self) -> None:
         with pytest.raises(NoteAPIError) as exc_info:
@@ -184,7 +184,8 @@ _REQUIRED_ITEMS: list[tuple[type[BaseModel], str, tuple[str | int, ...]]] = [
     (DraftDetailResponse, "note_detail_draft_true_deleted.json", ("data", "embedded_contents")),
     (CreateNoteResponse, "create_note.json", ("data", "id")),
     (CreateNoteResponse, "create_note.json", ("data", "key")),
-    (DraftSaveResponse, "draft_save.json", ("data", "result")),
+    (ActionResultResponse, "draft_save.json", ("data", "result")),
+    (ActionResultResponse, "delete_note.json", ("data", "result")),
     (NoteListResponse, "note_list.json", ("data", "notes")),
     (NoteListResponse, "note_list.json", ("data", "totalCount")),
     (NoteListResponse, "note_list.json", ("data", "isLastPage")),
