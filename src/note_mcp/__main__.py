@@ -7,9 +7,12 @@ Investigator mode (stdio):
     uv run python -m note_mcp --investigator
     Or set INVESTIGATOR_MODE=1 environment variable
 
-Investigator mode (HTTP for remote access):
-    uv run python -m note_mcp --investigator --http --port 9000
-    This exposes MCP tools via HTTP transport for Claude Code on host.
+HTTP transport (also with --investigator):
+    uv run python -m note_mcp --http --port 9000
+    Listens on 127.0.0.1 unless --host is given. There is no authentication,
+    so anyone who can reach the port can use the tools. The Host and Origin
+    headers are always checked (Issue #309); `fastmcp run` does not do this
+    by default.
 
 Run through main(), SIGTERM and SIGINT (Ctrl-C) close the browser and the
 capture session before the process ends by the same signal (Issue #363, #369);
@@ -32,6 +35,8 @@ from anyio.abc import TaskStatus
 from note_mcp.utils.cleanup import CloseStep, close_all
 
 logger = logging.getLogger(__name__)
+
+DEFAULT_HTTP_HOST = "127.0.0.1"
 
 
 async def _close_on_signal(
@@ -100,13 +105,18 @@ def main() -> None:
     parser.add_argument(
         "--http",
         action="store_true",
-        help="Use HTTP transport instead of stdio (for remote access)",
+        help="Use HTTP transport instead of stdio",
     )
     parser.add_argument(
         "--host",
         type=str,
-        default="0.0.0.0",
-        help="Host to bind HTTP server (default: 0.0.0.0)",
+        default=DEFAULT_HTTP_HOST,
+        help=(
+            "Host to bind HTTP server (default: %(default)s). "
+            "There is no authentication: with a non-loopback address, any machine that can reach the port "
+            "can create, edit and publish articles and delete drafts with the saved session, "
+            "and the Host check does not prevent it"
+        ),
     )
     parser.add_argument(
         "--port",
@@ -125,10 +135,19 @@ def main() -> None:
     run_server: Callable[[], Awaitable[None]]
     if args.http:
         # stateless_http=True to avoid session ID management issues
-        # when the server is restarted (e.g., container restart).
+        # when the server is restarted while a client stays connected.
         # Application-level session state (CaptureSessionManager) is
         # independent of HTTP transport session management.
-        run_server = partial(mcp.run_async, transport="http", host=args.host, port=args.port, stateless_http=True)
+        # host_origin_protection is not "auto", which skips the Host check when
+        # listening on a non-loopback address, where DNS rebinding works too.
+        run_server = partial(
+            mcp.run_async,
+            transport="http",
+            host=args.host,
+            port=args.port,
+            stateless_http=True,
+            host_origin_protection=True,
+        )
     else:
         run_server = mcp.run_async
     anyio.run(_serve, run_server, exit_close_steps)
