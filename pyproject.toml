@@ -21,6 +21,7 @@ dependencies = [
     "pydantic>=2.14.4",
     "pyyaml>=6.0.4",
     "httpx2>=2.17.0",
+    "regex>=2026.11.15",
 ]
 
 [dependency-groups]
@@ -34,6 +35,7 @@ dev = [
     "ruff>=0.17.6",
     "typer>=0.29.3",
     "types-pyyaml>=6.0.12.20261122",
+    "types-regex>=2026.11.15.20261116",
 ]
 docs = [
     "myst-parser>=5.2.0",

@@ -17,6 +17,7 @@ from note_mcp.api.embeds import (
     generate_embed_html,
     get_embed_service,
 )
+from note_mcp.utils.cjk_emphasis import tokenize_emphasis
 
 # Block notations: a whole source line starting at column 0, matched by the
 # markdown-it block rule _block_notation (Issue #330).
@@ -550,6 +551,8 @@ def _render_line_break(
 def _create_markdown_parser() -> MarkdownIt:
     """CommonMark parser with strikethrough, line breaks as <br>, the [TOC] and alignment notations and embed lines."""
     md = MarkdownIt().enable("strikethrough")
+    # "**" next to CJK characters and punctuation opens and closes (Issue #263, #169); "~~" keeps CommonMark's rule
+    md.inline.ruler.at("emphasis", tokenize_emphasis)
     md.add_render_rule("softbreak", _render_line_break)
     md.add_render_rule("hardbreak", _render_line_break)
     # Before lheading, so a notation or embed line followed by "===" is not a setext heading
