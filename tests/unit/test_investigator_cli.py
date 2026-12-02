@@ -1,4 +1,4 @@
-"""Tests for the investigator CLI's analyze and export commands (Issue #301, #394).
+"""Tests for the investigator CLI's analyze and export commands (Issue #301, #394, #401).
 
 subprocess.run is patched, so no mitmdump is started. export reads a capture
 file written from mitmproxy's test helpers.
@@ -14,12 +14,41 @@ import pytest
 from typer.testing import CliRunner
 
 from note_mcp.investigator.cli import app
-from note_mcp.investigator.filters import domain_filter_expression
+from note_mcp.investigator.filters import domain_filter_expression, method_filter_expression
 from tests.mitmdump import SET_FLAG, analyze_command, set_option_names, write_flows
 
 NO_MATCH_MESSAGE = "No matching requests found."
 # The detail level analyze asks for with --body: bodies are printed without being cut
 FULL_DETAIL = "flow_detail=4"
+# Two flows as mitmdump prints them at the default flow_detail (request + response line each)
+TWO_FLOWS_DEFAULT = (
+    "127.0.0.1:22: GET http://note.com:22/note.com-GET\n"
+    "           << 200 OK 26b\n"
+    "127.0.0.1:22: POST http://example.org:22/example.org-POST\n"
+    "           << 200 OK 30b\n"
+)
+# The same two flows with headers and bodies (flow_detail=4); the body of the GET holds "citation"
+TWO_FLOWS_WITH_BODY = (
+    "127.0.0.1:22: GET http://note.com:22/note.com-GET\n"
+    "    header: qvalue\n"
+    "\n"
+    "    request-body-with-citation\n"
+    "\n"
+    " << 200 OK 26b\n"
+    "    header-response: svalue\n"
+    "\n"
+    "    response-body/note.com-GET\n"
+    "\n"
+    "127.0.0.1:22: POST http://example.org:22/example.org-POST\n"
+    "    header: qvalue\n"
+    "\n"
+    "    request-body/example.org-POST\n"
+    "\n"
+    " << 200 OK 30b\n"
+    "    header-response: svalue\n"
+    "\n"
+    "    response-body/example.org-POST\n"
+)
 
 
 @pytest.fixture
@@ -37,7 +66,8 @@ class TestAnalyzeFilter:
         cmd, result = analyze_command([str(capture_file), "--domain", "api.note.com", "--method", "post"])
 
         assert result.exit_code == 0
-        index = cmd.index(f"dumper_filter={domain_filter_expression('api.note.com')} & ~m POST")
+        joined = f"{domain_filter_expression('api.note.com')} & {method_filter_expression('post')}"
+        index = cmd.index(f"dumper_filter={joined}")
         assert cmd[index - 1] == SET_FLAG
         assert set_option_names(cmd) == ["dumper_filter"]
 
@@ -50,7 +80,7 @@ class TestAnalyzeFilter:
     def test_method_only(self, capture_file: Path) -> None:
         cmd, _ = analyze_command([str(capture_file), "--method", "get"])
 
-        assert "dumper_filter=~m GET" in cmd
+        assert f"dumper_filter={method_filter_expression('get')}" in cmd
         assert set_option_names(cmd) == ["dumper_filter"]
 
     def test_no_filter_sets_no_option(self, capture_file: Path) -> None:
@@ -97,14 +127,14 @@ class TestAnalyzeMitmdumpFailure:
 
     def test_non_zero_exit_reports_exit_code_and_stderr(self, capture_file: Path) -> None:
         _, result = analyze_command(
-            [str(capture_file), "--method", "(("],
-            stderr="mitmdump: Invalid filter expression: '~m (('\n",
+            [str(capture_file)],
+            stderr="mitmdump: failed to read flows\n",
             returncode=1,
         )
 
         assert result.exit_code == 1
         assert "exit code 1" in result.stderr
-        assert "Invalid filter expression: '~m (('" in result.stderr
+        assert "failed to read flows" in result.stderr
         assert NO_MATCH_MESSAGE not in result.output
 
     def test_zero_exit_without_output_is_no_match(self, capture_file: Path) -> None:
@@ -112,6 +142,46 @@ class TestAnalyzeMitmdumpFailure:
 
         assert result.exit_code == 0
         assert NO_MATCH_MESSAGE in result.output
+
+
+class TestAnalyzeFlowCountAndPattern:
+    """Found N counts flows, and --pattern keeps whole flows (Issue #401)."""
+
+    def test_found_counts_flows_not_output_lines(self, capture_file: Path) -> None:
+        _, result = analyze_command([str(capture_file)], stdout=TWO_FLOWS_DEFAULT)
+
+        assert result.exit_code == 0
+        assert "Found 2 matching request(s):" in result.stdout
+        assert result.stdout.count("http://") == 2
+
+    def test_found_counts_flows_when_bodies_are_shown(self, capture_file: Path) -> None:
+        _, result = analyze_command([str(capture_file), "--body"], stdout=TWO_FLOWS_WITH_BODY)
+
+        assert result.exit_code == 0
+        assert "Found 2 matching request(s):" in result.stdout
+
+    def test_pattern_keeps_the_whole_flow_including_body_lines(self, capture_file: Path) -> None:
+        _, result = analyze_command(
+            [str(capture_file), "--pattern", "citation", "--body"],
+            stdout=TWO_FLOWS_WITH_BODY,
+        )
+
+        assert result.exit_code == 0
+        assert "Found 1 matching request(s):" in result.stdout
+        assert "GET http://note.com:22/note.com-GET" in result.stdout
+        assert "request-body-with-citation" in result.stdout
+        assert "response-body/note.com-GET" in result.stdout
+        assert "header: qvalue" in result.stdout
+        assert "example.org" not in result.stdout
+
+    def test_pattern_with_no_match_is_no_match(self, capture_file: Path) -> None:
+        _, result = analyze_command(
+            [str(capture_file), "--pattern", "does-not-appear"],
+            stdout=TWO_FLOWS_DEFAULT,
+        )
+
+        assert result.exit_code == 0
+        assert NO_MATCH_MESSAGE in result.stdout
 
 
 class TestExportDomain:

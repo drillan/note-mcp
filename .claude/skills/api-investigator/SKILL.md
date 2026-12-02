@@ -196,14 +196,14 @@ uv run python -m note_mcp.investigator analyze auth.flow --pattern "login\|sessi
 |-----------|--------|------|
 | `--pattern` | `-p` | 正規表現パターンで検索 |
 | `--domain` | `-d` | ホスト名に文字列がそのまま含まれるフローだけを表示 |
-| `--method` | `-m` | メソッドが `~m <METHOD>` に一致するフローだけを表示 |
+| `--method` | `-m` | メソッドがその文字列そのものに一致するフローだけを表示（大文字・小文字は区別しない） |
 | `--body` | `-b` | リクエスト/レスポンスのヘッダーとボディを、切らずに表示（mitmdump の `flow_detail=4`） |
 
-`--domain` と `--method` は ` & ` でつないで mitmdump の `dumper_filter` に渡します（両方を指定すると、両方に一致するフローだけを表示）。`--domain` は capture・analyze・export で同じ規則です。ホスト名（または `Host` ヘッダー）に文字列がそのまま含まれるフローに一致し、大文字・小文字は区別しません。`.` などの記号はその文字として扱います（`api.note.com` は `apixnotexcom` に一致しません）。値は正規表現の記号を逃がしてから mitmproxy のフィルター式 `~d "<逃がした値>"` にします。`--method` の値は逃がさずに `~m` に入れます。
+`--domain` と `--method` は ` & ` でつないで mitmdump の `dumper_filter` に渡します（両方を指定すると、両方に一致するフローだけを表示）。`--domain` は capture・analyze・export で同じ規則です。ホスト名（または `Host` ヘッダー）に文字列がそのまま含まれるフローに一致し、大文字・小文字は区別しません。`.` などの記号はその文字として扱います（`api.note.com` は `apixnotexcom` に一致しません）。値は正規表現の記号を逃がしてから mitmproxy のフィルター式 `~d "<逃がした値>"` にします。`--method` も同じ逃がし方で `~m "<逃がした値>"` にします（大文字にしてから逃がす。`((` や `GET|POST` はその文字列そのものにだけ一致し、不正な式にはなりません）。
 
-mitmdump は capture と同じく `uv run mitmdump` で起動します。mitmdump が 0 以外の終了コードで終わったとき（不正なフィルター式、仮想環境に mitmdump が無いときの `uv run` の `error: Failed to spawn: mitmdump` など）は、`❌ mitmdump failed reading <ファイル> (exit code <終了コード>): <stderr>` を表示して終了コード 1 で終わります。`uv` 自体が無いときは `❌ uv not found. Install uv first.` を表示して終了コード 1 で終わります。
+mitmdump は capture と同じく `uv run mitmdump` で起動します。mitmdump が 0 以外の終了コードで終わったとき（仮想環境に mitmdump が無いときの `uv run` の `error: Failed to spawn: mitmdump` など）は、`❌ mitmdump failed reading <ファイル> (exit code <終了コード>): <stderr>` を表示して終了コード 1 で終わります。`uv` 自体が無いときは `❌ uv not found. Install uv first.` を表示して終了コード 1 で終わります。
 
-`Found N matching request(s)` の N はフローの数ではなく、mitmdump の出力の行数です。`--pattern` は出力を 1 行ずつ照らすので、`--body` と併用すると、パターンに一致しないヘッダーやボディの行は表示されません。
+`Found N matching request(s)` の N はフローの数です。mitmdump の出力を、行頭が空白でないリクエスト行から始まるブロックに分けて数えます。`--pattern` もフロー単位で照らし、一致したフローのヘッダーやボディの行はすべて残します（`--body` と併用しても消えません）。
 
 ### export コマンド
 

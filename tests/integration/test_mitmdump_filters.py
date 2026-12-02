@@ -1,4 +1,4 @@
-"""The filters api-investigator gives mitmdump are options the installed mitmproxy knows and applies (Issue #301).
+"""The filters api-investigator gives mitmdump are options the installed mitmproxy knows and applies (Issue #301, #401).
 
 mitmdump is run only with `--options` and with `-r` on a capture file the test
 writes from mitmproxy's test helpers. No proxy is started, nothing is written
@@ -7,6 +7,7 @@ with `-w` and no traffic is recorded.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -26,6 +27,7 @@ from tests.mitmdump import (
 # A request line of `mitmdump -r ... --set flow_detail=1` for a flow written by write_flows
 REQUEST_LINE_MARK = "http://"
 NO_MATCH_MESSAGE = "No matching requests found."
+FOUND_COUNT = re.compile(r"Found (\d+) matching request\(s\):")
 
 
 @pytest.fixture(scope="module")
@@ -96,17 +98,20 @@ class TestAnalyzeReadsCaptureFile:
         assert result.exit_code == 0, result.output
         assert NO_MATCH_MESSAGE in result.stdout
 
+    def test_method_with_filter_syntax_characters(self, capture_file: Path) -> None:
+        result = run_analyze([str(capture_file), "--method", "(("])
+
+        assert result.exit_code == 0, result.output
+        assert NO_MATCH_MESSAGE in result.stdout
+
     def test_no_filter_shows_every_flow(self, capture_file: Path) -> None:
         result = run_analyze([str(capture_file)])
 
         assert result.exit_code == 0, result.output
         assert len(_request_lines(result.stdout)) == len(FLOWS)
-
-    def test_invalid_filter_is_an_error(self, capture_file: Path) -> None:
-        result = run_analyze([str(capture_file), "--method", "(("])
-
-        assert result.exit_code == 1
-        assert "Invalid filter expression" in result.stderr
+        found = FOUND_COUNT.search(result.stdout)
+        assert found is not None
+        assert found.group(1) == str(len(FLOWS))
 
 
 class TestAnalyzeBody:
@@ -126,3 +131,29 @@ class TestAnalyzeBody:
 
         assert result.exit_code == 0, result.output
         assert RESPONSE_BODY_FORMAT.format(path="/api.note.com-GET") not in result.stdout
+
+    def test_body_found_count_is_the_flow_count(self, capture_file: Path) -> None:
+        result = run_analyze([str(capture_file), "--domain", "api.note.com", "--body"])
+
+        assert result.exit_code == 0, result.output
+        found = FOUND_COUNT.search(result.stdout)
+        assert found is not None
+        assert found.group(1) == "1"
+        assert result.stdout.count(REQUEST_LINE_MARK) >= 1
+
+
+class TestAnalyzePatternWithBody:
+    """--pattern keeps whole flows, so --body lines that do not match stay (Issue #401)."""
+
+    def test_pattern_matching_the_body_keeps_headers_and_request_line(self, capture_file: Path) -> None:
+        body = RESPONSE_BODY_FORMAT.format(path="/api.note.com-GET")
+        result = run_analyze([str(capture_file), "--pattern", re.escape(body), "--body"])
+
+        assert result.exit_code == 0, result.output
+        found = FOUND_COUNT.search(result.stdout)
+        assert found is not None
+        assert found.group(1) == "1"
+        assert "GET http://api.note.com:" in result.stdout
+        assert REQUEST_BODY_FORMAT.format(path="/api.note.com-GET") in result.stdout
+        assert body in result.stdout
+        assert RESPONSE_BODY_FORMAT.format(path="/note.com-GET") not in result.stdout

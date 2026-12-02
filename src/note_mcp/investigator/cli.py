@@ -14,7 +14,7 @@ from typing import Annotated
 
 import typer
 
-from note_mcp.investigator.filters import domain_filter_expression
+from note_mcp.investigator.filters import domain_filter_expression, method_filter_expression
 
 # mitmdump's flow_detail that prints request and response bodies without cutting them
 FULL_FLOW_DETAIL = 4
@@ -23,6 +23,33 @@ app = typer.Typer(
     name="investigator",
     help="note.com API investigation tool - capture and analyze HTTP traffic",
 )
+
+
+def split_mitmdump_flows(stdout: str) -> list[str]:
+    """Split mitmdump stdout into one multi-line string per HTTP flow.
+
+    mitmdump starts each flow on a non-empty line that does not begin with
+    whitespace (the request summary). Indented lines that follow are the
+    response summary and, with a higher flow_detail, headers and bodies.
+    """
+    flows: list[str] = []
+    current: list[str] = []
+    for line in stdout.splitlines():
+        if line and not line[0].isspace():
+            if current:
+                flows.append("\n".join(current))
+            current = [line]
+        elif current:
+            current.append(line)
+    if current:
+        flows.append("\n".join(current))
+    return flows
+
+
+def filter_flows_by_pattern(flows: list[str], pattern: str) -> list[str]:
+    """Keep flows whose text matches the regex (case-insensitive), whole flow kept."""
+    regex = re.compile(pattern, re.IGNORECASE)
+    return [flow for flow in flows if regex.search(flow)]
 
 
 @app.command()
@@ -183,7 +210,7 @@ def analyze(
     if domain:
         filters.append(domain_filter_expression(domain))
     if method:
-        filters.append(f"~m {method.upper()}")
+        filters.append(method_filter_expression(method))
 
     # Use uv run, as the capture and get_traffic do, to run mitmdump within the project's virtual environment
     cmd = ["uv", "run", "mitmdump", "-n", "-r", str(file)]
@@ -213,24 +240,18 @@ def analyze(
         )
         raise typer.Exit(1)
 
-    output_lines = result.stdout.strip().split("\n") if result.stdout else []
-
+    # Count and filter by flow, not by output line (Issue #401)
+    flows = split_mitmdump_flows(result.stdout or "")
     if pattern:
-        # Filter lines by pattern
-        regex = re.compile(pattern, re.IGNORECASE)
-        matched_lines: list[str] = []
-        for line in output_lines:
-            if regex.search(line):
-                matched_lines.append(line)
-        output_lines = matched_lines
+        flows = filter_flows_by_pattern(flows, pattern)
 
-    if not output_lines or (len(output_lines) == 1 and not output_lines[0]):
+    if not flows:
         typer.echo("No matching requests found.")
         return
 
-    typer.echo(f"Found {len(output_lines)} matching request(s):\n")
-    for line in output_lines:
-        typer.echo(line)
+    typer.echo(f"Found {len(flows)} matching request(s):\n")
+    for flow in flows:
+        typer.echo(flow)
 
     if result.stderr:
         typer.echo(f"\n⚠️  Warnings: {result.stderr}", err=True)
