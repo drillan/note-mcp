@@ -344,6 +344,7 @@ class LoginError(Exception):
 
 # Delete operation error messages (T020)
 DELETE_ERROR_PUBLISHED_ARTICLE = "公開済み記事は削除できません。下書きのみ削除可能です。"
+DELETE_ERROR_NOT_DRAFT = "下書き以外の記事は削除できません（ステータス: {status}）。"
 DELETE_ERROR_NO_ACCESS = "この記事へのアクセス権がありません。"
 DELETE_ERROR_NOT_FOUND = "記事が見つかりません。キー: {article_key}"
 DELETE_CONFIRM_REQUIRED = "削除を実行するには confirm=True を指定してください。"

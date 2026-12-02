@@ -7,7 +7,8 @@ from unittest.mock import AsyncMock
 import httpx2
 import pytest
 
-from note_mcp.api.deletion import DELETE_ALL_DRAFTS_MAX_PAGES, delete_all_drafts, delete_draft
+from note_mcp.api.deletion import delete_all_drafts, delete_draft
+from note_mcp.api.listing import NOTE_LIST_MAX_PAGES
 from note_mcp.models import (
     ArticleStatus,
     BulkDeletePreview,
@@ -19,6 +20,7 @@ from note_mcp.models import (
     Session,
 )
 from tests.api_patch import patch_api_client
+from tests.fixtures import load_note_response
 
 
 def create_mock_session() -> Session:
@@ -745,7 +747,7 @@ class TestDeleteAllDraftsLastPage:
             create_mock_article_list_response(
                 [create_mock_draft_article(str(n), f"n{n:012d}", f"下書き{n}")], is_last_page=False
             )
-            for n in range(1, DELETE_ALL_DRAFTS_MAX_PAGES + 1)
+            for n in range(1, NOTE_LIST_MAX_PAGES + 1)
         ]
 
         with patch_api_client() as mock_client_cls:
@@ -755,13 +757,13 @@ class TestDeleteAllDraftsLastPage:
                 await delete_all_drafts(create_mock_session(), confirm=confirm)
 
         mock_client.delete.assert_not_called()
-        assert mock_client.get.call_count == DELETE_ALL_DRAFTS_MAX_PAGES
+        assert mock_client.get.call_count == NOTE_LIST_MAX_PAGES
         assert exc_info.value.code == ErrorCode.API_ERROR
-        assert f"{DELETE_ALL_DRAFTS_MAX_PAGES}ページ" in exc_info.value.message
+        assert f"{NOTE_LIST_MAX_PAGES}ページ" in exc_info.value.message
         assert "削除は行っていません" in exc_info.value.message
         assert exc_info.value.details == {
-            "max_pages": DELETE_ALL_DRAFTS_MAX_PAGES,
-            "listed_count": DELETE_ALL_DRAFTS_MAX_PAGES,
+            "max_pages": NOTE_LIST_MAX_PAGES,
+            "listed_count": NOTE_LIST_MAX_PAGES,
         }
 
     @pytest.mark.asyncio
@@ -912,3 +914,128 @@ class TestDeleteAllDraftsInterrupted:
                 await delete_all_drafts(create_mock_session(), confirm=True)
 
         assert mock_client.delete.call_count == 2
+
+
+class TestDeletesOnlyDrafts:
+    """Issue #465: no DELETE is sent for an article whose status is not draft.
+
+    The mixed lists are made by hand after what was measured on the dev account
+    (2026-12-02): publish_status filters nothing, and a published article with
+    unpublished edits has the status "published" and the edits in noteDraft.
+    """
+
+    @staticmethod
+    def _mixed_pages() -> list[dict[str, Any]]:
+        def note(number: int, status: str, draft_title: str | None = None) -> dict[str, Any]:
+            return {
+                "id": number,
+                "key": f"n{number:012d}",
+                "name": f"記事{number}",
+                "status": status,
+                "noteDraft": {"name": draft_title} if draft_title else None,
+            }
+
+        return [
+            create_mock_article_list_response(
+                [note(1, "published"), note(2, "draft", "変更後2"), note(3, "published", "変更後3")],
+                total_count=6,
+                is_last_page=False,
+            ),
+            create_mock_article_list_response(
+                [note(4, "private"), note(5, "deleted"), note(6, "draft")], total_count=6
+            ),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_bulk_deletion_skips_other_statuses(self) -> None:
+        with patch_api_client() as mock_client_cls:
+            mock_client = _patch_list_pages(mock_client_cls, self._mixed_pages())
+
+            result = await delete_all_drafts(create_mock_session(), confirm=True)
+
+        assert [call.args[0] for call in mock_client.delete.call_args_list] == [
+            "/v1/notes/n/n000000000002",
+            "/v1/notes/n/n000000000006",
+        ]
+        assert isinstance(result, BulkDeleteResult)
+        assert (result.total_count, result.deleted_count, result.failed_count) == (2, 2, 0)
+
+    @pytest.mark.asyncio
+    async def test_preview_shows_the_same_targets_with_the_draft_title(self) -> None:
+        with patch_api_client() as mock_client_cls:
+            mock_client = _patch_list_pages(mock_client_cls, self._mixed_pages())
+
+            result = await delete_all_drafts(create_mock_session(), confirm=False)
+
+        mock_client.delete.assert_not_called()
+        assert isinstance(result, BulkDeletePreview)
+        assert result.total_count == 2
+        # noteDraft.name first, as note_list_articles (Issue #319)
+        assert [(a.article_key, a.title) for a in result.articles] == [
+            ("n000000000002", "変更後2"),
+            ("n000000000006", "記事6"),
+        ]
+        assert result.message == (
+            "2件の下書き記事を削除しますか？公開済みの記事は対象外です。confirm=True を指定して再度呼び出してください。"
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("confirm", [False, True])
+    async def test_only_published_articles_means_nothing_to_delete(self, confirm: bool) -> None:
+        page = create_mock_article_list_response(
+            [{"id": 1, "key": "n000000000001", "name": "公開中", "status": "published"}]
+        )
+        with patch_api_client() as mock_client_cls:
+            mock_client = _patch_list_pages(mock_client_cls, [page])
+
+            result = await delete_all_drafts(create_mock_session(), confirm=confirm)
+
+        mock_client.delete.assert_not_called()
+        assert result.total_count == 0
+        assert result.message == "削除対象の下書きがありません。"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("confirm", [False, True])
+    async def test_unknown_status_stops_before_any_deletion(self, confirm: bool) -> None:
+        page = create_mock_article_list_response(
+            [
+                create_mock_draft_article("1", "n000000000001", "下書き"),
+                {"id": 2, "key": "n000000000002", "name": "未知", "status": "reserved"},
+            ]
+        )
+        with patch_api_client() as mock_client_cls:
+            mock_client = _patch_list_pages(mock_client_cls, [page])
+
+            with pytest.raises(NoteAPIError) as exc_info:
+                await delete_all_drafts(create_mock_session(), confirm=confirm)
+
+        mock_client.delete.assert_not_called()
+        assert "data.notes.1.status" in exc_info.value.message
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("confirm", [False, True])
+    async def test_single_deletion_refuses_a_private_article(self, confirm: bool) -> None:
+        # Made by hand: whether note.com returns "private" for an article was not measured
+        with patch_api_client() as mock_client_cls:
+            mock_client = _patch_list_pages(mock_client_cls, [])
+            mock_client.get.side_effect = None
+            mock_client.get.return_value = {"data": create_mock_article_data(status="private")}
+
+            with pytest.raises(NoteAPIError) as exc_info:
+                await delete_draft(create_mock_session(), "n1234567890ab", confirm=confirm)
+
+        mock_client.delete.assert_not_called()
+        assert exc_info.value.code == ErrorCode.API_ERROR
+        assert exc_info.value.message == "下書き以外の記事は削除できません（ステータス: private）。"
+        assert exc_info.value.details == {"article_key": "n1234567890ab", "status": "private"}
+
+    @pytest.mark.asyncio
+    async def test_single_deletion_refuses_a_published_article_with_edits(self) -> None:
+        recorded = load_note_response("note_detail_published_draft_edits.json")
+        with patch_api_client() as mock_client_cls:
+            mock_client = _patch_list_pages(mock_client_cls, [recorded])
+
+            with pytest.raises(NoteAPIError):
+                await delete_draft(create_mock_session(), recorded["data"]["key"], confirm=True)
+
+        mock_client.delete.assert_not_called()

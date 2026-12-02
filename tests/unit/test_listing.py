@@ -1,14 +1,20 @@
-"""Unit tests for listing articles (api/listing.py)."""
+"""Unit tests for listing articles (api/listing.py).
+
+The list responses here are made for the tests, not recorded. They mix drafts and
+published articles whatever is asked for, because note.com did so for every
+publish_status on the dev account (2026-12-02, Issue #465).
+"""
 
 from __future__ import annotations
 
 import time
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
 
 from note_mcp.api.listing import list_articles
-from note_mcp.models import ArticleStatus, Session
+from note_mcp.models import ArticleListResult, ArticleStatus, ErrorCode, NoteAPIError, Session
 from tests.api_patch import patch_api_client
 
 
@@ -23,125 +29,141 @@ def create_mock_session() -> Session:
     )
 
 
+def _note(number: int, status: str = "draft") -> dict[str, Any]:
+    return {"id": number, "key": f"n{number:012d}", "name": f"記事{number}", "status": status}
+
+
+def _client(pages: list[list[dict[str, Any]]]) -> AsyncMock:
+    """Return a client answering each page number with its notes, and an empty last page beyond them."""
+    total = sum(len(notes) for notes in pages)
+
+    def get(path: str, params: dict[str, Any]) -> dict[str, Any]:
+        page = params["page"]
+        notes = pages[page - 1] if page <= len(pages) else []
+        return {"data": {"notes": notes, "totalCount": total, "isLastPage": page >= len(pages)}}
+
+    client = AsyncMock()
+    client.__aenter__.return_value = client
+    client.__aexit__.return_value = None
+    client.get.side_effect = get
+    return client
+
+
+async def _list(client: AsyncMock, **kwargs: Any) -> ArticleListResult:
+    with patch_api_client() as mock_client_class:
+        mock_client_class.return_value = client
+        return await list_articles(create_mock_session(), **kwargs)
+
+
+async def _walk(client: AsyncMock, **kwargs: Any) -> list[ArticleListResult]:
+    """Follow has_more from page 1, as the tool's output tells its caller to."""
+    results = [await _list(client, page=1, **kwargs)]
+    while results[-1].has_more:
+        assert len(results) < 50, "has_more never became False"
+        results.append(await _list(client, page=len(results) + 1, **kwargs))
+    return results
+
+
+def _ids(results: list[ArticleListResult]) -> list[int]:
+    return [int(article.id) for result in results for article in result.articles]
+
+
+@pytest.mark.asyncio
 class TestListArticles:
-    """Tests for list_articles function."""
+    async def test_lists_every_status_without_filter(self) -> None:
+        result = await _list(_client([[_note(1, "published"), _note(2)]]))
 
-    @pytest.mark.asyncio
-    async def test_list_articles_success(self) -> None:
-        """Test successful article listing."""
-        session = create_mock_session()
+        assert [(a.id, a.title, a.status) for a in result.articles] == [
+            ("1", "記事1", ArticleStatus.PUBLISHED),
+            ("2", "記事2", ArticleStatus.DRAFT),
+        ]
+        assert (result.total, result.page, result.has_more) == (2, 1, False)
 
-        # Mock response matches /v2/note_list/contents API structure
-        mock_response = {
-            "data": {
-                "notes": [
-                    {
-                        "id": "123",
-                        "key": "n123",
-                        "name": "Article 1",
-                        "status": "published",
-                        "createdAt": "2024-01-01T00:00:00Z",
-                        "updatedAt": "2024-01-02T00:00:00Z",
-                        "noteUrl": "https://note.com/testuser/n/n123",
-                    },
-                    {
-                        "id": "456",
-                        "key": "n456",
-                        "name": "Article 2",
-                        "status": "draft",
-                        "createdAt": "2024-01-03T00:00:00Z",
-                        "updatedAt": "2024-01-04T00:00:00Z",
-                        "noteUrl": "https://note.com/testuser/n/n456",
-                    },
-                ],
-                "totalCount": 2,
-                "isLastPage": True,
-            }
-        }
+    @pytest.mark.parametrize(
+        ("status", "expected"),
+        [(ArticleStatus.DRAFT, [1, 3]), (ArticleStatus.PUBLISHED, [2, 4])],
+    )
+    async def test_status_filters_a_mixed_response(self, status: ArticleStatus, expected: list[int]) -> None:
+        # 4 is a published article with unpublished edits, which keeps its status (measured)
+        edited = {**_note(4, "published"), "noteDraft": {"name": "変更後"}}
+        client = _client([[_note(1), _note(2, "published"), _note(3), edited]])
 
-        with patch_api_client() as mock_client_class:
-            mock_client = AsyncMock()
-            mock_client_class.return_value = mock_client
-            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-            mock_client.__aexit__ = AsyncMock(return_value=False)
-            mock_client.get = AsyncMock(return_value=mock_response)
+        result = await _list(client, status=status)
 
-            result = await list_articles(session)
+        assert _ids([result]) == expected
+        assert result.total == len(expected)
+        assert result.has_more is False
 
-            assert len(result.articles) == 2
-            assert result.total == 2
-            assert result.articles[0].id == "123"
-            assert result.articles[0].title == "Article 1"
-            assert result.articles[1].id == "456"
-            assert result.articles[1].status == ArticleStatus.DRAFT
 
-    @pytest.mark.asyncio
-    async def test_list_articles_with_status_filter(self) -> None:
-        """Test listing articles with status filter."""
-        session = create_mock_session()
+@pytest.mark.asyncio
+class TestListArticlesPaging:
+    """Issue #465: following the pages gives every matching article exactly once."""
 
-        # Mock response matches /v2/note_list/contents API structure
-        mock_response = {
-            "data": {
-                "notes": [
-                    {
-                        "id": "123",
-                        "key": "n123",
-                        "name": "Draft Article",
-                        "status": "draft",
-                        "createdAt": "2024-01-01T00:00:00Z",
-                        "updatedAt": "2024-01-02T00:00:00Z",
-                    }
-                ],
-                "totalCount": 1,
-                "isLastPage": True,
-            }
-        }
+    @pytest.mark.parametrize("limit", [1, 3, 10])
+    async def test_one_long_page_of_note_com(self, limit: int) -> None:
+        # 12 articles came in one page of note.com (measured)
+        client = _client([[_note(n) for n in range(1, 13)]])
 
-        with patch_api_client() as mock_client_class:
-            mock_client = AsyncMock()
-            mock_client_class.return_value = mock_client
-            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-            mock_client.__aexit__ = AsyncMock(return_value=False)
-            mock_client.get = AsyncMock(return_value=mock_response)
+        results = await _walk(client, limit=limit)
 
-            result = await list_articles(session, status=ArticleStatus.DRAFT)
+        assert _ids(results) == list(range(1, 13))
+        assert {result.total for result in results} == {12}
+        assert len(results) == -(-12 // limit)
 
-            assert len(result.articles) == 1
-            assert result.articles[0].status == ArticleStatus.DRAFT
+    async def test_filtered_across_several_pages_of_note_com(self) -> None:
+        notes = [_note(n, "published" if n % 3 == 0 else "draft") for n in range(1, 31)]
+        client = _client([notes[:7], notes[7:20], notes[20:]])
 
-    @pytest.mark.asyncio
-    async def test_list_articles_pagination(self) -> None:
-        """Test listing articles with pagination."""
-        session = create_mock_session()
+        results = await _walk(client, status=ArticleStatus.DRAFT, limit=4)
 
-        # Mock response matches /v2/note_list/contents API structure
-        mock_response = {
-            "data": {
-                "notes": [
-                    {
-                        "id": "789",
-                        "key": "n789",
-                        "name": "Page 2 Article",
-                        "status": "published",
-                        "createdAt": "2024-01-01T00:00:00Z",
-                        "updatedAt": "2024-01-02T00:00:00Z",
-                    }
-                ],
-                "totalCount": 11,
-                "isLastPage": False,
-            }
-        }
+        assert _ids(results) == [n for n in range(1, 31) if n % 3]
+        assert {result.total for result in results} == {20}
+        # 20 is a multiple of 4: the last full page is the last
+        assert len(results) == 5
 
-        with patch_api_client() as mock_client_class:
-            mock_client = AsyncMock()
-            mock_client_class.return_value = mock_client
-            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-            mock_client.__aexit__ = AsyncMock(return_value=False)
-            mock_client.get = AsyncMock(return_value=mock_response)
+    async def test_page_beyond_the_last_is_empty(self) -> None:
+        result = await _list(_client([[_note(1)]]), page=2)
 
-            result = await list_articles(session, page=2, limit=10)
+        assert (result.articles, result.total, result.page, result.has_more) == ([], 1, 2, False)
 
-            assert result.page == 2
-            assert result.has_more is True
-            assert result.total == 11
+
+@pytest.mark.asyncio
+class TestListArticlesInvalidInput:
+    @pytest.mark.parametrize(
+        "arguments", [{"limit": 0}, {"limit": -1}, {"limit": 11}, {"page": 0}, {"page": -1}], ids=str
+    )
+    async def test_out_of_range_is_rejected_before_any_request(self, arguments: dict[str, int]) -> None:
+        client = _client([[_note(1)]])
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _list(client, **arguments)
+
+        assert exc_info.value.code == ErrorCode.INVALID_INPUT
+        assert exc_info.value.details == arguments
+        client.get.assert_not_called()
+
+
+@pytest.mark.asyncio
+class TestListArticlesUnfinishedList:
+    """The rules of Issue #307 hold for the list as for the bulk deletion."""
+
+    async def test_empty_page_not_marked_last_raises(self) -> None:
+        client = _client([[_note(1)], [], [_note(2)]])
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _list(client)
+
+        assert exc_info.value.code == ErrorCode.API_ERROR
+        assert exc_info.value.details == {"page": 2, "listed_count": 1}
+        assert "削除" not in exc_info.value.message
+
+    async def test_more_than_the_maximum_of_pages_raises(self) -> None:
+        client = _client([[_note(n)] for n in range(1, 102)])
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _list(client)
+
+        assert exc_info.value.code == ErrorCode.API_ERROR
+        assert exc_info.value.details == {"max_pages": 100, "listed_count": 100}
+        assert client.get.call_count == 100
+        assert "削除" not in exc_info.value.message
