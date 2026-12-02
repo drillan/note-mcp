@@ -1,7 +1,7 @@
 """Tests for E2E cleanup helper functions.
 
-Tests for the delete_draft_with_retry helper and preview_page_context
-with cleanup_article parameter.
+Tests that the delete_draft_with_retry helper deletes a draft, and that
+opening and closing the preview with preview_page_context keeps the article.
 
 Issue #200: E2E tests were not cleaning up created articles.
 """
@@ -13,7 +13,7 @@ import pytest_asyncio
 
 from note_mcp.api.articles import create_draft, get_article
 from note_mcp.api.deletion import delete_draft
-from note_mcp.models import Article, ArticleInput, NoteAPIError, Session
+from note_mcp.models import Article, ArticleInput, ErrorCode, NoteAPIError, Session
 from tests.e2e.helpers import preview_page_context
 from tests.e2e.helpers.cleanup import delete_draft_with_retry
 from tests.e2e.helpers.titles import e2e_title
@@ -49,9 +49,10 @@ class TestDeleteDraftWithRetry:
             # Act
             await delete_draft_with_retry(real_session, test_article)
 
-            # Assert: Article should no longer exist
-            with pytest.raises(NoteAPIError):
+            # Assert: Article should no longer exist (a 403 or 5xx is a NoteAPIError too)
+            with pytest.raises(NoteAPIError) as exc_info:
                 await get_article(real_session, test_article)
+            assert exc_info.value.code == ErrorCode.ARTICLE_NOT_FOUND
         except BaseException:
             # Not Exception: pytest.raises fails with a BaseException (Issue #435).
             # Not delete_draft_with_retry: it is what failed
@@ -67,49 +68,16 @@ class TestDeleteDraftWithRetry:
         await delete_draft_with_retry(real_session, "n_nonexistent_key")
 
 
-class TestPreviewPageContextWithCleanup:
-    """Tests for preview_page_context with cleanup_article parameter."""
+class TestPreviewPageContext:
+    """Tests for preview_page_context."""
 
-    async def test_preview_page_context_cleanup_article(
-        self,
-        real_session: Session,
-    ) -> None:
-        """preview_page_context with cleanup_article=True deletes article."""
-        # Create test article
-        title = e2e_title("Preview Cleanup Test")
-        article_input = ArticleInput(
-            title=title,
-            body="# Test\n\nCleanup test content.",
-        )
-        article = await create_draft(real_session, article_input)
-        article_key = article.key
-
-        try:
-            # Act: Use preview_page_context with cleanup
-            async with preview_page_context(
-                real_session,
-                article_key,
-                cleanup_article=True,
-            ) as preview_page:
-                # Verify preview page loaded
-                assert preview_page is not None
-
-            # Assert: Article should be deleted after context exit
-            with pytest.raises(NoteAPIError):
-                await get_article(real_session, article_key)
-        except BaseException:
-            # Not Exception: pytest.raises fails with a BaseException (Issue #435).
-            # Not finally: on success the context has already deleted the draft
-            await delete_draft_with_retry(real_session, article_key)
-            raise
-
-    async def test_preview_page_context_no_cleanup_by_default(
+    async def test_preview_page_context_keeps_article(
         self,
         real_session: Session,
         draft_article: Article,  # Use fixture for auto-cleanup
     ) -> None:
-        """preview_page_context does not delete article by default."""
-        # Act: Use preview_page_context without cleanup_article
+        """The article still exists after the preview is opened and closed."""
+        # Act: Open and close the preview
         async with preview_page_context(
             real_session,
             draft_article.key,
