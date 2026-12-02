@@ -11,19 +11,15 @@ from __future__ import annotations
 import json
 import logging
 import os
-import tempfile
 from pathlib import Path
 
 from note_mcp.models import ErrorCode, NoteAPIError, Session
-from note_mcp.utils.cleanup import close_noting_failure
+from note_mcp.utils.private_file import replace_with_private_file
 
 logger = logging.getLogger(__name__)
 
 # Default session filename
 SESSION_FILENAME = "session.json"
-
-# The session file holds unencrypted login cookies, so only its owner may use it
-SESSION_FILE_MODE = 0o600
 
 # Mode of a data directory created by save
 DATA_DIR_MODE = 0o700
@@ -108,19 +104,9 @@ class FileBasedSessionManager:
         self.data_dir.mkdir(mode=DATA_DIR_MODE, parents=True, exist_ok=True)
 
         session_data = session.model_dump()
-        # Not written into the existing file: whoever opened it while it was readable
-        # by others could read the new cookies even after its mode is narrowed
-        fd, temp_name = tempfile.mkstemp(prefix=f"{SESSION_FILENAME}.", dir=self.data_dir)
-        temp_file = Path(temp_name)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                # mkstemp's 0o600 is not enough: the umask can take bits away from it
-                os.fchmod(f.fileno(), SESSION_FILE_MODE)
-                json.dump(session_data, f, ensure_ascii=False, indent=2)
-            temp_file.replace(self.session_file)
-        except BaseException as e:
-            close_noting_failure(f"Removing the temporary session file {temp_file}", temp_file.unlink, e)
-            raise
+        # The session file holds unencrypted login cookies
+        with replace_with_private_file(self.session_file) as f:
+            json.dump(session_data, f, ensure_ascii=False, indent=2)
 
         logger.debug(f"Session saved to {self.session_file}")
 

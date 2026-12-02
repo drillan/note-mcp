@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from collections.abc import Generator
 from pathlib import Path
@@ -190,8 +191,8 @@ class TestProxyHost:
     def test_proxy_host_is_loopback(self) -> None:
         assert PROXY_HOST == "127.0.0.1"
 
-    def test_mitmdump_listens_on_proxy_host(self) -> None:
-        cmd = proxy_start_command(None)
+    def test_mitmdump_listens_on_proxy_host(self, tmp_path: Path) -> None:
+        cmd = proxy_start_command(None, tmp_path / "capture.flow")
 
         index = cmd.index(f"listen_host={PROXY_HOST}")
         assert cmd[index - 1] == SET_FLAG
@@ -561,6 +562,33 @@ def log_handle() -> MagicMock:
 class TestProxyStart:
     """ProxyManager.start waits until mitmdump accepts connections, and says why it did not."""
 
+    @pytest.fixture(autouse=True)
+    def _in_tmp_path(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        """Keep the capture file start creates out of the repository."""
+        monkeypatch.chdir(tmp_path)
+
+    def test_capture_file_failure_raises_without_starting_mitmdump(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        output = tmp_path / "capture.flow"
+        output.write_bytes(b"old")
+
+        def fchmod(fd: int, mode: int) -> None:
+            raise PermissionError("denied")
+
+        monkeypatch.setattr(os, "fchmod", fchmod)
+        with (
+            patch(f"{CORE}.subprocess.Popen") as popen,
+            patch(f"{CORE}._port_accepts_connections", return_value=False),
+            pytest.raises(RuntimeError, match="denied") as exc_info,
+        ):
+            ProxyManager(port=8080).start(output)
+
+        assert str(output) in str(exc_info.value)
+        popen.assert_not_called()
+        assert list(tmp_path.iterdir()) == [output]
+        assert output.read_bytes() == b"old"
+
     def test_returns_once_port_accepts_connections(self, log_handle: MagicMock) -> None:
         proxy = ProxyManager(port=8080)
         process = MagicMock()
@@ -612,6 +640,7 @@ class TestProxyStart:
         popen.assert_not_called()
         temporary_file.assert_not_called()
         assert proxy.process is None
+        assert not Path("capture.flow").exists()
 
     def test_exited_process_raises_with_exit_code_and_stderr(self, log_handle: MagicMock) -> None:
         proxy = ProxyManager(port=8080)
@@ -701,15 +730,15 @@ class TestProxyStart:
 class TestProxyStartFilter:
     """The domain filter limits which flows mitmdump writes to the capture file."""
 
-    def test_domain_filter_is_the_save_stream_filter(self) -> None:
-        cmd = proxy_start_command("note.com")
+    def test_domain_filter_is_the_save_stream_filter(self, tmp_path: Path) -> None:
+        cmd = proxy_start_command("note.com", tmp_path / "capture.flow")
 
         index = cmd.index(f"save_stream_filter={domain_filter_expression('note.com')}")
         assert cmd[index - 1] == SET_FLAG
         assert set_option_names(cmd) == ["listen_host", "flow_detail", "save_stream_filter"]
 
-    def test_no_domain_filter_sets_no_filter(self) -> None:
-        cmd = proxy_start_command(None)
+    def test_no_domain_filter_sets_no_filter(self, tmp_path: Path) -> None:
+        cmd = proxy_start_command(None, tmp_path / "capture.flow")
 
         assert set_option_names(cmd) == ["listen_host", "flow_detail"]
 

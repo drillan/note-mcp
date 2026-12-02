@@ -1,4 +1,4 @@
-"""Tests for the investigator CLI's analyze and export commands (Issue #301, #394, #401).
+"""Tests for the investigator CLI's analyze and export commands (Issue #301, #394, #401, #440).
 
 analyze and export read capture files written from mitmproxy's test helpers. No
 mitmdump is started and no traffic is recorded.
@@ -7,6 +7,8 @@ mitmdump is started and no traffic is recorded.
 from __future__ import annotations
 
 import json
+import os
+import stat
 from collections.abc import Sequence
 from pathlib import Path
 from unittest.mock import patch
@@ -303,3 +305,66 @@ class TestExportDomain:
 
     def test_ignores_case(self, tmp_path: Path) -> None:
         assert self._exported_paths(tmp_path, "API.NOTE.COM") == ["api.note.com-GET"]
+
+
+class TestExportUnreadableFile:
+    """export reports an unreadable capture as analyze does, and leaves the output alone (Issue #440)."""
+
+    @pytest.mark.parametrize("existing", [False, True])
+    @pytest.mark.parametrize("kind", ["garbage", "cut", "directory"])
+    def test_is_an_error_and_writes_nothing(
+        self, tmp_path: Path, capture_file: Path, kind: str, existing: bool
+    ) -> None:
+        path = capture_file
+        if kind == "garbage":
+            path.write_bytes(b"not a flow file")
+        elif kind == "cut":
+            path.write_bytes(path.read_bytes()[:-50])
+        else:
+            path = tmp_path / "directory"
+            path.mkdir()
+        output = tmp_path / "out.json"
+        if existing:
+            output.write_text("old", encoding="utf-8")
+
+        result = CliRunner().invoke(app, ["export", str(path), "--output", str(output)])
+
+        assert result.exit_code == 1
+        assert isinstance(result.exception, SystemExit)
+        assert f"❌ Failed reading {path}: " in result.stderr
+        assert "Exported" not in result.output
+        if existing:
+            assert output.read_text(encoding="utf-8") == "old"
+        else:
+            assert not output.exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="checks POSIX modes")
+class TestExportMode:
+    """The exported JSON holds headers such as cookies, so only its owner may use it (Issue #440)."""
+
+    @pytest.mark.parametrize("existing", [False, True])
+    def test_json_is_600(self, tmp_path: Path, capture_file: Path, existing: bool) -> None:
+        output = tmp_path / "out.json"
+        if existing:
+            output.write_text("old", encoding="utf-8")
+            output.chmod(0o644)
+
+        result = CliRunner().invoke(app, ["export", str(capture_file), "--output", str(output)])
+
+        assert result.exit_code == 0, result.output
+        assert stat.S_IMODE(output.stat().st_mode) == 0o600
+        assert len(json.loads(output.read_text(encoding="utf-8"))) == len(FLOWS)
+
+    def test_mode_failure_is_raised(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capture_file: Path) -> None:
+        output = tmp_path / "out.json"
+
+        def fchmod(fd: int, mode: int) -> None:
+            raise PermissionError("denied")
+
+        monkeypatch.setattr(os, "fchmod", fchmod)
+
+        result = CliRunner().invoke(app, ["export", str(capture_file), "--output", str(output)])
+
+        assert isinstance(result.exception, PermissionError)
+        assert not output.exists()

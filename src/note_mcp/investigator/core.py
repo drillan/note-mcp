@@ -13,6 +13,7 @@ import os
 import re
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 from dataclasses import dataclass, field
@@ -23,6 +24,7 @@ from note_mcp.auth.file_session import DATA_DIR_ENV
 from note_mcp.auth.session import USE_FILE_SESSION_ENV
 from note_mcp.investigator.filters import domain_filter_expression
 from note_mcp.utils.cleanup import CloseStep, close_all, close_noting_failure
+from note_mcp.utils.private_file import replace_with_private_file
 
 if TYPE_CHECKING:
     from playwright.async_api import Browser, BrowserContext, Page, Playwright
@@ -44,6 +46,15 @@ APP_DATA_DIR_ENV: str = "APP_DATA_DIR"
 # The address mitmdump listens on, the port check connects to and the browser uses as its proxy.
 # Loopback only: on every interface, other machines on the LAN could use the proxy (Issue #405)
 PROXY_HOST: str = "127.0.0.1"
+
+# Environment variable and value giving `mitmdump -r` a terminal so wide that it never cuts a URL
+# (with flow_detail=1 it cuts at max(width - 25, 50) characters)
+TERMINAL_WIDTH_ENV: str = "COLUMNS"
+UNCUT_TERMINAL_WIDTH: int = sys.maxsize
+
+# The part of a request line mitmdump prints after the client's address: "GET https://note.com/ HTTP/2.0".
+# The version is left out for HTTP/1, and the URL may contain spaces
+_REQUEST_PART = re.compile(r"(\S+) (.+?)(?: HTTP/\S+)?")
 
 
 def require_file_session() -> None:
@@ -128,17 +139,22 @@ class ProxyManager:
     def start(self, output: Path, domain_filter: str | None = None) -> None:
         """Start mitmproxy in dump mode and wait until it accepts connections.
 
+        The capture file is created empty with mode 600 before mitmdump is
+        started, replacing an existing file: the traffic holds login cookies.
+
         Args:
-            output: Path to save captured traffic
+            output: Path to save captured traffic, taken as it is (mitmdump's
+                "+", "~" and strftime notations are not interpreted)
             domain_filter: Optional domain (e.g., "note.com"); only flows whose host
                 contains it as is, ignoring case, are written to output
                 (see filters.domain_filter_expression)
 
         Raises:
             RuntimeError: If the port already accepts connections before
-                mitmdump is started, if mitmdump exits while starting (the
-                message has its exit code and stderr), or if it does not
-                accept connections within PROXY_START_TIMEOUT_SEC.
+                mitmdump is started, if the capture file cannot be created with
+                mode 600, if mitmdump exits while starting (the message has its
+                exit code and stderr), or if it does not accept connections
+                within PROXY_START_TIMEOUT_SEC.
         """
         # Without this check a process already listening on the port would pass the readiness check below
         if _port_accepts_connections(self.port):
@@ -148,6 +164,14 @@ class ProxyManager:
             raise RuntimeError(msg)
 
         self.output_file = output
+        try:
+            output.parent.mkdir(parents=True, exist_ok=True)
+            # mitmdump truncates an existing -w file and keeps its mode, but creates a new one with the umask's
+            with replace_with_private_file(output):
+                pass
+        except OSError as e:
+            msg = f"Could not create the capture file {output}: {e}"
+            raise RuntimeError(msg) from e
 
         # Use uv run to execute mitmdump within the project's virtual environment
         cmd = [
@@ -162,7 +186,9 @@ class ProxyManager:
             "--set",
             "flow_detail=3",
             "-w",
-            str(output),
+            # mitmdump reads a leading "+" as append, a leading "~" as the home directory and "%" as strftime;
+            # an absolute path with "%%" names the file created above and no other
+            str(output.absolute()).replace("%", "%%"),
         ]
 
         # save_stream_filter limits the flows written by -w; a name mitmdump does not know is dropped silently
@@ -532,10 +558,10 @@ class CaptureSession:
         """Get captured traffic as list of request/response pairs.
 
         Args:
-            pattern: Optional regex pattern to filter URLs
+            pattern: Optional regex pattern to filter URLs, searched in the whole URL
 
         Returns:
-            List of traffic entries with method, url, status, etc.
+            List of traffic entries with method, url (never cut), status, etc.
             Empty only when the capture holds no matching traffic.
 
         Raises:
@@ -546,7 +572,7 @@ class CaptureSession:
         if not flow_file:
             raise RuntimeError("Session not started")
         if not flow_file.exists():
-            # mitmdump opens its -w file when it starts, so a started session always has one
+            # ProxyManager.start creates the file, so a started session always has one
             raise RuntimeError(f"Capture file not found: {flow_file}")
 
         try:
@@ -566,6 +592,8 @@ class CaptureSession:
                 capture_output=True,
                 text=True,
                 timeout=MITMDUMP_READ_TIMEOUT_SEC,
+                # Not flow_detail=2, which prints whole URLs but also headers, whose lines can look like a flow's
+                env={**os.environ, TERMINAL_WIDTH_ENV: str(UNCUT_TERMINAL_WIDTH)},
             )
         except subprocess.TimeoutExpired as e:
             msg = f"mitmdump timed out after {MITMDUMP_READ_TIMEOUT_SEC} seconds reading {flow_file}"
@@ -591,11 +619,9 @@ class CaptureSession:
                 # Parse request line
                 parts = line.split(": ", 1)
                 if len(parts) >= 2:
-                    request_part = parts[1]
-                    req_parts = request_part.split()
-                    if len(req_parts) >= 2:
-                        method = req_parts[0]
-                        url = req_parts[1]
+                    request_match = _REQUEST_PART.fullmatch(parts[1])
+                    if request_match:
+                        method, url = request_match.groups()
 
                         # Apply pattern filter
                         if pattern and not re.search(pattern, url):

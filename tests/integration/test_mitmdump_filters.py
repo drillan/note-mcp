@@ -53,8 +53,8 @@ def _request_paths(output: str) -> list[str]:
 class TestOptionNamesAreKnown:
     """mitmdump silently drops a `--set` name it does not know, so each name is checked against its list."""
 
-    def test_capture_command(self, known_options: set[str]) -> None:
-        names = set_option_names(proxy_start_command("note.com"))
+    def test_capture_command(self, known_options: set[str], tmp_path: Path) -> None:
+        names = set_option_names(proxy_start_command("note.com", tmp_path / "capture.flow"))
 
         assert "listen_host" in names
         assert set(names) <= known_options
@@ -68,10 +68,10 @@ class TestCaptureListensOnLoopback:
     and mitmproxy's servers take `mode.listen_host(options.listen_host)`.
     """
 
-    def test_mode_takes_listen_host(self) -> None:
+    def test_mode_takes_listen_host(self, tmp_path: Path) -> None:
         from mitmproxy.proxy.mode_specs import ProxyMode
 
-        cmd = proxy_start_command(None)
+        cmd = proxy_start_command(None, tmp_path / "capture.flow")
         mode = ProxyMode.parse(cmd[cmd.index("--mode") + 1])
         values = dict(cmd[index + 1].split("=", 1) for index, element in enumerate(cmd) if element == SET_FLAG)
 

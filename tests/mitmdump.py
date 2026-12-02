@@ -96,14 +96,15 @@ def mitmdump_option_names() -> set[str]:
     return names
 
 
-def proxy_start_command(domain_filter: str | None) -> list[str]:
+def proxy_start_command(domain_filter: str | None, output: Path) -> list[str]:
     """Return the command line ProxyManager.start passes to Popen.
 
     Popen, the port check and the stderr file are patched, so no mitmdump is
-    started and no port is opened.
+    started and no port is opened. The empty capture file is created.
 
     Args:
         domain_filter: The domain filter given to ProxyManager.start.
+        output: The capture file given to ProxyManager.start.
 
     Returns:
         The command line.
@@ -115,7 +116,7 @@ def proxy_start_command(domain_filter: str | None) -> list[str]:
         patch(f"{_CORE}.subprocess.Popen", return_value=process) as popen,
         patch(f"{_CORE}._port_accepts_connections", side_effect=[False, True]),
     ):
-        ProxyManager(port=PROXY_PORT).start(Path("capture.flow"), domain_filter)
+        ProxyManager(port=PROXY_PORT).start(output, domain_filter)
     cmd: list[str] = popen.call_args.args[0]
     return cmd
 
