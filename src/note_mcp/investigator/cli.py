@@ -15,6 +15,7 @@ from typing import Annotated
 import typer
 
 from note_mcp.investigator.filters import domain_filter_expression
+from note_mcp.utils.private_file import replace_with_private_file
 
 # mitmproxy's flow_detail that prints headers and whole bodies; 3 would cut bodies after content_view_lines_cutoff lines
 FULL_FLOW_DETAIL = 4
@@ -198,8 +199,7 @@ def analyze(
     try:
         texts = asyncio.run(_flow_texts(file, domain=domain, method=method, show_body=show_body))
     except (OSError, FlowReadException) as e:
-        typer.echo(f"❌ Failed reading {file}: {e}", err=True)
-        raise typer.Exit(1) from e
+        raise _read_failure_exit(file, e) from e
 
     if regex is not None:
         texts = [text for text in texts if regex.search(text)]
@@ -211,6 +211,20 @@ def analyze(
     typer.echo(f"Found {len(texts)} matching request(s):\n")
     for text in texts:
         typer.echo(text, nl=False)
+
+
+def _read_failure_exit(file: Path, error: Exception) -> typer.Exit:
+    """Print why a capture file could not be read and return the exit to raise.
+
+    Args:
+        file: The capture file.
+        error: The failure.
+
+    Returns:
+        The exit with code 1.
+    """
+    typer.echo(f"❌ Failed reading {file}: {error}", err=True)
+    return typer.Exit(1)
 
 
 async def _flow_texts(file: Path, *, domain: str | None, method: str | None, show_body: bool) -> list[str]:
@@ -316,6 +330,7 @@ def export(
     try:
         from mitmproxy import flowfilter
         from mitmproxy import io as mio
+        from mitmproxy.exceptions import FlowReadException
         from mitmproxy.http import HTTPFlow
     except ImportError:
         typer.echo("❌ mitmproxy not installed. Run: uv sync --group dev", err=True)
@@ -327,36 +342,41 @@ def export(
     # The same expression as the capture and analyze, so --domain keeps the same flows everywhere
     flow_filter = flowfilter.parse(domain_filter_expression(domain)) if domain else None
 
-    with open(file, "rb") as f:
-        reader = mio.FlowReader(f)
-        for flow in reader.stream():
-            if not isinstance(flow, HTTPFlow):
-                continue
+    try:
+        with file.open("rb") as f:
+            flows = list(mio.FlowReader(f).stream())
+    except (OSError, FlowReadException) as e:
+        raise _read_failure_exit(file, e) from e
 
-            # Apply domain filter
-            if flow_filter is not None and not flowfilter.match(flow_filter, flow):
-                continue
+    for flow in flows:
+        if not isinstance(flow, HTTPFlow):
+            continue
 
-            flow_data: dict[str, object] = {
-                "request": {
-                    "method": flow.request.method,
-                    "url": flow.request.url,
-                    "headers": dict(flow.request.headers),
-                    "body": flow.request.get_text(strict=False),
-                },
+        # Apply domain filter
+        if flow_filter is not None and not flowfilter.match(flow_filter, flow):
+            continue
+
+        flow_data: dict[str, object] = {
+            "request": {
+                "method": flow.request.method,
+                "url": flow.request.url,
+                "headers": dict(flow.request.headers),
+                "body": flow.request.get_text(strict=False),
+            },
+        }
+
+        if flow.response:
+            flow_data["response"] = {
+                "status_code": flow.response.status_code,
+                "headers": dict(flow.response.headers),
+                "body": flow.response.get_text(strict=False),
             }
 
-            if flow.response:
-                flow_data["response"] = {
-                    "status_code": flow.response.status_code,
-                    "headers": dict(flow.response.headers),
-                    "body": flow.response.get_text(strict=False),
-                }
+        flows_data.append(flow_data)
 
-            flows_data.append(flow_data)
-
-    with open(output, "w", encoding="utf-8") as f:
-        json.dump(flows_data, f, indent=2, ensure_ascii=False)
+    # Headers hold login cookies, so only the owner may read the file
+    with replace_with_private_file(output) as out:
+        json.dump(flows_data, out, indent=2, ensure_ascii=False)
 
     typer.echo(f"✅ Exported {len(flows_data)} request(s) to: {output}")
 

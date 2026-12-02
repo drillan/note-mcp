@@ -25,7 +25,8 @@ src/note_mcp/
 │   ├── file_parser.py # Markdownファイル解析（フロントマター・ローカル画像）
 │   ├── html_to_markdown.py # HTML→Markdown変換
 │   ├── markdown.py    # Markdown共通処理
-│   └── markdown_to_html.py # Markdown→HTML変換
+│   ├── markdown_to_html.py # Markdown→HTML変換
+│   └── private_file.py # 権限 600 のファイルへの置き換え（セッション・キャプチャ・export の JSON）
 └── investigator/      # API調査ツール
     ├── __main__.py    # CLIエントリーポイント
     ├── cli.py         # CLIコマンド定義

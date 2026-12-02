@@ -201,6 +201,8 @@ uv run python -m note_mcp.investigator analyze auth.flow --pattern "login|sessio
 | `--domain` | `-d` | なし | ホスト名に文字列がそのまま含まれるフローだけを保存（mitmdump の `save_stream_filter`、一致の規則は下の analyze を参照） |
 | `--no-session` | - | `False` | セッション復元を無効化 |
 
+出力ファイルには cookie が入るので、umask にかかわらず 600 で作ります。同じ名前のファイルは新しいファイルに置き換えます。`--output` は文字どおりのパスとして扱い、mitmdump の `-w` の記法（先頭の `+` の追記、`~`、`%` の日時）は使えません。
+
 ### analyze コマンド
 
 | オプション | 短縮形 | 説明 |
@@ -226,6 +228,8 @@ analyze は mitmdump を起動せず、mitmproxy の Python API でファイル�
 |-----------|--------|-----------|------|
 | `--output` | `-o` | `traffic.json` | 出力JSONファイル |
 | `--domain` | `-d` | なし | ホスト名に文字列がそのまま含まれるフローだけを書き出す（analyze と同じ規則で、mitmproxy のフィルターで判定） |
+
+JSON はヘッダーを全部含むので、umask にかかわらず 600 で保存します。同じディレクトリの一時ファイル（`<出力ファイル名>.` で始まる名前、権限 600）に書いてから置き換えるので、`/dev/stdout` は指定できません。キャプチャのファイルを読めないときや途中で壊れているときは、analyze と同じく `❌ Failed reading <ファイル>: <理由>` を表示して終了コード 1 で終わり、JSON は書きません（既にあるファイルも変えません）。
 
 ## MCPツール（AI自律調査用）
 
@@ -417,7 +421,7 @@ investigator_get_traffic(pattern: str | None = None) -> str
 |-----------|-----|-----------|------|
 | pattern | str | None | URLパターンでフィルタ（正規表現） |
 
-**戻り値**: トラフィック一覧（JSON形式）
+**戻り値**: トラフィック一覧（JSON形式）。`url` は切らず、`pattern` は URL 全体から探す（大文字・小文字を区別）。キャプチャの途中で末尾のフローが書きかけなら `Error: mitmdump failed reading ...` を返すので、もう一度呼ぶ
 
 #### investigator_analyze
 
@@ -519,7 +523,7 @@ investigator_export(output_path: str) -> str
 
 - キーリングは読まず、ファイルのセッションだけを使う（`USE_FILE_SESSION=1`、`NOTE_MCP_DATA_DIR` に `session.json`）。開発用アカウントのセッションを指す
 - `NOTE_MCP_DATA_DIR` にセッションのファイルが無ければ、ログインしていない状態で始まる
-- キャプチャは `APP_DATA_DIR` に `capture_<UNIX 時刻>.flow` として保存。`APP_DATA_DIR` が未設定または空なら `investigator_start_capture` はエラーを返す
+- キャプチャは `APP_DATA_DIR` に `capture_<UNIX 時刻>.flow` として、権限 600 で保存。`APP_DATA_DIR` が未設定または空なら `investigator_start_capture` はエラーを返す
 
 #### ネットワーク
 
