@@ -136,6 +136,8 @@ _STANDALONE_EMBED_URL_IN_HTML_PATTERN = re.compile(
     r'(?<!<li>)<p\s+name="[^"]+"\s+id="[^"]+">(\s*)(https?://\S+?)(\s*)</p>',
     re.IGNORECASE,
 )
+# Splits HTML at blockquote tags, keeping the tags, to tell the depth of each part
+_BLOCKQUOTE_TAG_SPLIT_PATTERN = re.compile(r"(</?blockquote\b[^>]*>)", re.IGNORECASE)
 
 
 def _convert_standalone_embed_urls(html: str) -> str:
@@ -144,6 +146,10 @@ def _convert_standalone_embed_urls(html: str) -> str:
     Detects standalone URLs (URLs that are alone in a paragraph) and converts
     supported embed URLs (YouTube, Twitter, note.com, GitHub Gist, GitHub Repository,
     noteマネー, Zenn.dev, Google Slides, SpeakerDeck) to figure elements.
+
+    Paragraphs inside a blockquote, at any depth, are left as text (Issue #336).
+    A lookbehind like the one for <li> is not enough there, because other
+    paragraphs may come between <blockquote> and the URL paragraph.
 
     This function should be called after markdown conversion and UUID addition,
     but before code block processing.
@@ -167,7 +173,20 @@ def _convert_standalone_embed_urls(html: str) -> str:
         # Generate embed HTML
         return generate_embed_html(url, service)
 
-    return _STANDALONE_EMBED_URL_IN_HTML_PATTERN.sub(replace_embed_url, html)
+    # Not embedded inside a blockquote: note.com's editor keeps a URL pasted
+    # in a quote as text, and an embed sent inside a quote is saved in the
+    # draft but removed from the displayed body (dev account, 2026-12-02).
+    parts: list[str] = []
+    depth = 0
+    for part in _BLOCKQUOTE_TAG_SPLIT_PATTERN.split(html):
+        if _BLOCKQUOTE_TAG_SPLIT_PATTERN.fullmatch(part):
+            depth += -1 if part.startswith("</") else 1
+            parts.append(part)
+        elif depth == 0:
+            parts.append(_STANDALONE_EMBED_URL_IN_HTML_PATTERN.sub(replace_embed_url, part))
+        else:
+            parts.append(part)
+    return "".join(parts)
 
 
 def _generate_uuid() -> str:
