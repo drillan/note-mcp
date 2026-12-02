@@ -3,6 +3,7 @@
 Tests for html_to_markdown function that converts note.com HTML format back to Markdown.
 """
 
+import html as html_lib
 import re
 
 import pytest
@@ -660,10 +661,104 @@ class TestLineBreakIsKept:
 
         markdown = html_to_markdown(html)
 
-        assert markdown == "1. a\n  b"
+        # Indent matches the width of "1. " so a second paragraph stays in the item (#415)
+        assert markdown == "1. a\n   b"
         assert _structure(markdown_to_html(markdown)) == _structure(html)
 
     def test_empty_editor_paragraph_is_dropped(self) -> None:
         html = f"<p {_attrs(1)}>D1</p><p {_attrs(2)}><br></p><p {_attrs(3)}>D2</p>"
 
         assert html_to_markdown(html) == "D1\n\nD2"
+
+
+class TestBrContinuationRoundTrip:
+    """Issue #415: lines after <br> that look like Markdown blocks stay text."""
+
+    @pytest.mark.parametrize(
+        ("html", "markdown"),
+        [
+            pytest.param(
+                f"<ul {_attrs(1)}><li><p {_attrs(2)}>a<br>- b</p></li></ul>",
+                "- a\n  \\- b",
+                id="ul-dash",
+            ),
+            pytest.param(
+                f"<ol {_attrs(1)}><li><p {_attrs(2)}>a<br>- b</p></li></ol>",
+                "1. a\n   \\- b",
+                id="ol-dash",
+            ),
+            pytest.param(
+                f"<p {_attrs(1)}>a<br>- b</p>",
+                "a\n\\- b",
+                id="paragraph-dash",
+            ),
+            pytest.param(
+                f"<p {_attrs(1)}>a<br>1. b</p>",
+                "a\n1\\. b",
+                id="paragraph-ordered",
+            ),
+            pytest.param(
+                f"<p {_attrs(1)}>a<br>> b</p>",
+                "a\n\\> b",
+                id="paragraph-blockquote",
+            ),
+            pytest.param(
+                f"<p {_attrs(1)}>a<br># b</p>",
+                "a\n\\# b",
+                id="paragraph-heading",
+            ),
+            pytest.param(
+                f"<p {_attrs(1)}>a<br>^7203</p>",
+                "a\n\\^7203",
+                id="paragraph-stock",
+            ),
+        ],
+    )
+    def test_line_after_br_that_looks_like_a_block_stays_text(self, html: str, markdown: str) -> None:
+        result = html_to_markdown(html)
+
+        assert result == markdown
+        # markdown_to_html escapes ">" as "&gt;" in text; the characters match after unescape
+        assert html_lib.unescape(_structure(markdown_to_html(result))) == html_lib.unescape(_structure(html))
+
+
+class TestOrderedListSecondParagraphRoundTrip:
+    """Issue #415: a second paragraph in an ordered item stays inside the item."""
+
+    def test_second_paragraph_uses_marker_width_indent(self) -> None:
+        html = f"<ol {_attrs(1)}><li><p {_attrs(2)}>a</p><p {_attrs(3)}>b</p></li></ol>"
+
+        markdown = html_to_markdown(html)
+
+        assert markdown == "1. a\n\n   b"
+        assert _structure(markdown_to_html(markdown)) == _structure(html)
+
+
+class TestAlignedParagraphBrRoundTrip:
+    """Issue #415: <br> inside an aligned paragraph survives the round trip."""
+
+    @pytest.mark.parametrize(
+        ("html", "markdown"),
+        [
+            pytest.param(
+                f'<p style="text-align: center" {_attrs(1)}>a<br>b</p>',
+                "->a<br>b<-",
+                id="center",
+            ),
+            pytest.param(
+                f'<p style="text-align: right" {_attrs(1)}>a<br>b</p>',
+                "->a<br>b",
+                id="right",
+            ),
+            pytest.param(
+                f'<p style="text-align: left" {_attrs(1)}>a<br>b</p>',
+                "<-a<br>b",
+                id="left",
+            ),
+        ],
+    )
+    def test_aligned_paragraph_keeps_br(self, html: str, markdown: str) -> None:
+        result = html_to_markdown(html)
+
+        assert result == markdown
+        assert _structure(markdown_to_html(result)) == _structure(html)

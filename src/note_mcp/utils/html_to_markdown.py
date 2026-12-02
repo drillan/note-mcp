@@ -120,6 +120,16 @@ _UUID_ATTR_PATTERN = re.compile(
     r'\s(?:name|id)="[a-f0-9-]{36}"',
     re.IGNORECASE,
 )
+# Keeps <br> inside alignment markers through the final tag strip (Issue #415)
+_BR_PLACEHOLDER = "__NOTE_MCP_BR__"
+# A line after <br> that markdown_to_html would read as a block (Issue #415)
+_ORDERED_LIST_START = re.compile(r"^(\d{1,9})([.)])(?=\s|$)")
+_UNORDERED_LIST_START = re.compile(r"^[-*+](?:\s|$)")
+_ATX_HEADING_START = re.compile(r"^#{1,6}(?:\s|$)")
+_FENCE_START = re.compile(r"^(`{3,}|~{3,})")
+_THEMATIC_OR_SETEXT = re.compile(r"^(?:-{3,}|=|={3,}|\*{3,})\s*$")
+_STOCK_JP_LINE = re.compile(r"^\^\d{4,5}$")
+_STOCK_US_LINE = re.compile(r"^\$[A-Z]+$")
 
 
 def _strip_fence_markers(code: str) -> str:
@@ -186,9 +196,13 @@ def _convert_text_align_paragraph(match: re.Match[str]) -> str:
         - center: ->text<-
         - right: ->text
         - left: <-text
+
+    <br> becomes a placeholder so the final tag strip does not drop it; the
+    placeholder is restored to <br> before return. markdown_to_html already
+    turns ->a<br>b<- back into the same aligned paragraph (Issue #415).
     """
     alignment = match.group(2).lower()
-    content = match.group(3).strip()
+    content = _BR_PATTERN.sub(_BR_PLACEHOLDER, match.group(3).strip())
 
     alignment_formats = {
         "center": f"->{content}<-\n\n",
@@ -231,15 +245,46 @@ def _convert_heading(match: re.Match[str]) -> str:
     return f"{'#' * level} {text}\n\n"
 
 
+def _escape_markdown_block_start(line: str) -> str:
+    """Escape a line so markdown_to_html keeps it as paragraph text (Issue #415).
+
+    A line after <br> that starts with a list marker, heading, quote, stock
+    notation or similar would otherwise become a new block.
+    """
+    if not line:
+        return line
+    if ol_match := _ORDERED_LIST_START.match(line):
+        return f"{ol_match.group(1)}\\{ol_match.group(2)}{line[ol_match.end(2) :]}"
+    if (
+        _UNORDERED_LIST_START.match(line)
+        or _ATX_HEADING_START.match(line)
+        or line.startswith(">")
+        or _FENCE_START.match(line)
+        or _THEMATIC_OR_SETEXT.match(line)
+        or _STOCK_JP_LINE.match(line)
+        or _STOCK_US_LINE.match(line)
+        or line == "[TOC]"
+        or line.startswith("->")
+        or line.startswith("<-")
+    ):
+        return f"\\{line}"
+    return line
+
+
 def _line_breaks_to_newlines(content: str, continuation_indent: str = "", strip_tags: bool = False) -> str:
     """Turn each <br> into a line break, the Markdown markdown_to_html turns back into <br> (Issue #335).
 
     Each line is stripped (after removing its tags when strip_tags) and empty
     lines are dropped; continuation_indent goes before every line after the
-    first, so a list item's lines stay inside the item.
+    first, so a list item's lines stay inside the item. Lines after the first
+    are escaped when they would start a Markdown block (Issue #415).
     """
-    lines = [(_TAG_PATTERN.sub("", line) if strip_tags else line).strip() for line in _BR_PATTERN.split(content)]
-    return ("\n" + continuation_indent).join(line for line in lines if line)
+    raw_lines = [(_TAG_PATTERN.sub("", line) if strip_tags else line).strip() for line in _BR_PATTERN.split(content)]
+    lines = [line for line in raw_lines if line]
+    if not lines:
+        return ""
+    escaped = [lines[0], *(_escape_markdown_block_start(line) for line in lines[1:])]
+    return ("\n" + continuation_indent).join(escaped)
 
 
 def _convert_paragraph(match: re.Match[str]) -> str:
@@ -382,19 +427,21 @@ def _convert_list(html_content: str, ordered: bool = False, indent_level: int = 
         own_content = li_content
         for start, end, _ in reversed(nested_lists):
             own_content = own_content[:start] + own_content[end:]
+        # Continuation indent matches the marker width so a second paragraph
+        # stays inside an ordered item (Issue #415); "- " is 2, "1. " is 3.
+        marker = f"{counter}. " if ordered else "- "
+        content_indent = indent + (" " * len(marker))
         pieces = [
-            _line_breaks_to_newlines(piece, indent + "  ", strip_tags=True)
+            _line_breaks_to_newlines(piece, content_indent, strip_tags=True)
             for piece in _PARAGRAPH_SPLIT_PATTERN.split(own_content)
         ]
-        text = ("\n\n" + indent + "  ").join(piece for piece in pieces if piece)
+        text = ("\n\n" + content_indent).join(piece for piece in pieces if piece)
 
         # Add list item
         if text:  # Only add if there's text content
+            lines.append(f"{indent}{marker}{text}")
             if ordered:
-                lines.append(f"{indent}{counter}. {text}")
                 counter += 1
-            else:
-                lines.append(f"{indent}- {text}")
 
         # Process nested lists in document order
         for start, end, nested_ordered in nested_lists:
@@ -547,6 +594,8 @@ def html_to_markdown(html_content: str) -> str:
     # 残存するHTMLタグを削除（エンティティデコード前に実行）
     # これにより、ユーザーコンテンツ内の &lt;tag&gt; が保護される
     result = _TAG_PATTERN.sub("", result)
+    # Alignment markers keep <br> so markdown_to_html can round-trip them (Issue #415)
+    result = result.replace(_BR_PLACEHOLDER, "<br>")
 
     # HTMLエンティティデコード
     result = html.unescape(result)
