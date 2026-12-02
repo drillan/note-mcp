@@ -11,6 +11,7 @@ src/note_mcp/
 ├── api/               # note.com API通信
 │   ├── client.py      # HTTPクライアント
 │   ├── articles.py    # 記事操作
+│   ├── attachments.py # ファイルの添付
 │   └── images.py      # 画像操作
 ├── auth/              # 認証・セッション管理
 │   ├── session.py     # セッションマネージャー
@@ -93,6 +94,7 @@ class NoteClient:
 | `deletion.py` | 下書きの削除 | DELETE `/v1/notes/n/{key}` |
 | `preview.py` | プレビュー用のトークンと HTML | POST `/v2/notes/{key}/access_tokens` |
 | `images.py` | 画像のアップロードと本文への挿入 | POST `/v1/image_upload/note_eyecatch`、POST `/v3/images/upload/presigned_post` |
+| `attachments.py` | ファイルのアップロードと本文への添付 | POST `/v2/attachments/upload` |
 | `embeds.py` | 埋め込みのキーの取得 | POST `/v1/embed`、GET `/v2/embed_by_external_api` |
 
 モジュールは次のものだけを import します（`api/` のモジュールどうしに循環はありません）。関数の中での import（遅延 import）で循環を避けることはしません。
@@ -103,6 +105,7 @@ class NoteClient:
 - `articles.py`: `client.py`・`responses.py` に加えて `note_ids.py`、`embeds.py`
   - `utils/markdown_to_html.py` とは互いに import します（`markdown_to_html.py` が `embeds.py` を使うため）。どちらが先に読み込まれても動くように、`articles.py` は関数ではなくモジュールを import します。`utils/__init__.py` では、サブモジュールと同じ名前の関数を公開しません
 - `publishing.py`・`images.py`: `client.py`・`responses.py` に加えて `articles.py`、`note_ids.py`
+- `attachments.py`: `client.py`・`responses.py` に加えて `articles.py`、`utils/html_to_markdown.py`
 - `deletion.py`: `client.py`・`responses.py` に加えて `listing.py`、`note_ids.py`
 
 記事キー（例: `n1234567890ab`）と数字の ID の判定は `note_ids.py` にだけ置きます。GET `/v3/notes/{key}` は記事キーしか受け付けないので、数字の ID を渡すと `INVALID_INPUT` になります。

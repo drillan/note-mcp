@@ -374,6 +374,29 @@ class PresignedPostResponse(_Contract):
     data: PresignedPost
 
 
+# --- Attachments ------------------------------------------------------------
+
+
+class AttachmentUpload(_Contract):
+    """POST /v2/attachments/upload (recorded 2026-12-02 on the dev account, Issue #462).
+
+    Every field was in each of the three recorded responses.
+    """
+
+    attachment_key: str = Field(min_length=1)
+    # For display, such as "2.14 KB"
+    size: str = Field(min_length=1)
+    filename: str = Field(min_length=1)
+    embedded_content_key: str = Field(min_length=1)
+    html_for_embed: str = Field(min_length=1)
+    # Not a Literal: another type gets an error of its own (insert_attachment)
+    type: str = Field(min_length=1)
+
+
+class AttachmentUploadResponse(_Contract):
+    data: AttachmentUpload
+
+
 # --- Embeds -----------------------------------------------------------------
 
 
@@ -415,6 +438,8 @@ class CurrentUserResponse(_Contract):
 __all__ = [
     "REQUIRED_PRESIGNED_FIELDS",
     "AccessTokenResponse",
+    "AttachmentUpload",
+    "AttachmentUploadResponse",
     "CreateNoteResponse",
     "CurrentUser",
     "CurrentUserResponse",

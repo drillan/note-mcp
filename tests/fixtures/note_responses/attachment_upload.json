@@ -1,0 +1,10 @@
+{
+  "data": {
+    "attachment_key": "00000000000000000000000000000001",
+    "size": "2.14 KB",
+    "filename": "check.pdf",
+    "embedded_content_key": "emb0000000000001",
+    "html_for_embed": "<div class=\"fude-iframe-container\"><div class=\"fude-iframe-container-attachment\"><div class=\"file-widget\"><a class=\"file-widget__link\" data-attachment-key=\"00000000000000000000000000000001\" href=\"https://note.com/api/v2/attachments/download/00000000000000000000000000000001\"><div class=\"file-widget__info\"><div class=\"file-widget__icon\"><i class=\"a-icon a-icon--attachFile\"></i></div><div class=\"file-widget__data\"><strong class=\"file-widget__filename\">check.pdf</strong><div class=\"file-widget__filesize\">2.14 KB</div><div class=\"file-widget__note\"><span class=\"file-widget-disclaimer\">ファイルダウンロードについて</span></div></div></div><div class=\"file-widget__download\"><div class=\"a-button\" data-size=\"small\" data-type=\"primary\" data-width=\"fit\"><div class=\"a-button__inner\">\n<i class=\"a-icon a-icon--fileDownload a-icon--size_small\"></i>\nダウンロード\n</div></div></div></a></div></div></div>",
+    "type": "attachment"
+  }
+}
