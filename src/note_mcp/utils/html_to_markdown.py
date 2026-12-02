@@ -21,6 +21,7 @@ from note_mcp.utils.inline_markdown import (
     image_to_markdown,
     inline_to_markdown,
 )
+from note_mcp.utils.whitespace import trim, trim_end
 
 # Pre-compiled regex patterns for basic elements
 # Match <pre><code>...</code></pre> with or without class="codeBlock"
@@ -170,11 +171,11 @@ def _strip_fence_markers(code: str) -> str:
             code = code[first_word_end:]
 
     # Remove closing fence marker (```)
-    code = code.rstrip()
+    code = trim_end(code)
     if code.endswith("```"):
         code = code[:-3]
 
-    return code.strip()
+    return trim(code)
 
 
 def _block_extractor(blocks: list[str], convert: Callable[[re.Match[str]], str]) -> Callable[[re.Match[str]], str]:
@@ -201,7 +202,7 @@ def _convert_code_block(match: re.Match[str]) -> str:
 
 def _split_pieces(content: str) -> list[str]:
     """The paragraphs and block placeholders of a list item or quote, in order."""
-    return [piece for piece in _PIECE_SPLIT_PATTERN.split(content) if piece and piece.strip()]
+    return [piece for piece in _PIECE_SPLIT_PATTERN.split(content) if piece and trim(piece)]
 
 
 def _to_markdown(content: str, context: InlineContext) -> str:
@@ -282,15 +283,15 @@ def _convert_paragraph(match: re.Match[str]) -> str:
 
 
 def _has_content(content: str) -> bool:
-    """Whether anything but tags and whitespace is in the HTML."""
-    return bool(_TAG_PATTERN.sub("", content).strip())
+    """Whether anything but tags, spaces, tabs and newlines is in the HTML."""
+    return bool(trim(_TAG_PATTERN.sub("", content)))
 
 
 def _quote_lines(markdown: str) -> str:
     """Put the quote marker before each line; "" stays empty."""
     if not markdown:
         return ""
-    return "\n".join((_QUOTE_PREFIX + line).rstrip() for line in markdown.split("\n"))
+    return "\n".join(trim_end(_QUOTE_PREFIX + line) for line in markdown.split("\n"))
 
 
 def _blockquote_converter(blocks: list[str]) -> Callable[[re.Match[str]], str]:
@@ -327,7 +328,7 @@ def _blockquote_converter(blocks: list[str]) -> Callable[[re.Match[str]], str]:
         return "\n\n".join(converted)
 
     def convert(match: re.Match[str]) -> str:
-        return _quote_lines(convert_body(match.group(1), match.group(2).strip()))
+        return _quote_lines(convert_body(match.group(1), trim(match.group(2))))
 
     return convert
 
@@ -342,7 +343,7 @@ def _convert_image_figure(match: re.Match[str], alt_first: bool = False) -> str:
         alt, src, caption = match.groups()
     else:
         src, alt, caption = match.groups()
-    caption_text = _TAG_PATTERN.sub("", _convert_inline_elements(caption)).strip()
+    caption_text = trim(_TAG_PATTERN.sub("", _convert_inline_elements(caption)))
     return image_to_markdown(html.unescape(alt), html.unescape(src), html.unescape(caption_text))
 
 
@@ -476,7 +477,7 @@ def _convert_list(html_content: str, symbol: str, indent: str = "") -> str:
             nested_html = li_content[start:end]
             inner = nested_html[nested_html.index(">") + 1 : nested_html.rindex("<")]
             nested_symbol = _choose_list_symbol(nested_ordered, previous_symbol)
-            nested_md = _convert_list(inner, symbol=nested_symbol, indent=content_indent).rstrip()
+            nested_md = trim_end(_convert_list(inner, symbol=nested_symbol, indent=content_indent))
             lines.append(nested_md)
             if nested_md:
                 previous_symbol = nested_symbol
@@ -527,7 +528,7 @@ def _convert_all_lists(html_content: str) -> str:
         # a lazy continuation of the last item (Issue #328)
         # Converted rather than compared with "": an empty paragraph between two
         # lists is dropped later, which makes them adjacent (Issue #331)
-        is_adjacent = not _convert_outside_lists(result[previous_end:start]).strip()
+        is_adjacent = not trim(_convert_outside_lists(result[previous_end:start]))
         symbol = _choose_list_symbol(ordered, previous_symbol if is_adjacent else None)
         md = _convert_list(content, symbol=symbol) + "\n"
         result = result[:start] + md + result[end:]
@@ -551,7 +552,7 @@ def _convert_all_lists(html_content: str) -> str:
 def _convert_link(match: re.Match[str]) -> str:
     """Convert link to Markdown format."""
     url = match.group(1)
-    text = match.group(2).strip()
+    text = trim(match.group(2))
     return f"[{text}]({url})"
 
 
@@ -608,7 +609,7 @@ def html_to_markdown(html_content: str) -> str:
     Returns:
         Markdown formatted text
     """
-    if not html_content or not html_content.strip():
+    if not trim(html_content):
         return ""
 
     # Markdown of the code blocks and figures (local, so thread-safe)
@@ -651,7 +652,7 @@ def html_to_markdown(html_content: str) -> str:
     result = html.unescape(result)
 
     # 連続する空行を正規化（コードブロックの中の空行は保つため、復元より前に行う）
-    result = re.sub(r"\n{3,}", "\n\n", result).strip()
+    result = trim(re.sub(r"\n{3,}", "\n\n", result))
 
     # プレースホルダー復元（コードブロックとfigure）
     result = _restore_blocks(result, blocks)

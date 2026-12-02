@@ -21,10 +21,16 @@ from functools import cache
 
 from markdown_it import MarkdownIt
 
+from note_mcp.utils.whitespace import DROPPED_CLASS, trim
+
 _TAG_PATTERN = re.compile(r"<(?P<close>/?)(?P<name>[a-zA-Z][a-zA-Z0-9-]*)(?P<attributes>[^>]*)>")
 _HREF_PATTERN = re.compile(r'\shref="([^"]*)"', re.IGNORECASE)
-_LINE_BREAK_PATTERN = re.compile(r"\s*<br(?:\s[^>]*|/)?>\s*", re.IGNORECASE)
+_LINE_BREAK_PATTERN = re.compile(rf"{DROPPED_CLASS}*<br(?:\s[^>]*|/)?>{DROPPED_CLASS}*", re.IGNORECASE)
 _LINE_BREAK = "<br>"
+# A line of one tag and whitespace, the full-width space too, is read as an HTML
+# block, so the first space is written as a character reference (Issue #454).
+# Control characters have no reference.
+_LONE_LINE_BREAK_PATTERN = re.compile(rf"^({_LINE_BREAK})([^\S\x00-\x1f\x7f-\x9f])(\s*)$")
 # The tag markdown_to_html writes for each formatting tag, and its delimiter.
 # note.com's editor uses <s>; <del> and <strike> also mean strikethrough (Issue #420)
 _FORMATTING_TAGS = {"strong": "strong", "em": "em", "s": "s", "del": "s", "strike": "s"}
@@ -350,6 +356,8 @@ class _Block:
             if not lines[-1]:
                 starts_with_tag[-1] = written.startswith("<") and not part.is_text
             lines[-1] += written
+        # Later lines continue the paragraph, which such an HTML block cannot interrupt
+        lines[0] = _LONE_LINE_BREAK_PATTERN.sub(lambda m: f"{m[1]}&#{ord(m[2])};{m[3]}", lines[0])
         return "\n".join(
             line if is_tag else _escape_block_start(line, self._context.at_column_zero)
             for line, is_tag in zip(lines, starts_with_tag, strict=True)
@@ -452,12 +460,12 @@ class _Block:
 
 
 def _normalize_line_breaks(content: str) -> str:
-    """Strip the whitespace around each line; "" when there is nothing but line breaks.
+    """Trim each line; "" when there is nothing but line breaks.
 
     note.com's editor writes an empty paragraph as <p><br></p>, which has no
     Markdown. Any other line break is kept (Issue #450).
     """
-    lines = [line.strip() for line in _LINE_BREAK_PATTERN.split(content)]
+    lines = [trim(line) for line in _LINE_BREAK_PATTERN.split(content)]
     return _LINE_BREAK.join(lines) if any(lines) else ""
 
 

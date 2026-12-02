@@ -27,7 +27,8 @@ src/note_mcp/
 │   ├── inline_markdown.py # 段落などの中身のHTML→Markdown変換（記号のエスケープ）
 │   ├── markdown.py    # Markdown共通処理
 │   ├── markdown_to_html.py # Markdown→HTML変換
-│   └── private_file.py # 権限 600 のファイルへの置き換え（セッション・キャプチャ・export の JSON）
+│   ├── private_file.py # 権限 600 のファイルへの置き換え（セッション・キャプチャ・export の JSON）
+│   └── whitespace.py  # 変換で落としてよい空白の定義（半角の空白・タブ・改行だけ）
 └── investigator/      # API調査ツール
     ├── __main__.py    # CLIエントリーポイント
     ├── cli.py         # CLIコマンド定義
