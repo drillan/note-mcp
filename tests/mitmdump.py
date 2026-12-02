@@ -148,6 +148,26 @@ def save_flows(path: Path, flows: Iterable[Flow]) -> None:
             writer.add(flow)
 
 
+def rename_last_key(path: Path, key: str) -> None:
+    """Break the last flow of a capture file that has a key, by changing the key's last letter to "X".
+
+    For some keys mitmproxy's FlowReader then raises neither FlowReadException nor
+    OSError: KeyError for "request", AssertionError for "backup".
+
+    Args:
+        path: The capture file to change.
+        key: The key, as written in the flow's state.
+
+    Raises:
+        ValueError: If the file does not have the key.
+    """
+    before, separator, after = path.read_bytes().rpartition(f"{len(key)}:{key};".encode())
+    if not separator:
+        msg = f"{path} has no key {key!r}"
+        raise ValueError(msg)
+    path.write_bytes(before + f"{len(key)}:{key[:-1]}X;".encode() + after)
+
+
 def write_flows(path: Path) -> None:
     """Write one HTTP flow with a response per entry of FLOWS to a capture file.
 

@@ -22,6 +22,7 @@ from typing import IO, TYPE_CHECKING, Any, ClassVar
 from note_mcp.auth.file_session import DATA_DIR_ENV
 from note_mcp.auth.session import USE_FILE_SESSION_ENV
 from note_mcp.investigator.filters import domain_filter_expression
+from note_mcp.investigator.flow_file import read_flows
 from note_mcp.utils.cleanup import CloseStep, close_all, close_noting_failure
 from note_mcp.utils.private_file import replace_with_private_file
 
@@ -578,20 +579,11 @@ class CaptureSession:
         # Not at the top of the module: mitmproxy is in the dev group, and server.py always imports this module
         try:
             from mitmproxy import http
-            from mitmproxy import io as mio
         except ImportError as e:
             raise RuntimeError("mitmproxy is not installed. Run: uv sync --group dev") from e
 
-        try:
-            with flow_file.open("rb") as f:
-                flows = list(mio.FlowReader(f).stream())
-        except Exception as e:
-            # Not only FlowReadException and OSError: for some broken flows FlowReader lets
-            # KeyError, AssertionError or AttributeError through
-            raise RuntimeError(f"Failed reading {flow_file}: {type(e).__name__}: {e}") from e
-
         traffic: list[dict[str, Any]] = []
-        for flow in flows:
+        for flow in read_flows(flow_file):
             if not isinstance(flow, http.HTTPFlow) or flow.request.method not in TRAFFIC_METHODS:
                 continue
             if flow.response is not None:

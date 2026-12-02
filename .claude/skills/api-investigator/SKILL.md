@@ -220,7 +220,7 @@ uv run python -m note_mcp.investigator analyze auth.flow --pattern "login|sessio
 
 `Found N matching request(s)` の N は、表示したフローの数です。URL は切らずに全部表示し、端末の幅によって結果は変わりません。応答もエラーも記録されていない HTTP のフローは、mitmdump と同じく表示せず、数えません。
 
-analyze は mitmdump を起動せず、mitmproxy の Python API でファイルを読みます（mitmdump の設定ファイル `~/.mitmproxy/config.yaml` は読みません）。ファイルを読めないときや途中で壊れているときは、フローを表示せずに `❌ Failed reading <ファイル>: <理由>` を表示して終了コード 1 で終わります。mitmproxy が無いときは `❌ mitmproxy not installed. Run: uv sync --group dev` を表示して終了コード 1 で終わります。
+analyze は mitmdump を起動せず、mitmproxy の Python API でファイルを読みます（mitmdump の設定ファイル `~/.mitmproxy/config.yaml` は読みません）。ファイルを読めないときや途中で壊れているときは、どの例外でも、フローを表示せずに `❌ Failed reading <ファイル>: <例外の型>: <理由>` を表示して終了コード 1 で終わります。ファイルを全部読み込んでから表示するので、大きなファイルではその分のメモリを使います。mitmproxy が無いときは `❌ mitmproxy not installed. Run: uv sync --group dev` を表示して終了コード 1 で終わります。
 
 ### export コマンド
 
@@ -229,7 +229,7 @@ analyze は mitmdump を起動せず、mitmproxy の Python API でファイル�
 | `--output` | `-o` | `traffic.json` | 出力JSONファイル |
 | `--domain` | `-d` | なし | ホスト名に文字列がそのまま含まれるフローだけを書き出す（analyze と同じ規則で、mitmproxy のフィルターで判定） |
 
-JSON はヘッダーを全部含むので、umask にかかわらず 600 で保存します。同じディレクトリの一時ファイル（`<出力ファイル名>.` で始まる名前、権限 600）に書いてから置き換えるので、`/dev/stdout` は指定できません。キャプチャのファイルを読めないときや途中で壊れているときは、analyze と同じく `❌ Failed reading <ファイル>: <理由>` を表示して終了コード 1 で終わり、JSON は書きません（既にあるファイルも変えません）。
+JSON はヘッダーを全部含むので、umask にかかわらず 600 で保存します。同じディレクトリの一時ファイル（`<出力ファイル名>.` で始まる名前、権限 600）に書いてから置き換えるので、`/dev/stdout` は指定できません。キャプチャのファイルを読めないときや途中で壊れているときは、analyze と同じく `❌ Failed reading <ファイル>: <例外の型>: <理由>` を表示して終了コード 1 で終わり、JSON は書きません（既にあるファイルも変えません）。
 
 ## MCPツール（AI自律調査用）
 

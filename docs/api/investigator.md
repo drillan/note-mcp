@@ -393,7 +393,7 @@ base64エンコードされたPNG画像データを返します。
 - URL に UTF-8 として読めないバイトがある（`Error: A URL in <ファイル> is not valid UTF-8: <URL>`）
 - mitmproxy がインストールされていない（`Error: mitmproxy is not installed. Run: uv sync --group dev`）
 
-`investigator_analyze`・`investigator_export` も同じエラーを返します。
+`investigator_analyze`・`investigator_export` も同じエラーを返します。CLI の `analyze`・`export` も、ファイルを開けないときや途中で壊れているときは、`❌ Failed reading <ファイル>: <例外の型>: <理由>` を表示して終了コード 1 で終わります。
 
 ---
 
