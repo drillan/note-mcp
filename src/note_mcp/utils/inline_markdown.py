@@ -37,6 +37,9 @@ _ASCII_PUNCTUATION = frozenset("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~")
 _DESTINATION_SPECIAL_PATTERN = re.compile(r"[\\<>&]")
 _TEXT_PIECE_PATTERN = re.compile(r"[A-Za-z0-9]+|.", re.DOTALL)
 _BACKTICKS_PATTERN = re.compile(r"`+")
+# A citation that is a link and nothing else
+_CITATION_LINK_PATTERN = re.compile(r'<a\s+href="([^"]+)"[^>]*>([^<]+)</a>', re.IGNORECASE)
+_CITATION_DASH = "— "
 # A quote line starting so, after a line break, is read as the citation
 _CITATION_LINE_PATTERN = re.compile(r"—\s")
 # markdown_to_html looks for the citation after "<br>" only
@@ -95,7 +98,8 @@ PARAGRAPH = InlineContext(at_column_zero=True)
 LIST_ITEM = InlineContext(prefix="> ", continuation="> ")
 QUOTE = InlineContext(prefix="> ", continuation="> ", in_quote=True)
 HEADING = InlineContext(prefix="## ", is_single_line=True)
-CITATION = InlineContext(prefix="> q\n> — ", is_single_line=True)
+# A citation with no paragraph of the quote before it
+_CITATION_ONLY = InlineContext(prefix="> q\n> ", is_single_line=True)
 ALIGNED = {
     "center": InlineContext(prefix="->", suffix="<-", is_single_line=True),
     "right": InlineContext(prefix="->", is_single_line=True),
@@ -234,6 +238,7 @@ class _Block:
         self._context = context
         self._parts: list[_Part] = []
         self._choices: list[_Choice] = []
+        self._is_in_citation = False
 
     def _add(self, plain: str, safe: str, choice: int | None = None, is_text: bool = False) -> None:
         self._parts.append(_Part(plain, safe, choice, is_text))
@@ -261,6 +266,22 @@ class _Block:
         safe = "<" + _DESTINATION_SPECIAL_PATTERN.sub(r"\\\g<0>", url) + ">"
         self._add(url, safe, self._new_choice(_Kind.ELEMENT))
 
+    def add_citation(self, figcaption: str) -> None:
+        """Add the citation line, after what the block already holds.
+
+        A citation that is a link is written as the "text (URL)"
+        markdown_to_html turns into the link. It reads the URL as text, so
+        its symbols are escaped like the text's.
+        """
+        self._is_in_citation = True
+        if self._parts:
+            self.add_fixed("\n")
+        self.add_fixed(_CITATION_DASH)
+        if link := _CITATION_LINK_PATTERN.fullmatch(figcaption):
+            self.add_text(f"{html.unescape(link.group(2))} ({html.unescape(link.group(1))})")
+        else:
+            self.add_nodes(_parse(_normalize_line_breaks(figcaption)))
+
     def add_nodes(self, nodes: "list[str | _Element]", parent: _Element | None = None) -> None:
         """Add text and elements in order."""
         for index, node in enumerate(nodes):
@@ -274,10 +295,10 @@ class _Block:
 
     def _add_line_break(self, following: "str | _Element | None") -> None:
         is_dash_line = isinstance(following, str) and _CITATION_LINE_PATTERN.match(following) is not None
-        if self._context.in_quote and is_dash_line:
-            self.add_fixed(_LINE_BREAK_BEFORE_DASH)
-        elif self._context.is_single_line:
+        if self._is_in_citation or self._context.is_single_line:
             self.add_fixed(_LINE_BREAK)
+        elif self._context.in_quote and is_dash_line:
+            self.add_fixed(_LINE_BREAK_BEFORE_DASH)
         else:
             self._add("\n", _LINE_BREAK, self._new_choice(_Kind.LINE_BREAK))
 
@@ -456,13 +477,21 @@ def inline_to_markdown(content: str, context: InlineContext) -> str:
     return block.to_markdown()
 
 
-def citation_link_to_markdown(text: str, url: str) -> str:
-    """Convert a citation that is a link to the "text (URL)" markdown_to_html turns into the link.
+def cited_paragraph_to_markdown(content: str, figcaption: str) -> str:
+    """Convert the last paragraph of a quote together with the citation line after it.
 
-    The URL is read as text there, so its symbols are escaped like the text's.
+    They are one paragraph in the Markdown, so a symbol of one could pair
+    with a symbol of the other if they were converted apart.
+
+    Args:
+        content: The HTML inside the paragraph's tag, "" when the quote does
+            not end with a paragraph.
+        figcaption: The HTML inside the quote's figcaption.
     """
-    block = _Block(CITATION)
-    block.add_text(f"{text} ({url})")
+    nodes = _parse(_normalize_line_breaks(content))
+    block = _Block(QUOTE if nodes else _CITATION_ONLY)
+    block.add_nodes(nodes)
+    block.add_citation(figcaption)
     return block.to_markdown()
 
 

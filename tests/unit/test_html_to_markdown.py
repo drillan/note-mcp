@@ -1342,6 +1342,34 @@ class TestTextSymbolsAreEscaped:
         assert result == "> q\n> — x\\*y* (https://example.com/\\*a*?b=1&c=2)"
         assert _with_href(markdown_to_html(result)) == _with_href(html)
 
+    @pytest.mark.parametrize(
+        ("body", "caption", "markdown"),
+        [
+            pytest.param("<p>a *b</p>", "c* d", "> a \\*b\n> — c* d", id="emphasis"),
+            pytest.param("<p>a `b</p>", "c` d", "> a \\`b\n> — c` d", id="code"),
+            pytest.param("<p>a `b</p>", "<code>c</code>", "> a \\`b\n> — `c`", id="code-element"),
+            pytest.param("<p>x</p><p>a *b<br></p>", "c* d", "> x\n>\n> a \\*b<br>\n> — c* d", id="last-paragraph"),
+            pytest.param(
+                "<p>x</p><blockquote><p>a *b</p></blockquote>", "c*", "> x\n>\n> > a \\*b\n> > — c*", id="nested"
+            ),
+            pytest.param(
+                "<p>a *b</p>",
+                '<a href="https://example.com">c* d</a>',
+                "> a \\*b\n> — c* d (https://example.com)",
+                id="link",
+            ),
+            pytest.param("<p>a</p>", "b<br>c", "> a\n> — b<br>c", id="line-break-in-citation"),
+        ],
+    )
+    def test_symbols_of_quote_and_citation_do_not_pair(self, body: str, caption: str, markdown: str) -> None:
+        # The citation line belongs to the quote's last paragraph in the Markdown
+        html = _quote_figure(body, caption)
+
+        result = html_to_markdown(html)
+
+        assert result == markdown
+        assert _with_href(markdown_to_html(result)) == _with_href(html)
+
     def test_code_block_is_unchanged(self) -> None:
         html = '<pre class="codeBlock"><code>a*b*c &amp;lt; \\* [a](b) `x`\n</code></pre>'
 
@@ -1361,6 +1389,90 @@ class TestTextSymbolsAreEscaped:
         html = f"<ul><li><p>a</p>{_image_figure('b*c*', '')}</li></ul>"
 
         assert html_to_markdown(html) == "- a\n\n  ![b\\*c*](https://example.com/a.png)"
+
+
+_CODE = '<pre class="codeBlock"><code>{}\n</code></pre>'
+# The character the placeholders are made of
+_MARK = chr(0xFDD0)
+
+
+class TestTextIsNeverReadAsPlaceholder:
+    """Issue #449: no text of the article is taken for the placeholder of a code block or figure."""
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "__BLOCK_0__",
+            "a __BLOCK_0__ b",
+            "__CODE_BLOCK_0__",
+            f"{_MARK}0{_MARK}",
+            f"a{_MARK}b",
+            f"{_MARK}x0{_MARK}x",
+            f"{_MARK}{_MARK}xx",
+            f"{_MARK}x{_MARK}",
+            f"{_MARK}{_MARK}0{_MARK}{_MARK}",
+            # The character beside a symbol decides whether it is emphasis
+            f"{_MARK}*__a__*",
+            f"*__a__*{_MARK}",
+        ],
+    )
+    @pytest.mark.parametrize(
+        "template",
+        [
+            "<p>{}</p>",
+            "<h2>{}</h2>",
+            "<ul><li><p>{}</p></li></ul>",
+            "<ol><li><p>a</p><p>{}</p></li></ol>",
+            '<p style="text-align: center">{}</p>',
+            "<p>a<br><strong>{}</strong></p>",
+            "<p><code>{}</code></p>",
+            '<p><a href="https://example.com">{}</a></p>',
+            _CODE,
+            _quote_figure("<p>{}</p>"),
+            _quote_figure("<p>q</p>", "{}"),
+            _quote_figure("<p>q</p>", '<a href="https://example.com">{}</a>'),
+            _image_figure("{}", "{}"),
+        ],
+    )
+    def test_round_trip_beside_a_code_block(self, text: str, template: str) -> None:
+        html = _CODE.replace("{}", "x") + template.replace("{}", text)
+
+        assert _with_href(markdown_to_html(html_to_markdown(html))) == _with_href(html)
+
+    @pytest.mark.parametrize("text", ["__BLOCK_0__", f"{_MARK}0{_MARK}"])
+    def test_url_is_kept(self, text: str) -> None:
+        url = f"https://example.com/{text}"
+        html = _CODE.replace("{}", "x") + f'<p><a href="{url}">a</a></p>' + _image_figure("a", "", src=url)
+
+        assert html_to_markdown(html) == f"```\nx\n```\n\n[a]({url})\n\n![a]({url})"
+
+    @pytest.mark.parametrize("entity", ["&#xFDD0;0&#xFDD0;", "&#64976;0&#64976;"])
+    def test_entity_cannot_make_a_placeholder(self, entity: str) -> None:
+        # html.unescape drops references to noncharacters
+        assert html_to_markdown(_CODE.replace("{}", "x") + f"<p>a</p>{entity}") == "```\nx\n```\n\na\n\n0"
+
+
+class TestFigureInsideBlock:
+    """Issue #449: a figure inside a heading, aligned paragraph or quote is written there, not its placeholder."""
+
+    @pytest.mark.parametrize(
+        ("html", "markdown"),
+        [
+            pytest.param(f"<h2>{_image_figure('a', '')}</h2>", "## ![a](https://example.com/a.png)", id="heading"),
+            pytest.param(
+                f'<p style="text-align: center">{_image_figure("a", "")}</p>',
+                "->![a](https://example.com/a.png)<-",
+                id="aligned",
+            ),
+            pytest.param(
+                _quote_figure(f"<p>q</p>{_image_figure('a*b*', '')}"),
+                "> q\n>\n> ![a\\*b*](https://example.com/a.png)",
+                id="quote",
+            ),
+        ],
+    )
+    def test_image(self, html: str, markdown: str) -> None:
+        assert html_to_markdown(html) == markdown
 
 
 class TestStructureIsKept:
@@ -1414,7 +1526,9 @@ class TestStructureIsKept:
                 "> > a\n>\n> > b",
                 id="adjacent",
             ),
-            pytest.param("<p>a</p><blockquote><p>b</p></blockquote>", "出典", "> a\n>\n> > b\n> — 出典", id="citation"),
+            pytest.param(
+                "<p>a</p><blockquote><p>b</p></blockquote>", "出典", "> a\n>\n> > b\n> > — 出典", id="citation"
+            ),
             pytest.param(
                 "<p>a</p><blockquote><p>b*c*<br>— d</p></blockquote>", "", "> a\n>\n> > b\\*c*<br />— d", id="dash-line"
             ),
