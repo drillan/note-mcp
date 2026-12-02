@@ -90,9 +90,11 @@ class TestCaptureDataDir:
         else:
             monkeypatch.setenv("APP_DATA_DIR", value)
 
-        with pytest.raises(RuntimeError, match="APP_DATA_DIR"):
+        with pytest.raises(RuntimeError, match="APP_DATA_DIR") as exc_info:
             await CaptureSessionManager.get_or_create("note.com", 8080)
 
+        # The Docker setup it once pointed to is removed (Issue #403)
+        assert "docker" not in str(exc_info.value).lower()
         capture_session_cls.assert_not_called()
         _assert_no_session_left()
 

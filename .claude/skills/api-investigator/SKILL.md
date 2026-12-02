@@ -226,11 +226,17 @@ mitmdump は capture と同じく `uv run mitmdump` で起動します。mitmdum
 ## MCPツール（AI自律調査用）
 
 AI（Claude Code/Claude Desktop）がMCPツールを直接呼び出してAPI調査を自律実行できます。
-Docker内でブラウザ操作とトラフィック分析が完結します。
+MCP サーバー・mitmproxy・ブラウザは、すべて手元の PC で動きます。
+
+```
+Claude Code ──stdio──► Investigator MCP Server（uv run python -m note_mcp）
+                          ├─► mitmdump（127.0.0.1:8080、キャプチャを $APP_DATA_DIR に保存）
+                          └─► Playwright の Chromium（手元のデスクトップにウィンドウを表示。プロキシは 127.0.0.1:8080）
+```
 
 ### 前提条件
 
-手元で起動する場合（Claude Code の MCP の設定に、次のコマンドと環境変数を登録する）:
+次のコマンドと環境変数で起動します:
 
 ```bash
 INVESTIGATOR_MODE=1 \
@@ -242,12 +248,23 @@ uv run python -m note_mcp
 
 `USE_FILE_SESSION=1` と空でない `NOTE_MCP_DATA_DIR` がそろっていなければ、サーバーは `RuntimeError`（足りない変数と設定の例を含む）で起動しません。そろっていれば、`note_login` を含む `note_*` のツールもファイルのセッションだけを使います。
 
-```bash
-# Docker環境でinvestigatorサービスを起動
-docker compose up -d investigator
+Claude Code に登録するときは、MCP の設定（例 `.mcp.json`）に stdio のサーバーとして書きます:
 
-# VNC経由でブラウザ動作を確認（オプション）
-vncviewer localhost:5900
+```json
+{
+  "mcpServers": {
+    "note-investigator": {
+      "command": "uv",
+      "args": ["--directory", "<リポジトリのパス>", "run", "python", "-m", "note_mcp"],
+      "env": {
+        "INVESTIGATOR_MODE": "1",
+        "USE_FILE_SESSION": "1",
+        "NOTE_MCP_DATA_DIR": "<開発用のデータディレクトリ>",
+        "APP_DATA_DIR": "<キャプチャの保存先>"
+      }
+    }
+  }
+}
 ```
 
 ### キャプチャ制御ツール
@@ -458,105 +475,17 @@ investigator_export(output_path: str) -> str
 → investigator_stop_capture()
 ```
 
-## ホストClaude Codeからの自律調査
-
-### アーキテクチャ
-
-```
-┌─────────────────────────────────────────────┐
-│ Host                                        │
-│  ┌─────────────────┐    ┌────────────────┐ │
-│  │ Claude Code CLI │───►│ MCP Client     │ │
-│  └─────────────────┘    └───────┬────────┘ │
-└─────────────────────────────────┼───────────┘
-                                  │ HTTP :9000
-┌─────────────────────────────────┼───────────┐
-│ Docker Container                ▼           │
-│  ┌───────────────────────────────────────┐  │
-│  │ Investigator MCP Server (FastMCP)    │  │
-│  │ - investigator_start_capture          │  │
-│  │ - investigator_navigate               │  │
-│  │ - investigator_click                  │  │
-│  │ - investigator_screenshot             │  │
-│  │ - investigator_get_traffic            │  │
-│  │ - investigator_analyze                │  │
-│  └───────────────────────────────────────┘  │
-│           │                                 │
-│   ┌───────┴───────┐                        │
-│   ▼               ▼                        │
-│ ┌─────────┐  ┌───────────┐                 │
-│ │mitmproxy│  │Playwright │                 │
-│ │ :8080   │  │ Browser   │                 │
-│ └─────────┘  └───────────┘                 │
-│                  ▲                          │
-│                  │ VNC :5900 / noVNC :6080 │
-└──────────────────┼──────────────────────────┘
-                   │
-            [Visual Monitoring]
-```
-
-### セットアップ
-
-#### 1. Dockerコンテナを起動
-
-```bash
-cd /home/driller/amplifier/note-mcp
-
-# investigatorサービスを起動
-docker compose up -d investigator
-
-# ログを確認
-docker compose logs -f investigator
-```
-
-#### 2. 接続確認
-
-```bash
-# MCP HTTPサーバーの動作確認
-curl http://localhost:9000/mcp
-
-# VNCでブラウザ確認（オプション）
-vncviewer localhost:5900
-# または noVNC: http://localhost:6080/vnc.html
-```
-
-#### 3. MCPクライアント設定
-
-`.mcp.json` にHTTPトランスポート設定が追加済み：
-
-```json
-{
-  "mcpServers": {
-    "note-investigator": {
-      "url": "http://localhost:9000/mcp",
-      "transport": "http"
-    }
-  }
-}
-```
-
-### 利用可能なポート
-
-| ポート | サービス | 説明 |
-|--------|----------|------|
-| 9000 | MCP HTTP | Claude Codeからの接続 |
-| 5900 | VNC | ブラウザ視覚確認 |
-| 6080 | noVNC | Webブラウザ経由VNC |
-| 8080 | mitmproxy | HTTPトラフィックキャプチャ |
-
 ### 技術的な注意事項
-
-#### Docker内での動作
-
-- mitmproxy、Playwright、MCPサーバーすべてがDocker内で動作
-- VNC経由でブラウザ動作を視覚確認可能（port 5900）
-- noVNCでブラウザ経由確認も可能（port 6080）
 
 #### セッション管理
 
-- Docker内ではkeyringが利用できないため、ファイルベースセッション管理を使用
-- セッション情報は `NOTE_MCP_DATA_DIR`（`docker-compose.yml` で `/app/data`）に `session.json` として保存し、そこにマウントされたボリュームで永続化
-- キャプチャは `APP_DATA_DIR`（`docker-compose.yml` で `/app/data`）に `capture_<UNIX 時刻>.flow` として保存。`APP_DATA_DIR` が未設定または空なら `investigator_start_capture` はエラーを返す
+- キーリングは読まず、ファイルのセッションだけを使う（`USE_FILE_SESSION=1`、`NOTE_MCP_DATA_DIR` に `session.json`）。開発用アカウントのセッションを指す
+- `NOTE_MCP_DATA_DIR` にセッションのファイルが無ければ、ログインしていない状態で始まる
+- キャプチャは `APP_DATA_DIR` に `capture_<UNIX 時刻>.flow` として保存。`APP_DATA_DIR` が未設定または空なら `investigator_start_capture` はエラーを返す
+
+#### ネットワーク
+
+- mitmdump は `127.0.0.1` だけで待ち受ける（`--set listen_host=127.0.0.1`）。同じ LAN のほかの機械からはプロキシを使えない
 
 #### HTTPS証明書
 

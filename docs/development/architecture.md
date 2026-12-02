@@ -62,7 +62,7 @@ SessionManager
 └── is_authenticated() # 認証状態確認
 ```
 
-Docker環境では`USE_FILE_SESSION=1`でファイルベースストレージを使用します。セッションファイルの保存先は`NOTE_MCP_DATA_DIR`で、未設定か空なら`~/.note-mcp`です（`/app/data`の有無では選びません）。
+`USE_FILE_SESSION=1`のときはファイルベースストレージを使用します。開発用アカウントのe2e（`scripts/run_e2e_dev.sh`）とInvestigatorモードが使い、キーリング（本番のセッションがあることがある）を読みません。セッションファイルの保存先は`NOTE_MCP_DATA_DIR`で、未設定か空なら`~/.note-mcp`です（Investigatorモードは空を受け付けません）。
 
 ### API通信
 

@@ -1,8 +1,6 @@
-"""Integration tests for investigator MCP tools.
+"""Tests for investigator MCP tools.
 
-Tests are split into:
-- Local tests: Run without Docker, use mocks
-- Docker tests: Require Docker environment with browser/proxy (@pytest.mark.docker)
+They use doubles and temporary files; no browser or proxy is started.
 """
 
 from __future__ import annotations
@@ -20,7 +18,7 @@ from note_mcp.investigator.core import CaptureSessionManager
 from note_mcp.models import Session
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Generator
+    from collections.abc import Generator
 
 
 class TestFileBasedSessionManagerIntegration:
@@ -204,38 +202,3 @@ class TestServerIntegration:
 
         for tool in base_tools:
             assert tool in tools, f"Base tool {tool} not found"
-
-
-# Docker-only tests
-@pytest.mark.docker
-class TestDockerOnlyWorkflow:
-    """Tests that require Docker environment.
-
-    These tests are skipped unless running in Docker with browser and proxy.
-    Run with: pytest -m docker
-    """
-
-    @pytest.fixture(autouse=True)
-    async def cleanup(self) -> AsyncGenerator[None]:
-        """Clean up session after test."""
-        yield
-        await CaptureSessionManager.close()
-
-    @pytest.mark.asyncio
-    async def test_full_capture_workflow(self) -> None:
-        """Test full capture workflow: start -> navigate -> capture -> stop.
-
-        This test requires:
-        - Docker environment
-        - VNC display or Xvfb
-        - mitmproxy available
-        """
-        pytest.skip("Requires Docker environment")
-
-        # This would be the full workflow test
-        # session = await CaptureSessionManager.get_or_create("note.com", 8080)
-        # result = await session.navigate("https://note.com/")
-        # assert "Navigated" in result
-        # traffic = session.get_traffic()
-        # assert isinstance(traffic, list)
-        # await CaptureSessionManager.close()

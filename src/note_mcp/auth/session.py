@@ -3,8 +3,9 @@
 Provides secure session storage using the system keyring.
 Includes diagnostic information when keyring is not available.
 
-For Docker/headless environments where keyring is not available,
-set USE_FILE_SESSION=1 to use file-based session storage.
+Set USE_FILE_SESSION=1 to use file-based session storage instead: the
+dev account's e2e and investigator read the session from a file, so they
+never touch the keyring, which may hold the production session.
 """
 
 from __future__ import annotations
@@ -129,8 +130,8 @@ class SessionManager:
     Provides secure storage of session data in the system keyring.
     When keyring is not available, provides clear diagnostic information.
 
-    For Docker/headless environments, set USE_FILE_SESSION=1 to use
-    file-based session storage instead of keyring.
+    Set USE_FILE_SESSION=1 to use file-based session storage instead of
+    keyring (the dev account's e2e and investigator do).
 
     Attributes:
         service_name: The keyring service name used for storage

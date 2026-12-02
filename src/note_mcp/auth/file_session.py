@@ -1,8 +1,9 @@
-"""File-based session management for Docker/headless environments.
+"""File-based session management, selected with USE_FILE_SESSION=1.
 
-Provides session storage using JSON files when keyring is not available.
-This is a fallback mechanism for environments where system keyring
-cannot be accessed (Docker containers, headless servers, etc.).
+Stores the session in a JSON file under NOTE_MCP_DATA_DIR. The dev
+account's e2e (scripts/run_e2e_dev.sh) and investigator use it, so they
+read the dev account's session and never the keyring, which may hold the
+production session.
 """
 
 from __future__ import annotations
@@ -51,8 +52,8 @@ def _get_default_data_dir() -> Path:
     Returns:
         ``NOTE_MCP_DATA_DIR`` when it is set and not empty; otherwise
         ``~/.note-mcp``. An empty ``NOTE_MCP_DATA_DIR`` is treated as unset.
-        Whether ``/app/data`` exists does not matter: Docker services pass
-        ``NOTE_MCP_DATA_DIR`` (Issue #354).
+        Whether ``/app/data`` (the removed Docker setup's volume) exists
+        does not matter (Issue #354).
     """
     env_dir = os.environ.get(DATA_DIR_ENV)
     if env_dir:
@@ -61,10 +62,10 @@ def _get_default_data_dir() -> Path:
 
 
 class FileBasedSessionManager:
-    """File-based session management for Docker/headless environments.
+    """File-based session management, selected with USE_FILE_SESSION=1.
 
-    Stores session data in a JSON file instead of system keyring.
-    Suitable for environments where keyring is not available.
+    Stores session data in a JSON file instead of system keyring, for the
+    dev account's e2e and investigator.
 
     Attributes:
         data_dir: Directory where session file is stored
