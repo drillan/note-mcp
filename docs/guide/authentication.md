@@ -21,7 +21,7 @@ note.comにログインしてください
 
 ### 自動ログイン（E2Eテスト用）
 
-E2Eテストやスクリプト実行時に、環境変数から認証情報を読み込んで自動ログインを行います：
+`login_with_browser` に認証情報を渡すと、自動ログインを行います：
 
 ```python
 from note_mcp.auth.browser import login_with_browser
@@ -38,12 +38,7 @@ SessionManager().save(session)
 
 `login_with_browser` はログインしたセッションを返すだけで、保存しません。保存してよいかを確かめてから、呼び出し側が `SessionManager().save(session)` で保存します。`note_login` はログインのあとに保存します。E2E テストは、セッションの持ち主が開発用アカウントのときだけ保存します（[テストガイド](../development/testing.md)）。
 
-環境変数から認証情報を設定する場合：
-
-```bash
-export NOTE_USERNAME=your_username
-export NOTE_PASSWORD=your_password
-```
+環境変数 `NOTE_USERNAME` と `NOTE_PASSWORD` を読むのは E2E テストだけで、`login_with_browser` と `note_login` は読みません。設定するのは開発用アカウントの認証情報に限ります。開発用アカウントのセッションの作り方と、認証情報の扱いは[テストガイド](../development/testing.md#dev-account-session)を参照してください。
 
 **注意**: 自動ログイン中にreCAPTCHAや二段階認証（2FA）が検出された場合、`LoginError`例外が発生します。この場合は手動でログインし、セッションを保存してください。
 
