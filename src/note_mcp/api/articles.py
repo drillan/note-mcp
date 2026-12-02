@@ -284,15 +284,24 @@ def _raw_created_key(response: dict[str, Any]) -> str | None:
     return None
 
 
+def _is_server_error(error: NoteAPIError) -> bool:
+    """Tell whether NoteAPIClient raised error for an HTTP 5xx response (details["status_code"])."""
+    if "status_code" not in error.details:
+        return False
+    status = error.details["status_code"]
+    return isinstance(status, int) and httpx2.codes.is_server_error(status)
+
+
 async def _create_note(session: Session, payload: dict[str, Any], title: str) -> CreateNote:
     """Send POST /v1/text_notes and read the created note.
 
     A failure after note.com may have created the draft is raised with what
     the caller needs to find it (Issue #340): the raw key when the response
     breaks the contract but carries one, or details["draft_may_exist"] and a
-    pointer to note_list_articles otherwise. A failure before sending, an HTTP
-    error status, a non-JSON body and a note.com error body are raised as is:
-    a response with no draft, or no request sent.
+    pointer to note_list_articles otherwise (also for HTTP 5xx, Issue #410,
+    keeping the error's code, message and details). A failure before sending,
+    another HTTP error status, a non-JSON body and a note.com error body are
+    raised as is: a response with no draft, or no request sent.
 
     Raises:
         NoteAPIError: If the request or the response fails
@@ -305,9 +314,13 @@ async def _create_note(session: Session, payload: dict[str, Any], title: str) ->
         raise
     except httpx2.HTTPError as e:
         raise with_draft_may_exist(e, _unknown_draft_note(title)) from e
+    except NoteAPIError as e:
+        if _is_server_error(e):
+            raise with_draft_may_exist(e, _unknown_draft_note(title)) from e
+        raise
 
-    # Not given the draft notes: a received answer of failure is not a lost
-    # transfer (the hub's ruling on Issue #340 keeps it as it was)
+    # Not given the draft notes: note.com answered that it failed, unlike a 5xx
+    # (the human's decision on Issue #410)
     raise_for_note_error(response, _OP_CREATE_NOTE)
     try:
         return _parse_create_response(response)
@@ -353,7 +366,8 @@ async def create_draft(
             the message; the draft is not deleted. A NoteAPIError keeps its
             code; other exceptions become API_ERROR with details["cause_type"].
             A failure of POST /v1/text_notes after it was sent is raised with
-            the raw key or details["draft_may_exist"] (Issue #340, _create_note)
+            the raw key or details["draft_may_exist"] (Issue #340, _create_note),
+            and so is an HTTP 5xx response (Issue #410)
         httpx2.HTTPError: If POST /v1/text_notes was not sent (_NOT_SENT_ERRORS)
     """
     # Convert Markdown to HTML for API (embeds get random keys initially)

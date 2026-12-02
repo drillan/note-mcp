@@ -145,12 +145,18 @@ API経由でnote.comに下書き記事を作成します。Markdownは自動的�
 
 **下書きを作る工程の失敗**
 
-下書きを作るリクエスト（`POST /v1/text_notes`）は、送った後に失敗しても、note.com 側では下書きができていることがあります。送った後の失敗は、次のように返します。どちらも本文は保存していません。
+下書きを作るリクエスト（`POST /v1/text_notes`）は、送った後に失敗しても、note.com 側では下書きができていることがあります。送った後の失敗と HTTP 5xx は、次のように返します。どれも本文は保存していません。
 
 - 応答を待つ間の時間切れや切断（`ReadTimeout`・`ReadError`・`RemoteProtocolError`・`WriteTimeout`・`WriteError` など）: 下書きができたか分からないことを伝え、`note_list_articles(status='draft')` でタイトルから探すよう案内します。応答の形が想定と違い、記事キーも読めないときも同じです
 
   ```
   エラー [api_error]: ReadTimeout: timed out。下書きが作成されたか分かりません。note_list_articles(status='draft') で「AIと記事を書く」の下書きを確かめ、あれば note_update_article で本文を保存するか、note_delete_draft で削除してください。
+  ```
+
+- HTTP 5xx（500〜599）: サーバーの中で何が起きたか分からない点は時間切れと同じなので、元のエラーの文言に同じ案内を付けて返します。note.com が 5xx を返す前に下書きを作ることがあるかは確認していません
+
+  ```
+  エラー [api_error]: Server error. Please try again later. 下書きが作成されたか分かりません。note_list_articles(status='draft') で「AIと記事を書く」の下書きを確かめ、あれば note_update_article で本文を保存するか、note_delete_draft で削除してください。
   ```
 
 - 応答の形が想定と違うが、記事キー（`data.key`）は読めたとき: そのキーをエラーに添えます
@@ -159,7 +165,7 @@ API経由でnote.comに下書き記事を作成します。Markdownは自動的�
   エラー [api_error]: 記事の作成の応答が想定と違います（note.com の仕様が変わった可能性があります）: data.status: Input should be 'draft' or '' 下書き（n1234567890ab）は作成済みの可能性があり、本文は保存していません。note_update_article(article_id='n1234567890ab', ...) で本文を保存するか、note_delete_draft(article_key='n1234567890ab') で削除してください。
   ```
 
-接続できないなど、リクエストを送る前の失敗（`ConnectError`・`ConnectTimeout`・`PoolTimeout` など）では下書きはできていないので、案内を付けずに返します。note.com が応答を返した失敗（HTTP のエラーステータス、JSON でない応答、note.com のエラー本文）も、案内を付けずにそのまま返します。
+接続できないなど、リクエストを送る前の失敗（`ConnectError`・`ConnectTimeout`・`PoolTimeout` など）では下書きはできていないので、案内を付けずに返します。note.com が失敗を応答した場合（HTTP 4xx、JSON でない応答、HTTP 2xx で返る note.com のエラー本文）も、下書きを作らなかったという答えなので、案内を付けずにそのまま返します。
 
 **下書きを作った後の失敗**
 
@@ -270,7 +276,7 @@ AIアシスタントと一緒に記事を書いてみましょう。
 1. **既存の下書きを公開**: `article_id`を指定。`note_update_article`で保存した下書きのタイトルと本文で公開する（公開済みの記事も同じ）。下書きにも記事にもタイトルがないときは、公開せずにエラーを返す
 2. **新規作成と同時に公開**: `title`と`body`を指定。下書きを作ってから、1 と同じ手順で公開する。タグは公開のときに付く
    - 埋め込みのキーを取得できなかった URL があるときは公開せず、下書きの記事キーと URL を含むエラーを返す
-   - 下書きを作るリクエストが送った後に失敗したときは、[note_create_draft](#note_create_draft) と同じエラーを返す。下書きができているかもしれないので、記事キーがあればそのキーで、なければ `note_list_articles` でタイトルから探し、本文を保存し直すか削除する
+   - 下書きを作るリクエストが送った後に失敗したときや HTTP 5xx を受け取ったときは、[note_create_draft](#note_create_draft) と同じエラーを返す。下書きができているかもしれないので、記事キーがあればそのキーで、なければ `note_list_articles` でタイトルから探し、本文を保存し直すか削除する
    - 下書きを作った直後の埋め込みのキーの取得や本文の保存が失敗したときは、[note_create_draft](#note_create_draft) と同じエラーを返す。本文が保存されていない可能性があるので、公開し直さずに `note_update_article` で本文を保存し直すか、削除する
    - 下書きを作った後に公開が失敗したときは、下書きを消さずに残し、その記事キーを含むエラーを返す。`article_id` にそのキーを渡して公開し直すか、削除する
    - 公開した後の記事の読み直しに失敗したときは、記事は公開済みで、その記事キーを含むエラーを返す。`note_get_article` で確かめる
@@ -500,7 +506,7 @@ tags:
 
 | 失敗 | エラーに書かれる下書きの状態 |
 |---|---|
-| 下書きを作るリクエストの、送った後の失敗 | 下書きができているかもしれない。記事キーが読めればエラーに添え、読めなければ `note_list_articles` でタイトルから探す（[note_create_draft](#note_create_draft) と同じ） |
+| 下書きを作るリクエストの、送った後の失敗と HTTP 5xx | 下書きができているかもしれない。記事キーが読めればエラーに添え、読めなければ `note_list_articles` でタイトルから探す（[note_create_draft](#note_create_draft) と同じ） |
 | 下書きを作った直後の、埋め込みのキーの取得や本文の保存 | 本文は保存されていない可能性がある。`note_update_article` で本文を保存し直すか、`note_delete_draft` で削除する（[note_create_draft](#note_create_draft) と同じ） |
 | 本文画像のアップロードの、画像ごとでない失敗（接続のタイムアウトなど） | 本文の画像はローカルのパスのまま。`note_delete_draft` で削除してから作り直す |
 | 画像の URL を入れた本文の保存 | 同上 |
