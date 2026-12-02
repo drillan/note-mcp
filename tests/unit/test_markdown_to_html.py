@@ -4,6 +4,7 @@ import re
 
 import pytest
 
+from note_mcp.utils.html_to_markdown import html_to_markdown
 from note_mcp.utils.markdown_to_html import markdown_to_html
 
 
@@ -779,6 +780,45 @@ https://twitter.com/user/status/123"""
         assert "<figure" not in result
         assert "embedded-service" not in result
         assert "https://vimeo.com/123456" in result
+
+
+_YOUTUBE_URL = "https://www.youtube.com/watch?v=NMHcEDcympM"
+_STOCK_PAGE_URL = "https://money.note.com/companies/7203"
+_P_WITH_ID = r'<p name="[^"]+" id="[^"]+">'
+
+
+class TestEmbedUrlInBlockquote:
+    """引用の中の URL の行は埋め込みにならず、段落の文字のまま残る（Issue #336）"""
+
+    @pytest.mark.parametrize(
+        ("markdown", "url"),
+        [
+            pytest.param(f"> {_YOUTUBE_URL}\n", _YOUTUBE_URL, id="only-line"),
+            pytest.param(f"> {_STOCK_PAGE_URL}\n", _STOCK_PAGE_URL, id="stock-page-url"),
+            pytest.param(f"> 前の段落\n>\n> {_YOUTUBE_URL}\n", _YOUTUBE_URL, id="after-paragraph"),
+            pytest.param(f"> > {_YOUTUBE_URL}\n", _YOUTUBE_URL, id="nested-blockquote"),
+        ],
+    )
+    def test_url_line_in_blockquote_stays_text(self, markdown: str, url: str) -> None:
+        result = markdown_to_html(markdown)
+
+        assert "embedded-service" not in result
+        assert "data-src" not in result
+        assert "<a" not in result
+        assert re.search(_P_WITH_ID + re.escape(url) + "</p>", result)
+
+    def test_same_url_outside_blockquote_still_becomes_embed(self) -> None:
+        result = markdown_to_html(f"> {_YOUTUBE_URL}\n\n{_YOUTUBE_URL}\n")
+
+        assert result.count('embedded-service="youtube"') == 1
+        quote_end = result.index("</blockquote>")
+        assert result.index('embedded-service="youtube"') > quote_end
+
+    def test_round_trip_keeps_url_as_quoted_text(self) -> None:
+        markdown = html_to_markdown(markdown_to_html(f"> {_YOUTUBE_URL}\n"))
+
+        assert markdown == f"> {_YOUTUBE_URL}"
+        assert "embedded-service" not in markdown_to_html(markdown)
 
 
 class TestZennEmbedUrlConversion:
