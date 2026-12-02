@@ -88,6 +88,46 @@ class TestStrongAfterCjkPunctuation:
         assert _paragraph("*「掴んだ」*い") == "<em>「掴んだ」</em>い"
 
 
+class TestStrikethroughNextToCjk:
+    """Closing ~~ next to a CJK character closes the strikethrough (Issue #420).
+
+    Upstream has no markdown-it snapshot of strikethrough; the expected HTML of
+    the upstream cases is the output of markdown-it 14.1.0 with
+    markdown-it-cjk-friendly 3.0.0 for testcases/gfm-strikethrough.md.
+    """
+
+    @pytest.mark.parametrize(
+        ("markdown", "expected"),
+        [
+            ("~~「掴んだ」~~い", "<s>「掴んだ」</s>い"),
+            # note.com's editor makes the same <s> (dev account, 2026-12-02, Issue #420)
+            ("A1あ~~「掴んだ」~~い", "A1あ<s>「掴んだ」</s>い"),
+            ("**~~「a」~~**い", "<strong><s>「a」</s></strong>い"),
+        ],
+    )
+    def test_issue_examples(self, markdown: str, expected: str) -> None:
+        assert _paragraph(markdown) == expected
+
+    @pytest.mark.parametrize(
+        ("markdown", "expected"),
+        [
+            ("a~~a()~~あ", "a<s>a()</s>あ"),
+            ("あ~~()a~~a", "あ<s>()a</s>a"),
+            ("𩸽~~()a~~a", "𩸽<s>()a</s>a"),
+            ("a~~a()~~𩸽", "a<s>a()</s>𩸽"),
+            ("葛\U000e0100~~()a~~a", "葛\U000e0100<s>()a</s>a"),
+            ("羽︀~~()a~~a", "羽︀<s>()a</s>a"),
+            ("a~~「a~~」", "a<s>「a</s>」"),
+            ("「~~a」~~a", "「<s>a」</s>a"),
+            ("~~a~~：~~a~~", "<s>a</s>：<s>a</s>"),
+            ("~~日本語。︀~~English.", "<s>日本語。︀</s>English."),
+            ("~~“︁a”︁~~a", "<s>“︁a”︁</s>a"),
+        ],
+    )
+    def test_upstream_cases(self, markdown: str, expected: str) -> None:
+        assert _paragraph(markdown) == expected
+
+
 class TestUnchanged:
     """Inputs whose output stays as CommonMark makes it."""
 
@@ -115,10 +155,24 @@ class TestUnchanged:
     @pytest.mark.parametrize(
         ("markdown", "expected"),
         [
+            ("a~~b~~c", "a<s>b</s>c"),
+            ("~~取り消し~~", "<s>取り消し</s>"),
+            ('~~"a"~~b', "~~&quot;a&quot;~~b"),
+            ('a~~"foo"~~', "a~~&quot;foo&quot;~~"),
+            ("a ~~ b~~", "a ~~ b~~"),
+            ("~~Hi~~ Hello, world!", "<s>Hi</s> Hello, world!"),
+            ("This ~~~not~~~ strike.", "This ~<s>not</s>~ strike."),
+            ("a~~()a~~a", "a~~()a~~a"),
+        ],
+    )
+    def test_english_strikethrough(self, markdown: str, expected: str) -> None:
+        assert _paragraph(markdown) == expected
+
+    @pytest.mark.parametrize(
+        ("markdown", "expected"),
+        [
             # The amendment leaves "_" inside a word as CommonMark has it
             ("__「掴んだ」__い", "__「掴んだ」__い"),
-            # Strikethrough keeps CommonMark's rule (Issue #263: only * and _)
-            ("~~「掴んだ」~~い", "~~「掴んだ」~~い"),
             # An emoji is not a CJK character
             ("**😀**a", "**😀**a"),
             ("`**「a」**い`", "<code>**「a」**い</code>"),
@@ -142,3 +196,16 @@ class TestRoundTrip:
     )
     def test_strong_round_trip(self, html: str) -> None:
         assert f"<p>{_paragraph(html_to_markdown(html))}</p>" == html
+
+    @pytest.mark.parametrize(
+        ("html", "expected"),
+        [
+            # note.com's editor body (Issue #420)
+            ("<p>A1あ<s>「掴んだ」</s>い</p>", "<p>A1あ<s>「掴んだ」</s>い</p>"),
+            # <del> and <strike> come back as <s>, the tag the editor uses
+            ("<p>a<del>「b」</del>c</p>", "<p>a<s>「b」</s>c</p>"),
+            ("<p>a<strike>「b」</strike>c</p>", "<p>a<s>「b」</s>c</p>"),
+        ],
+    )
+    def test_strikethrough_round_trip(self, html: str, expected: str) -> None:
+        assert f"<p>{_paragraph(html_to_markdown(html))}</p>" == expected
