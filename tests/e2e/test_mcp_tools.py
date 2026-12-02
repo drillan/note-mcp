@@ -113,7 +113,8 @@ class TestAuthenticationFlow:
         result = await note_set_username(invalid_username)
 
         # Assert
-        assert "無効" in result
+        # The text for a missing session also contains "無効" (Issue #433)
+        assert result == "無効なユーザー名です。英数字、アンダースコア、ハイフンのみ使用できます。"
 
     async def test_logout(
         self,
@@ -216,7 +217,7 @@ class TestArticleCRUD:
         self,
         real_session: Session,
     ) -> None:
-        """記事のライフサイクル: 作成→取得→更新→削除."""
+        """記事のライフサイクル: 作成→一覧→削除."""
         # Step 1: Create
         test_title = e2e_title("Lifecycle Test")
         test_body = "# Lifecycle Test\n\nCreated by E2E test."
