@@ -554,10 +554,11 @@ def _block_embed(state: StateBlock, start_line: int, end_line: int, silent: bool
     Matches a line starting at column 0 (_column_zero_line) that is a stock
     notation (^5243, $GOOG) or a URL get_embed_service knows, and makes it a
     paragraph of the URL alone, which _embed_paragraphs turns into the embed.
-    The URL is escaped there, so "__init__" in it is not read as bold. Registered with _BLOCK_NOTATION_TERMINATES like
-    _block_notation, so the line ends a paragraph, list or blockquote right
-    before it (Issue #333). Code and HTML blocks never reach it, so stock
-    notation inside them stays text.
+    The URL is escaped there, so "__init__" in it is not read as bold.
+    Registered with _BLOCK_NOTATION_TERMINATES like _block_notation, so the
+    line ends a paragraph, list or blockquote right before it (Issue #333).
+    Code and HTML blocks never reach it, so stock notation inside them stays
+    text.
     """
     line = _column_zero_line(state, start_line)
     if line is None:
