@@ -17,6 +17,8 @@ export USE_FILE_SESSION=1              # セッションをファイルから読
 export NOTE_MCP_DATA_DIR=<開発用のデータディレクトリ>  # セッションのファイルの置き場所（必須）
 ```
 
+`INVESTIGATOR_MODE=1` の代わりに `uv run python -m note_mcp --investigator` で起動しても、同じく investigator モードになります。
+
 `APP_DATA_DIR` はキャプチャのファイル（`capture_<UNIX 時刻>.flow`）を保存するディレクトリです。無ければ `investigator_start_capture` が作ります。未設定または空のときは、キャプチャを開始せずにエラーを返します。
 
 ### 手元で動かす
