@@ -1,0 +1,48 @@
+{
+ "data": {
+  "id": 194702193,
+  "key": "na6a2d83ce5b4",
+  "status": "published",
+  "name": "[CHECK-457] 編集後のタイトル",
+  "body": "<p name=\"c5799dd5-bad0-4c98-a557-11f77a7bef40\" id=\"c5799dd5-bad0-4c98-a557-11f77a7bef40\">note-mcp の動作確認です。すぐに削除します。</p><figure name=\"70137057-393c-4254-a00c-34723124e987\" id=\"70137057-393c-4254-a00c-34723124e987\" data-src=\"https://www.python.org/\" embedded-service=\"external-article\" embedded-content-key=\"emb9ddd7087c292\" contenteditable=\"false\"></figure><p name=\"deb48551-dafc-4c0f-8958-a8dac2f40a39\" id=\"deb48551-dafc-4c0f-8958-a8dac2f40a39\">編集後の本文。</p><figure name=\"8f615d9d-f6e4-4859-9d65-a6072d37f090\" id=\"8f615d9d-f6e4-4859-9d65-a6072d37f090\" data-src=\"https://www.youtube.com/watch?v=NMHcEDcympM\" embedded-service=\"youtube\" embedded-content-key=\"emb0123456789abc\" contenteditable=\"false\"></figure>",
+  "note_draft": {
+   "id": 284484308,
+   "note_id": 194702193,
+   "name": "[CHECK-457] 編集後のタイトル",
+   "body": "<p name=\"c5799dd5-bad0-4c98-a557-11f77a7bef40\" id=\"c5799dd5-bad0-4c98-a557-11f77a7bef40\">note-mcp の動作確認です。すぐに削除します。</p><figure name=\"70137057-393c-4254-a00c-34723124e987\" id=\"70137057-393c-4254-a00c-34723124e987\" data-src=\"https://www.python.org/\" embedded-service=\"external-article\" embedded-content-key=\"emb9ddd7087c292\" contenteditable=\"false\"></figure><p name=\"deb48551-dafc-4c0f-8958-a8dac2f40a39\" id=\"deb48551-dafc-4c0f-8958-a8dac2f40a39\">編集後の本文。</p><figure name=\"8f615d9d-f6e4-4859-9d65-a6072d37f090\" id=\"8f615d9d-f6e4-4859-9d65-a6072d37f090\" data-src=\"https://www.youtube.com/watch?v=NMHcEDcympM\" embedded-service=\"youtube\" embedded-content-key=\"emb0123456789abc\" contenteditable=\"false\"></figure>",
+   "format": "3.0",
+   "index": [],
+   "updated_at": "2026-12-02T18:39:21.000+09:00",
+   "separator": null
+  },
+  "has_draft": true,
+  "is_draft": false,
+  "hashtag_notes": [
+   {
+    "id": 1413981150,
+    "created_at": "2026-12-02T18:39:21.000+09:00",
+    "hashtag": {
+     "name": "#e2etest457"
+    }
+   }
+  ],
+  "embedded_contents": [
+   {
+    "key": "emb9ddd7087c292",
+    "url": "https://www.python.org/",
+    "service": "external-article",
+    "identifier": null,
+    "embeddable_type": "Note",
+    "html_for_display": null,
+    "caption": null,
+    "created_at": "2026-12-02T18:39:21.000+09:00",
+    "html_for_embed": "<span><div class=\"external-article-widget\">\n<a href=\"https://www.python.org/\" rel=\"nofollow noopener\" target=\"_blank\">\n<strong class=\"external-article-widget-title\">\nWelcome to Python.org\n</strong>\n<em class=\"external-article-widget-description\">\nThe official home of the Python Programming Language\n</em>\n<em class=\"external-article-widget-url\">\nwww.python.org\n</em>\n</a><a class=\"external-article-widget-image\" href=\"https://www.python.org/\" rel=\"nofollow noopener\" style=\"background-image: url('https://assets.st-note.com/production/uploads/ext/e6012826be41fb469f1ea149f066403fefbe16301302800b43c605ef76f8.png?x-type=ogp');\" target=\"_blank\"></a>\n\n</div>\n</span>",
+    "is_custom_domain": false
+   }
+  ],
+  "created_at": "2026-12-02T18:39:20.000+09:00",
+  "publish_at": "2026-12-02T18:39:21.000+09:00",
+  "note_url": "https://note.com/keen_bee9362/n/na6a2d83ce5b4",
+  "format": "3.0"
+ }
+}
