@@ -7,8 +7,8 @@ to investigate note.com API behavior.
 from __future__ import annotations
 
 import asyncio
+import io
 import re
-import subprocess
 from pathlib import Path
 from typing import Annotated
 
@@ -16,8 +16,10 @@ import typer
 
 from note_mcp.investigator.filters import domain_filter_expression
 
-# mitmdump's flow_detail that prints request and response bodies without cutting them
+# mitmproxy's flow_detail that prints headers and whole bodies; 3 would cut bodies after content_view_lines_cutoff lines
 FULL_FLOW_DETAIL = 4
+# The lowest flow_detail that prints the whole URL; 1 cuts it to the terminal's width
+FULL_URL_FLOW_DETAIL = 2
 
 app = typer.Typer(
     name="investigator",
@@ -130,7 +132,7 @@ def analyze(
         typer.Option(
             "--pattern",
             "-p",
-            help="Regex pattern to search in requests/responses",
+            help="Show only the flows whose displayed text matches this regex (headers and bodies only with --body)",
         ),
     ] = None,
     domain: Annotated[
@@ -146,7 +148,7 @@ def analyze(
         typer.Option(
             "--method",
             "-m",
-            help="Filter by HTTP method (GET, POST, PUT, etc.)",
+            help="Show only the flows with exactly this HTTP method, ignoring case (GET, POST, PUT, etc.)",
         ),
     ] = None,
     show_body: Annotated[
@@ -154,7 +156,7 @@ def analyze(
         typer.Option(
             "--body",
             "-b",
-            help="Show request/response bodies",
+            help="Show request/response headers and bodies",
         ),
     ] = False,
 ) -> None:
@@ -178,62 +180,98 @@ def analyze(
         typer.echo(f"   Method: {method}")
     typer.echo()
 
-    # Build mitmdump filter
-    filters: list[str] = []
-    if domain:
-        filters.append(domain_filter_expression(domain))
-    if method:
-        filters.append(f"~m {method.upper()}")
-
-    # Use uv run, as the capture and get_traffic do, to run mitmdump within the project's virtual environment
-    cmd = ["uv", "run", "mitmdump", "-n", "-r", str(file)]
-    if filters:
-        # dumper_filter limits the flows mitmdump prints; a name mitmdump does not know is dropped silently
-        cmd.extend(["--set", f"dumper_filter={' & '.join(filters)}"])
-    if show_body:
-        # 3 would also print bodies but cut each after content_view_lines_cutoff lines without a mark
-        cmd.extend(["--set", f"flow_detail={FULL_FLOW_DETAIL}"])
+    regex: re.Pattern[str] | None = None
+    if pattern:
+        try:
+            # MULTILINE: ^ and $ match at each line of a flow's text
+            regex = re.compile(pattern, re.IGNORECASE | re.MULTILINE)
+        except re.error as e:
+            typer.echo(f"❌ Invalid --pattern {pattern!r}: {e}", err=True)
+            raise typer.Exit(1) from e
 
     try:
-        result = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-    except FileNotFoundError:
-        # Raised only when uv itself is missing; a missing mitmdump makes uv run exit non-zero (below)
-        typer.echo("❌ uv not found. Install uv first.", err=True)
+        from mitmproxy.exceptions import FlowReadException
+    except ImportError:
+        typer.echo("❌ mitmproxy not installed. Run: uv sync --group dev", err=True)
         raise typer.Exit(1) from None
 
-    if result.returncode != 0:
-        typer.echo(
-            f"❌ mitmdump failed reading {file} (exit code {result.returncode}): {result.stderr.strip()}",
-            err=True,
-        )
-        raise typer.Exit(1)
+    try:
+        texts = asyncio.run(_flow_texts(file, domain=domain, method=method, show_body=show_body))
+    except (OSError, FlowReadException) as e:
+        typer.echo(f"❌ Failed reading {file}: {e}", err=True)
+        raise typer.Exit(1) from e
 
-    output_lines = result.stdout.strip().split("\n") if result.stdout else []
+    if regex is not None:
+        texts = [text for text in texts if regex.search(text)]
 
-    if pattern:
-        # Filter lines by pattern
-        regex = re.compile(pattern, re.IGNORECASE)
-        matched_lines: list[str] = []
-        for line in output_lines:
-            if regex.search(line):
-                matched_lines.append(line)
-        output_lines = matched_lines
-
-    if not output_lines or (len(output_lines) == 1 and not output_lines[0]):
+    if not texts:
         typer.echo("No matching requests found.")
         return
 
-    typer.echo(f"Found {len(output_lines)} matching request(s):\n")
-    for line in output_lines:
-        typer.echo(line)
+    typer.echo(f"Found {len(texts)} matching request(s):\n")
+    for text in texts:
+        typer.echo(text, nl=False)
 
-    if result.stderr:
-        typer.echo(f"\n⚠️  Warnings: {result.stderr}", err=True)
+
+async def _flow_texts(file: Path, *, domain: str | None, method: str | None, show_body: bool) -> list[str]:
+    """Return the text mitmdump's Dumper prints for each flow of a capture file.
+
+    The Dumper is called in-process, one flow at a time, because the boundaries
+    between flows cannot be told from mitmdump's output: a body may contain
+    lines that look like a request or response line.
+
+    Args:
+        file: The capture file.
+        domain: Keep the flows whose host contains this text.
+        method: Keep the HTTP flows with exactly this method, ignoring case.
+        show_body: Include headers and bodies.
+
+    Returns:
+        One text per flow the Dumper prints something for, in the file's order.
+
+    Raises:
+        OSError: If the file cannot be opened or read.
+        mitmproxy.exceptions.FlowReadException: If the file is not a valid capture.
+    """
+    from mitmproxy import eventsequence, flowfilter, http
+    from mitmproxy import io as mio
+    from mitmproxy.addons.dumper import Dumper
+    from mitmproxy.master import Master
+    from mitmproxy.options import Options
+
+    flow_filter = flowfilter.parse(domain_filter_expression(domain)) if domain else None
+    texts: list[str] = []
+    buffer = io.StringIO()
+    dumper = Dumper(buffer)
+    # The Dumper reads its options from mitmproxy's global context, which a Master sets up
+    master = Master(Options())
+    try:
+        master.addons.add(dumper)
+        master.options.update(flow_detail=FULL_FLOW_DETAIL if show_body else FULL_URL_FLOW_DETAIL)
+        with file.open("rb") as f:
+            for flow in mio.FlowReader(f).stream():
+                if flow_filter is not None and not flowfilter.match(flow_filter, flow):
+                    continue
+                is_http = isinstance(flow, http.HTTPFlow)
+                if method and not (is_http and flow.request.method.upper() == method.upper()):
+                    continue
+                if is_http and not show_body:
+                    # FULL_URL_FLOW_DETAIL also prints headers; after the filters, only the display reads them
+                    for message in (flow.request, flow.response):
+                        if message is not None:
+                            message.headers = http.Headers()
+                            message.trailers = None
+                for hook in eventsequence.iterate(flow):
+                    # Not master.load_flow, which logs an exception raised by an addon and goes on
+                    master.addons.invoke_addon_sync(dumper, hook)
+                text = buffer.getvalue()
+                buffer.seek(0)
+                buffer.truncate()
+                if text:
+                    texts.append(text)
+    finally:
+        await master.done()
+    return texts
 
 
 @app.command()

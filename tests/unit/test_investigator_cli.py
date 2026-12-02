@@ -1,33 +1,63 @@
-"""Tests for the investigator CLI's analyze and export commands (Issue #301, #394).
+"""Tests for the investigator CLI's analyze and export commands (Issue #301, #394, #401).
 
-subprocess.run is patched, so no mitmdump is started. export reads a capture
-file written from mitmproxy's test helpers.
+analyze and export read capture files written from mitmproxy's test helpers. No
+mitmdump is started and no traffic is recorded.
 """
 
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from mitmproxy import io as mitmproxy_io
+from mitmproxy.flow import Flow
+from mitmproxy.http import HTTPFlow
+from mitmproxy.test import tflow
 from typer.testing import CliRunner
 
 from note_mcp.investigator.cli import app
-from note_mcp.investigator.filters import domain_filter_expression
-from tests.mitmdump import SET_FLAG, analyze_command, set_option_names, write_flows
+from tests.mitmdump import FLOWS, run_analyze, write_flows
 
 NO_MATCH_MESSAGE = "No matching requests found."
-# The detail level analyze asks for with --body: bodies are printed without being cut
-FULL_DETAIL = "flow_detail=4"
+# Text of a body that looks like what analyze shows for a flow
+LOOKALIKE_BODY = (
+    "127.0.0.1:22: GET http://note.com:22/fake\n << 200 OK 7b\n\n127.0.0.1:22: GET http://note.com:22/fake2"
+)
+LONG_QUERY_END = "is_temp_saved=true"
+LONG_PATH = f"/api/v1/text_notes/draft_save?id=12345678&padding={'x' * 300}&{LONG_QUERY_END}"
+# Terminal widths; mitmdump cuts the URL at max(width - 25, 50) characters
+TERMINAL_WIDTHS = ("40", "80", "1000")
 
 
 @pytest.fixture
 def capture_file(tmp_path: Path) -> Path:
-    """An existing capture file; its content is not read because mitmdump is patched."""
+    """A capture file with the flows of FLOWS."""
     path = tmp_path / "traffic.flow"
-    path.write_bytes(b"")
+    write_flows(path)
     return path
+
+
+def _http_flow(path: str, *, method: str = "GET", request_body: str = "", response_body: str = "") -> HTTPFlow:
+    flow = tflow.tflow(resp=True)
+    assert flow.response is not None
+    flow.request.host = "note.com"
+    flow.request.method = method
+    flow.request.path = path
+    flow.request.text = request_body
+    flow.response.text = response_body
+    return flow
+
+
+def _write(tmp_path: Path, flows: Sequence[Flow]) -> str:
+    path = tmp_path / "custom.flow"
+    with path.open("wb") as file:
+        writer = mitmproxy_io.FlowWriter(file)
+        for flow in flows:
+            writer.add(flow)
+    return str(path)
 
 
 class TestCaptureRequiresFileSession:
@@ -50,88 +80,204 @@ class TestCaptureRequiresFileSession:
         async_playwright.assert_not_called()
 
 
-class TestAnalyzeFilter:
-    """--domain and --method become mitmdump's display filter, joined with ' & '."""
+class TestAnalyzeMethod:
+    """--method keeps the flows with exactly that method, ignoring case, as investigator_analyze does."""
 
-    def test_domain_and_method_are_joined_into_the_dumper_filter(self, capture_file: Path) -> None:
-        cmd, result = analyze_command([str(capture_file), "--domain", "api.note.com", "--method", "post"])
+    def test_ignores_case(self, capture_file: Path) -> None:
+        result = run_analyze([str(capture_file), "--method", "post"])
 
-        assert result.exit_code == 0
-        index = cmd.index(f"dumper_filter={domain_filter_expression('api.note.com')} & ~m POST")
-        assert cmd[index - 1] == SET_FLAG
-        assert set_option_names(cmd) == ["dumper_filter"]
+        assert result.exit_code == 0, result.output
+        assert "Found 2 matching request(s):" in result.stdout
 
-    def test_domain_only(self, capture_file: Path) -> None:
-        cmd, _ = analyze_command([str(capture_file), "--domain", "api.note.com"])
+    @pytest.mark.parametrize("method", ["GET|POST", "P.ST", "POS", "OST", "((", ".*"])
+    def test_anything_but_the_whole_method_matches_nothing(self, capture_file: Path, method: str) -> None:
+        result = run_analyze([str(capture_file), "--method", method])
 
-        assert f"dumper_filter={domain_filter_expression('api.note.com')}" in cmd
-        assert set_option_names(cmd) == ["dumper_filter"]
+        assert result.exit_code == 0, result.output
+        assert NO_MATCH_MESSAGE in result.stdout
 
-    def test_method_only(self, capture_file: Path) -> None:
-        cmd, _ = analyze_command([str(capture_file), "--method", "get"])
+    def test_metacharacters_match_themselves(self, tmp_path: Path) -> None:
+        file = _write(tmp_path, [_http_flow("/custom", method="M+X"), _http_flow("/other", method="MMX")])
 
-        assert "dumper_filter=~m GET" in cmd
-        assert set_option_names(cmd) == ["dumper_filter"]
+        result = run_analyze([file, "--method", "m+x"])
 
-    def test_no_filter_sets_no_option(self, capture_file: Path) -> None:
-        cmd, _ = analyze_command([str(capture_file)])
+        assert result.exit_code == 0, result.output
+        assert "Found 1 matching request(s):" in result.stdout
+        assert "/custom" in result.stdout
 
-        assert set_option_names(cmd) == []
+    def test_a_flow_without_a_method_does_not_match(self, tmp_path: Path) -> None:
+        file = _write(tmp_path, [tflow.ttcpflow(), _http_flow("/get")])
 
+        result = run_analyze([file, "--method", "GET"])
 
-class TestAnalyzeBody:
-    """--body asks mitmdump to print request and response bodies without cutting them."""
-
-    def test_body_sets_full_detail(self, capture_file: Path) -> None:
-        cmd, result = analyze_command([str(capture_file), "--body"])
-
-        assert result.exit_code == 0
-        index = cmd.index(FULL_DETAIL)
-        assert cmd[index - 1] == SET_FLAG
-        assert set_option_names(cmd) == ["flow_detail"]
-
-    def test_without_body_the_detail_is_not_set(self, capture_file: Path) -> None:
-        cmd, _ = analyze_command([str(capture_file), "--domain", "api.note.com"])
-
-        assert "flow_detail" not in set_option_names(cmd)
+        assert result.exit_code == 0, result.output
+        assert "Found 1 matching request(s):" in result.stdout
 
 
-class TestAnalyzeRunsMitmdump:
-    """analyze runs mitmdump through `uv run`, as the capture and get_traffic do."""
+class TestAnalyzeCount:
+    """N of "Found N matching request(s)" is the number of flows shown."""
 
-    def test_runs_uv_run_mitmdump(self, capture_file: Path) -> None:
-        cmd, _ = analyze_command([str(capture_file)])
+    @pytest.mark.parametrize("options", [[], ["--body"]])
+    def test_counts_flows(self, capture_file: Path, options: list[str]) -> None:
+        result = run_analyze([str(capture_file), *options])
 
-        assert cmd[:3] == ["uv", "run", "mitmdump"]
+        assert result.exit_code == 0, result.output
+        assert f"Found {len(FLOWS)} matching request(s):" in result.stdout
 
-    def test_missing_uv_is_an_error(self, capture_file: Path) -> None:
-        with patch("note_mcp.investigator.cli.subprocess.run", side_effect=FileNotFoundError("uv")):
-            result = CliRunner().invoke(app, ["analyze", str(capture_file)])
+    @pytest.mark.parametrize("options", [[], ["--body"]])
+    def test_a_websocket_flow_is_one_flow(self, tmp_path: Path, options: list[str]) -> None:
+        result = run_analyze([_write(tmp_path, [tflow.twebsocketflow()]), *options])
+
+        assert result.exit_code == 0, result.output
+        assert "WebSocket text message" in result.stdout
+        assert "Found 1 matching request(s):" in result.stdout
+
+    def test_a_flow_with_an_error_is_shown(self, tmp_path: Path) -> None:
+        result = run_analyze([_write(tmp_path, [tflow.tflow(err=True)])])
+
+        assert result.exit_code == 0, result.output
+        assert "Found 1 matching request(s):" in result.stdout
+
+    def test_bodies_that_look_like_flows_are_not_counted(self, tmp_path: Path) -> None:
+        flows = [_http_flow(f"/{n}", request_body=LOOKALIKE_BODY, response_body=LOOKALIKE_BODY) for n in range(2)]
+
+        result = run_analyze([_write(tmp_path, flows), "--body"])
+
+        assert result.exit_code == 0, result.output
+        assert "Found 2 matching request(s):" in result.stdout
+
+
+class TestAnalyzePattern:
+    """--pattern keeps or drops whole flows, by the text shown for each."""
+
+    def test_shows_every_line_of_a_matching_flow_and_none_of_the_others(self, tmp_path: Path) -> None:
+        flows = [
+            _http_flow("/first", request_body="first-request", response_body=f"first line\nNEEDLE\n{LOOKALIKE_BODY}"),
+            _http_flow("/second", request_body="second-request", response_body=LOOKALIKE_BODY),
+        ]
+
+        result = run_analyze([_write(tmp_path, flows), "--body", "--pattern", "needle"])
+
+        assert result.exit_code == 0, result.output
+        assert "Found 1 matching request(s):" in result.stdout
+        for shown in ("/first", "header: qvalue", "first-request", "header-response: svalue", "first line", "fake2"):
+            assert shown in result.stdout
+        assert "second" not in result.stdout
+
+    def test_request_line_match_also_shows_the_response_line(self, capture_file: Path) -> None:
+        result = run_analyze([str(capture_file), "--pattern", "example.org"])
+
+        assert result.exit_code == 0, result.output
+        assert "Found 1 matching request(s):" in result.stdout
+        assert "<< 200 OK" in result.stdout
+
+    @pytest.mark.parametrize("pattern", ["request-body", "qvalue"])
+    def test_headers_and_bodies_are_searched_only_with_body(self, capture_file: Path, pattern: str) -> None:
+        without_body = run_analyze([str(capture_file), "--pattern", pattern])
+        with_body = run_analyze([str(capture_file), "--pattern", pattern, "--body"])
+
+        assert NO_MATCH_MESSAGE in without_body.stdout
+        assert f"Found {len(FLOWS)} matching request(s):" in with_body.stdout
+
+    def test_anchors_match_at_each_line(self, capture_file: Path) -> None:
+        result = run_analyze([str(capture_file), "--pattern", "/note.com-POST$"])
+
+        assert result.exit_code == 0, result.output
+        assert "Found 1 matching request(s):" in result.stdout
+
+    def test_alternation(self, capture_file: Path) -> None:
+        result = run_analyze([str(capture_file), "--pattern", "example|apix"])
+
+        assert result.exit_code == 0, result.output
+        assert "Found 2 matching request(s):" in result.stdout
+
+    def test_invalid_pattern_is_an_error(self, capture_file: Path) -> None:
+        result = run_analyze([str(capture_file), "--pattern", "(("])
 
         assert result.exit_code == 1
-        assert "uv not found" in result.stderr
-
-
-class TestAnalyzeMitmdumpFailure:
-    """A non-zero exit of mitmdump is an error, not "no matching requests"."""
-
-    def test_non_zero_exit_reports_exit_code_and_stderr(self, capture_file: Path) -> None:
-        _, result = analyze_command(
-            [str(capture_file), "--method", "(("],
-            stderr="mitmdump: Invalid filter expression: '~m (('\n",
-            returncode=1,
-        )
-
-        assert result.exit_code == 1
-        assert "exit code 1" in result.stderr
-        assert "Invalid filter expression: '~m (('" in result.stderr
+        assert isinstance(result.exception, SystemExit)
+        assert "Invalid --pattern '(('" in result.stderr
         assert NO_MATCH_MESSAGE not in result.output
 
-    def test_zero_exit_without_output_is_no_match(self, capture_file: Path) -> None:
-        _, result = analyze_command([str(capture_file), "--domain", "api.note.com"])
 
-        assert result.exit_code == 0
-        assert NO_MATCH_MESSAGE in result.output
+class TestAnalyzeUrl:
+    """The URL is shown and searched in full, whatever the terminal's width."""
+
+    @pytest.mark.parametrize("width", TERMINAL_WIDTHS)
+    def test_the_end_of_a_long_query_matches(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, width: str) -> None:
+        monkeypatch.setenv("COLUMNS", width)
+
+        result = run_analyze([_write(tmp_path, [_http_flow(LONG_PATH)]), "--pattern", LONG_QUERY_END])
+
+        assert result.exit_code == 0, result.output
+        assert "Found 1 matching request(s):" in result.stdout
+        assert LONG_PATH in result.stdout
+
+    @pytest.mark.parametrize("options", [[], ["--body"]])
+    def test_the_output_does_not_depend_on_the_width(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, options: list[str]
+    ) -> None:
+        file = _write(tmp_path, [_http_flow(LONG_PATH, response_body="y" * 300)])
+        outputs: set[str] = set()
+        for width in TERMINAL_WIDTHS:
+            monkeypatch.setenv("COLUMNS", width)
+            outputs.add(run_analyze([file, *options]).stdout)
+
+        assert len(outputs) == 1
+        assert LONG_PATH in outputs.pop()
+
+    def test_without_body_no_header_is_shown(self, capture_file: Path) -> None:
+        result = run_analyze([str(capture_file)])
+
+        assert result.exit_code == 0, result.output
+        assert "qvalue" not in result.stdout
+        assert "svalue" not in result.stdout
+
+    def test_domain_matches_the_host_header_without_body(self, tmp_path: Path) -> None:
+        flow = _http_flow("/by-header")
+        flow.request.headers["Host"] = "api.example.org"
+
+        result = run_analyze([_write(tmp_path, [flow]), "--domain", "api.example.org"])
+
+        assert result.exit_code == 0, result.output
+        assert "/by-header" in result.stdout
+
+
+class TestAnalyzeUnreadableFile:
+    """A file that cannot be read is an error, not "no matching requests"."""
+
+    def test_not_a_capture_file(self, tmp_path: Path) -> None:
+        path = tmp_path / "garbage.flow"
+        path.write_bytes(b"not a flow file")
+
+        self._assert_error(path)
+
+    def test_a_file_cut_in_the_middle_shows_no_flow(self, capture_file: Path) -> None:
+        capture_file.write_bytes(capture_file.read_bytes()[:-50])
+
+        self._assert_error(capture_file)
+
+    def test_a_directory(self, tmp_path: Path) -> None:
+        self._assert_error(tmp_path)
+
+    def test_an_empty_capture_is_no_match(self, tmp_path: Path) -> None:
+        path = tmp_path / "empty.flow"
+        path.write_bytes(b"")
+
+        result = run_analyze([str(path)])
+
+        assert result.exit_code == 0, result.output
+        assert NO_MATCH_MESSAGE in result.stdout
+
+    @staticmethod
+    def _assert_error(path: Path) -> None:
+        result = run_analyze([str(path)])
+
+        assert result.exit_code == 1
+        assert isinstance(result.exception, SystemExit)
+        assert f"Failed reading {path}" in result.stderr
+        assert NO_MATCH_MESSAGE not in result.output
+        assert "Found" not in result.output
 
 
 class TestExportDomain:

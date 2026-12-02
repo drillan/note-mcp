@@ -26,7 +26,6 @@ MITMDUMP_OPTIONS_TIMEOUT_SEC = 60
 SET_FLAG = "--set"
 PROXY_PORT = 8080
 _CORE = "note_mcp.investigator.core"
-_CLI = "note_mcp.investigator.cli"
 # (host, method) of the flows write_flows puts in a capture file; "apixnotexcom" matches
 # "api.note.com" only when "." is read as any character (Issue #394)
 FLOWS: tuple[tuple[str, str], ...] = (
@@ -131,29 +130,6 @@ def run_analyze(args: list[str]) -> Result:
         The CliRunner result.
     """
     return CliRunner().invoke(app, ["analyze", *args])
-
-
-def analyze_command(
-    args: list[str], stdout: str = "", stderr: str = "", returncode: int = 0
-) -> tuple[list[str], Result]:
-    """Return the mitmdump command line analyze runs, with subprocess.run patched.
-
-    No mitmdump is started.
-
-    Args:
-        args: Arguments after `analyze` (the capture file must exist).
-        stdout: What the patched mitmdump prints.
-        stderr: What the patched mitmdump writes to stderr.
-        returncode: The patched mitmdump's exit code.
-
-    Returns:
-        The command line and the CliRunner result.
-    """
-    completed = subprocess.CompletedProcess(args=[], returncode=returncode, stdout=stdout, stderr=stderr)
-    with patch(f"{_CLI}.subprocess.run", return_value=completed) as run:
-        result = run_analyze(args)
-    cmd: list[str] = run.call_args.args[0]
-    return cmd, result
 
 
 def write_flows(path: Path) -> None:
