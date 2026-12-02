@@ -3,7 +3,8 @@
 tests/fixtures/note_responses/attachment_upload.json was recorded from the dev
 account on 2026-12-02 (the upload of check.pdf), with attachment_key and
 embedded_content_key replaced by made-up values. The other upload responses,
-the errors of note.com and the file names with symbols below are made up.
+the errors of note.com and the file names with symbols below are made up,
+except for the file name whose test says that note.com returned it.
 """
 
 from __future__ import annotations
@@ -219,6 +220,18 @@ class TestInsertAttachment:
             f"記事ID: {_ARTICLE['data']['id']}、キー: {_ARTICLE_KEY}\n"
             "ファイル: check.pdf（2.14 KB）"
         )
+
+    async def test_tool_shows_the_file_name_without_references(self, note_com: _NoteCom, pdf: Path) -> None:
+        """filename is the value note.com returned for a&b <x> "q" *z*_資料.txt (dev account, 2026-12-02)."""
+        body = copy.deepcopy(_UPLOAD)
+        body["data"]["filename"] = 'a&amp;b &lt;x&gt; "q" *z*_資料.txt'
+        note_com.upload = httpx2.Response(200, json=body)
+
+        with patch("note_mcp.decorators._session_manager") as manager:
+            manager.load.return_value = _session()
+            result = await _TOOL(str(pdf), _ARTICLE_KEY)
+
+        assert result.endswith('\nファイル: a&b <x> "q" *z*_資料.txt（2.14 KB）')
 
     @pytest.mark.parametrize("article_id", ["194309928", "bad-key"])
     async def test_wrong_article_id_sends_nothing(self, note_com: _NoteCom, pdf: Path, article_id: str) -> None:

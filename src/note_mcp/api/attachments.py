@@ -27,7 +27,7 @@ _ATTACHMENT_TYPE = "attachment"
 
 
 class InsertedAttachment(NamedTuple):
-    """The article and the file as note.com returned them."""
+    """The article and the file as note.com returned them, the file name as plain text."""
 
     article_id: str
     article_key: str
@@ -147,5 +147,9 @@ async def insert_attachment(session: Session, article_id: str, file_path: str) -
         # Any failure must tell how to use the uploaded file
         raise with_article_key(e, article.key, _unsaved_attachment_note(article.key, figure)) from e
     return InsertedAttachment(
-        article_id=article.id, article_key=article.key, filename=uploaded.filename, size=uploaded.size
+        article_id=article.id,
+        article_key=article.key,
+        # note.com returns HTML text: "a&b <x>" came back as "a&amp;b &lt;x&gt;" (dev account, 2026-12-02)
+        filename=html.unescape(uploaded.filename),
+        size=uploaded.size,
     )
