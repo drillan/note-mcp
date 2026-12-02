@@ -499,6 +499,55 @@ class TestWaitForClose:
             await session.wait_for_close()
 
 
+class TestKeyboardInput:
+    """press_key and type_keys send keys to the element that has focus (Issue #412)."""
+
+    @pytest.mark.asyncio
+    async def test_press_key_presses_key(self) -> None:
+        session = CaptureSession()
+        page = MagicMock()
+        page.keyboard.press = AsyncMock()
+        session._page = page
+
+        result = await session.press_key("Shift+Enter")
+
+        page.keyboard.press.assert_awaited_once_with("Shift+Enter")
+        assert result == "Pressed Shift+Enter"
+
+    @pytest.mark.asyncio
+    async def test_type_keys_types_key_by_key(self) -> None:
+        session = CaptureSession()
+        page = MagicMock()
+        page.keyboard.type = AsyncMock()
+        page.fill = AsyncMock()
+        session._page = page
+
+        result = await session.type_keys("本文")
+
+        page.keyboard.type.assert_awaited_once_with("本文")
+        page.fill.assert_not_awaited()
+        assert result == "Typed 2 character(s) key by key"
+
+    @pytest.mark.asyncio
+    async def test_unknown_key_error_is_raised(self) -> None:
+        session = CaptureSession()
+        page = MagicMock()
+        error = PlaywrightError('Keyboard.press: Unknown key: "Foo"')
+        page.keyboard.press = AsyncMock(side_effect=error)
+        session._page = page
+
+        with pytest.raises(PlaywrightError) as exc_info:
+            await session.press_key("Foo")
+
+        assert exc_info.value is error
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("method", "argument"), [("press_key", "Enter"), ("type_keys", "x")])
+    async def test_without_session_raises(self, method: str, argument: str) -> None:
+        with pytest.raises(RuntimeError, match="^Session not started$"):
+            await getattr(CaptureSession(), method)(argument)
+
+
 CORE = "note_mcp.investigator.core"
 
 
