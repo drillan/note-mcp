@@ -676,10 +676,244 @@ class TestLineBreakIsKept:
 
         markdown = html_to_markdown(html)
 
-        assert markdown == "1. a\n  b"
+        assert markdown == "1. a\n   b"
         assert _structure(markdown_to_html(markdown)) == _structure(html)
 
     def test_empty_editor_paragraph_is_dropped(self) -> None:
         html = f"<p {_attrs(1)}>D1</p><p {_attrs(2)}><br></p><p {_attrs(3)}>D2</p>"
 
         assert html_to_markdown(html) == "D1\n\nD2"
+
+
+_YOUTUBE_URL = "https://www.youtube.com/watch?v=NMHcEDcympM"
+
+# (text of a line as note.com stores it, the line html_to_markdown writes in a
+# top-level paragraph, the line it writes in a list item or quote).
+# CommonMark reads its block markers everywhere, so they are escaped in both.
+# markdown_to_html reads its line notations only at column 0, not in a list
+# item or quote, so there they are left as written for the reader.
+_BLOCK_MARKER_LINES = [
+    pytest.param("- b", "\\- b", "\\- b", id="bullet-hyphen"),
+    pytest.param("+ b", "\\+ b", "\\+ b", id="bullet-plus"),
+    pytest.param("* b", "\\* b", "\\* b", id="bullet-asterisk"),
+    pytest.param("-", "\\-", "\\-", id="bullet-empty"),
+    pytest.param("1. b", "1\\. b", "1\\. b", id="ordered-dot"),
+    pytest.param("1) b", "1\\) b", "1\\) b", id="ordered-paren"),
+    pytest.param("2026. b", "2026\\. b", "2026\\. b", id="ordered-not-one"),
+    pytest.param("&gt; b", "\\> b", "\\> b", id="blockquote"),
+    pytest.param("# b", "\\# b", "\\# b", id="atx-heading"),
+    pytest.param("### b", "\\### b", "\\### b", id="atx-heading-3"),
+    pytest.param("---", "\\---", "\\---", id="thematic-break-hyphen"),
+    pytest.param("***", "\\***", "\\***", id="thematic-break-asterisk"),
+    pytest.param("_ _ _", "\\_ _ _", "\\_ _ _", id="thematic-break-underscore"),
+    pytest.param("===", "\\===", "\\===", id="setext-underline"),
+    pytest.param("=", "\\=", "\\=", id="setext-underline-one"),
+    pytest.param("```", "\\```", "\\```", id="fence-backtick"),
+    pytest.param("~~~", "\\~~~", "\\~~~", id="fence-tilde"),
+    pytest.param("&lt;div&gt;", "\\<div>", "\\<div>", id="html-block"),
+    pytest.param("&lt;/div&gt;", "\\</div>", "\\</div>", id="html-block-closing-tag"),
+    pytest.param("&lt;!-- a --&gt;", "\\<!-- a -->", "\\<!-- a -->", id="html-block-comment"),
+    pytest.param("[a]: http://x", "\\[a]: http://x", "\\[a]: http://x", id="link-reference-definition"),
+    pytest.param("[TOC]", "\\[TOC]", "[TOC]", id="toc"),
+    pytest.param("-&gt;b&lt;-", "\\->b<-", "->b<-", id="align-center"),
+    pytest.param("-&gt;b", "\\->b", "->b", id="align-right"),
+    pytest.param("&lt;-b", "\\<-b", "<-b", id="align-left"),
+    pytest.param("^7203", "\\^7203", "^7203", id="stock-jp"),
+    pytest.param("$AAPL", "\\$AAPL", "$AAPL", id="stock-us"),
+    pytest.param(_YOUTUBE_URL, _YOUTUBE_URL.replace(":", "\\:", 1), _YOUTUBE_URL, id="embed-url"),
+]
+
+
+class TestBlockMarkerIsEscaped:
+    """Issue #415: a line whose text starts like a Markdown block stays text in the round trip.
+
+    The line after a <br> (and the first line of a paragraph, list item or
+    quote) used to be written as is, so markdown_to_html read it as a list,
+    quote, heading, embed and so on.
+    """
+
+    @pytest.mark.parametrize(("text", "top_level", "nested"), _BLOCK_MARKER_LINES)
+    def test_line_after_br_in_paragraph(self, text: str, top_level: str, nested: str) -> None:
+        html = f"<p {_attrs(1)}>a<br>{text}</p>"
+
+        markdown = html_to_markdown(html)
+
+        assert markdown == f"a\n{top_level}"
+        assert _structure(markdown_to_html(markdown)) == _structure(html)
+
+    @pytest.mark.parametrize(("text", "top_level", "nested"), _BLOCK_MARKER_LINES)
+    def test_first_line_of_paragraph(self, text: str, top_level: str, nested: str) -> None:
+        html = f"<p {_attrs(1)}>{text}<br>a</p>"
+
+        markdown = html_to_markdown(html)
+
+        assert markdown == f"{top_level}\na"
+        assert _structure(markdown_to_html(markdown)) == _structure(html)
+
+    @pytest.mark.parametrize(("text", "top_level", "nested"), _BLOCK_MARKER_LINES)
+    def test_line_after_br_in_bullet_item(self, text: str, top_level: str, nested: str) -> None:
+        html = f"<ul {_attrs(1)}><li><p {_attrs(2)}>a<br>{text}</p></li></ul>"
+
+        markdown = html_to_markdown(html)
+
+        assert markdown == f"- a\n  {nested}"
+        assert _structure(markdown_to_html(markdown)) == _structure(html)
+
+    @pytest.mark.parametrize(("text", "top_level", "nested"), _BLOCK_MARKER_LINES)
+    def test_first_line_of_ordered_item(self, text: str, top_level: str, nested: str) -> None:
+        html = f"<ol {_attrs(1)}><li><p {_attrs(2)}>{text}</p></li></ol>"
+
+        markdown = html_to_markdown(html)
+
+        assert markdown == f"1. {nested}"
+        assert _structure(markdown_to_html(markdown)) == _structure(html)
+
+    @pytest.mark.parametrize(("text", "top_level", "nested"), _BLOCK_MARKER_LINES)
+    def test_line_after_br_in_blockquote(self, text: str, top_level: str, nested: str) -> None:
+        html = _quote_figure(f"<p {_attrs(2)}>a<br>{text}</p>")
+
+        markdown = html_to_markdown(html)
+
+        assert markdown == f"> a\n> {nested}"
+        assert _structure(markdown_to_html(markdown)) == _structure(html)
+
+    def test_editor_list_item_with_hyphen_line(self) -> None:
+        # The DOM note.com's editor made for "1. 番号1", Shift+Enter, "- 続き" (#415 comment, 2026-12-02)
+        html = (
+            f'<ol {_attrs(1)} data-start="1"><li><p {_attrs(2)}>番号1<br>- 続き</p></li>'
+            f"<li><p {_attrs(3)}>番号2</p></li></ol>"
+        )
+
+        markdown = html_to_markdown(html)
+
+        assert markdown == "1. 番号1\n   \\- 続き\n2. 番号2"
+        assert _structure(markdown_to_html(markdown)) == _structure(html.replace(' data-start="1"', ""))
+
+    @pytest.mark.parametrize(
+        ("html", "markdown"),
+        [
+            pytest.param(f"<p {_attrs(1)}>a<br><strong>- b</strong></p>", "a\n**- b**", id="bold-paragraph"),
+            pytest.param(
+                f"<figure {_attrs(1)}><blockquote><p {_attrs(2)}>a<br><strong>- b</strong></p></blockquote>"
+                "<figcaption></figcaption></figure>",
+                "> a\n> **- b**",
+                id="bold-blockquote",
+            ),
+            pytest.param(f"<p {_attrs(1)}>a<br>#b</p>", "a\n#b", id="hash-without-space"),
+            pytest.param(f"<p {_attrs(1)}>a<br>-b</p>", "a\n-b", id="hyphen-without-space"),
+            pytest.param(f"<p {_attrs(1)}>a<br>1.b</p>", "a\n1.b", id="number-without-space"),
+            pytest.param(f"<p {_attrs(1)}>a<br>b - c</p>", "a\nb - c", id="marker-inside-line"),
+        ],
+    )
+    def test_line_not_read_as_block_is_not_escaped(self, html: str, markdown: str) -> None:
+        assert html_to_markdown(html) == markdown
+        assert _structure(markdown_to_html(markdown)) == _structure(html)
+
+
+class TestOrderedListContinuationIndent:
+    """Issue #415: an ordered item's later lines are indented to the width of its marker.
+
+    Indented by 2, as for "- ", they fell short of the content column of
+    "1. " (3) and left the item.
+    """
+
+    @pytest.mark.parametrize(
+        ("html", "markdown"),
+        [
+            pytest.param(
+                f"<ol {_attrs(1)}><li><p {_attrs(2)}>a</p><p {_attrs(3)}>b</p></li></ol>",
+                "1. a\n\n   b",
+                id="second-paragraph",
+            ),
+            pytest.param(
+                f"<ol {_attrs(1)}><li><p {_attrs(2)}>a<br>b</p></li></ol>",
+                "1. a\n   b",
+                id="line-break",
+            ),
+            pytest.param(
+                f"<ol {_attrs(1)}><li><p {_attrs(2)}>a</p><ul {_attrs(3)}><li><p {_attrs(4)}>b</p></li></ul></li></ol>",
+                "1. a\n   - b",
+                id="nested-bullet-list",
+            ),
+            pytest.param(
+                f"<ol {_attrs(1)}><li><p {_attrs(2)}>a</p><ol {_attrs(3)}><li><p {_attrs(4)}>b</p>"
+                f"<p {_attrs(5)}>c</p></li></ol></li></ol>",
+                "1. a\n   1. b\n\n      c",
+                id="nested-ordered-list",
+            ),
+            pytest.param(
+                f"<ul {_attrs(1)}><li><p {_attrs(2)}>a</p><ol {_attrs(3)}><li><p {_attrs(4)}>b</p>"
+                f"<p {_attrs(5)}>c</p></li></ol></li></ul>",
+                "- a\n  1. b\n\n     c",
+                id="ordered-in-bullet",
+            ),
+            pytest.param(
+                f'<ol {_attrs(1)}><li><p {_attrs(2)}>a</p><pre {_attrs(3)} class="codeBlock"><code>x\n</code></pre>'
+                "</li></ol>",
+                "1. a\n\n   ```\n   x\n   ```",
+                id="code-block",
+            ),
+            pytest.param(
+                f"<ol {_attrs(1)}>"
+                + "".join(f"<li><p {_attrs(n + 2)}>{n}</p></li>" for n in range(1, 10))
+                + f"<li><p {_attrs(20)}>10</p><p {_attrs(21)}>x</p></li></ol>",
+                "\n".join(f"{n}. {n}" for n in range(1, 10)) + "\n10. 10\n\n    x",
+                id="tenth-item",
+            ),
+        ],
+    )
+    def test_round_trip(self, html: str, markdown: str) -> None:
+        assert html_to_markdown(html) == markdown
+        assert _structure(markdown_to_html(markdown)) == _structure(html)
+
+
+class TestAlignedLineBreak:
+    """Issue #415: <br> inside an aligned paragraph is kept as HTML, since the notation is one line."""
+
+    @pytest.mark.parametrize(
+        ("alignment", "markdown"),
+        [
+            ("center", "->a<br>- b<-"),
+            ("right", "->a<br>- b"),
+            ("left", "<-a<br>- b"),
+        ],
+    )
+    def test_round_trip(self, alignment: str, markdown: str) -> None:
+        html = f'<p style="text-align: {alignment}" {_attrs(1)}>a<br>- b</p>'
+
+        assert html_to_markdown(html) == markdown
+        assert _structure(markdown_to_html(markdown)) == _structure(html)
+
+    def test_empty_lines_are_dropped(self) -> None:
+        html = f'<p style="text-align: center" {_attrs(1)}><br>a<br><br>b<br></p>'
+
+        assert html_to_markdown(html) == "->a<br>b<-"
+
+
+def _quote_figure(paragraphs: str, caption: str = "") -> str:
+    return f"<figure {_attrs(1)}><blockquote>{paragraphs}</blockquote><figcaption>{caption}</figcaption></figure>"
+
+
+class TestBlockquoteParagraphs:
+    """Issue #409: the paragraphs of a quote are separated by an empty quote line."""
+
+    def test_two_paragraphs(self) -> None:
+        html = _quote_figure(f"<p {_attrs(2)}>a</p><p {_attrs(3)}>b</p>")
+
+        markdown = html_to_markdown(html)
+
+        assert markdown == "> a\n>\n> b"
+        assert _structure(markdown_to_html(markdown)) == _structure(html)
+
+    def test_paragraphs_with_line_breaks_and_citation(self) -> None:
+        html = _quote_figure(f"<p {_attrs(2)}>a<br>b</p><p {_attrs(3)}>c</p>", "出典")
+
+        markdown = html_to_markdown(html)
+
+        assert markdown == "> a\n> b\n>\n> c\n> — 出典"
+        assert _structure(markdown_to_html(markdown)) == _structure(html)
+
+    def test_empty_paragraph_is_dropped(self) -> None:
+        html = _quote_figure(f"<p {_attrs(2)}>a</p><p {_attrs(3)}><br></p><p {_attrs(4)}>b</p>")
+
+        assert html_to_markdown(html) == "> a\n>\n> b"

@@ -1342,3 +1342,52 @@ class TestLineBreak:
 
         assert "<code>a\nb\n</code>" in _strip_ids(result)
         assert "<br>" not in result
+
+
+class TestNestedBlockquote:
+    """Issue #409: only the outermost quote is wrapped in <figure>, and the tags nest.
+
+    The quote pattern paired the outer <blockquote> with the inner
+    </blockquote>, so the outer </blockquote> came after </figure>. On the
+    dev account (2026-12-02, #409 comment) note.com displays a nested quote as
+    one quote either way, and an inner <figure> leaves its <figcaption> inside
+    the outer <blockquote>, so the inner quote is not wrapped.
+    """
+
+    @pytest.mark.parametrize(
+        ("markdown", "expected"),
+        [
+            pytest.param(
+                "> > nested\n",
+                "<figure><blockquote><blockquote><p>nested</p></blockquote></blockquote>"
+                "<figcaption></figcaption></figure>",
+                id="two-levels",
+            ),
+            pytest.param(
+                "> > > deep\n",
+                "<figure><blockquote><blockquote><blockquote><p>deep</p></blockquote></blockquote></blockquote>"
+                "<figcaption></figcaption></figure>",
+                id="three-levels",
+            ),
+            pytest.param(
+                "> a\n>\n> > b\n>\n> c\n",
+                "<figure><blockquote><p>a</p><blockquote><p>b</p></blockquote><p>c</p></blockquote>"
+                "<figcaption></figcaption></figure>",
+                id="between-paragraphs",
+            ),
+            pytest.param(
+                "> a\n> > b\n> — c\n",
+                "<figure><blockquote><p>a</p><blockquote><p>b</p></blockquote></blockquote>"
+                "<figcaption>c</figcaption></figure>",
+                id="citation",
+            ),
+            pytest.param(
+                "> > a\n\n> b\n",
+                "<figure><blockquote><blockquote><p>a</p></blockquote></blockquote><figcaption></figcaption></figure>"
+                "<figure><blockquote><p>b</p></blockquote><figcaption></figcaption></figure>",
+                id="next-quote",
+            ),
+        ],
+    )
+    def test_only_outermost_quote_is_wrapped(self, markdown: str, expected: str) -> None:
+        assert _strip_ids(markdown_to_html(markdown)) == expected
