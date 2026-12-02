@@ -91,12 +91,6 @@ _CITATION_URL_PATTERN = re.compile(r"^(.+?)\s+\((\S+)\)\s*$")
 # looks for "<br>— " before newlines are removed.
 _LINE_BREAK = "<br>"
 
-# Pattern to match blockquote elements for figure wrapping (for html_transformer)
-_BLOCKQUOTE_FIGURE_PATTERN = re.compile(
-    r"<blockquote[^>]*>(.*?)</blockquote>",
-    re.DOTALL | re.IGNORECASE,
-)
-
 
 def html_transformer(
     pattern: re.Pattern[str],
@@ -277,17 +271,16 @@ def _map_headings_to_note_levels(html: str) -> str:
     return _HEADING_TAG_PATTERN.sub(lambda m: f"<{m.group(1)}h{_NOTE_HEADING_LEVEL[m.group(2)]}", html)
 
 
-def _wrap_in_figure(match: re.Match[str]) -> str:
+def _wrap_in_figure(blockquote_content: str) -> str:
     """Transform blockquote to note.com figure format.
 
     Args:
-        match: Regex match with groups:
-            - group(1): Blockquote inner content (HTML between <blockquote> tags)
+        blockquote_content: HTML between the outermost <blockquote> tags,
+            nested quotes included.
 
     Returns:
         Blockquote wrapped in figure element with citation extracted.
     """
-    blockquote_content = match.group(1)
     element_id = _generate_uuid()
 
     # Extract citation if present
@@ -300,27 +293,51 @@ def _wrap_in_figure(match: re.Match[str]) -> str:
     )
 
 
-_convert_blockquotes_to_note_format = html_transformer(_BLOCKQUOTE_FIGURE_PATTERN, _wrap_in_figure)
-"""Convert blockquotes to note.com figure format.
+def _convert_blockquotes_to_note_format(html: str) -> str:
+    """Convert blockquotes to note.com figure format.
 
-note.com expects blockquotes to be wrapped in <figure> elements:
-<figure name="UUID" id="UUID">
-  <blockquote><p name="UUID" id="UUID">content</p></blockquote>
-  <figcaption>citation</figcaption>
-</figure>
+    note.com expects blockquotes to be wrapped in <figure> elements:
+    <figure name="UUID" id="UUID">
+      <blockquote><p name="UUID" id="UUID">content</p></blockquote>
+      <figcaption>citation</figcaption>
+    </figure>
 
-Citation is extracted from lines starting with em-dash (—):
-- "— Source" becomes <figcaption>Source</figcaption>
-- "— Source (URL)" becomes <figcaption><a href="URL">Source</a></figcaption>
+    Citation is extracted from lines starting with em-dash (—):
+    - "— Source" becomes <figcaption>Source</figcaption>
+    - "— Source (URL)" becomes <figcaption><a href="URL">Source</a></figcaption>
 
-This format is required for the API to preserve <br> tags inside blockquotes.
+    This format is required for the API to preserve <br> tags inside blockquotes.
 
-Args:
-    html: HTML string with blockquotes
+    Only the outermost quote is wrapped; a nested quote stays a bare
+    <blockquote> inside it (Issue #409). note.com displays a nested quote as
+    one quote either way, and an inner <figure> leaves its <figcaption>
+    inside the outer <blockquote> (dev account, 2026-12-02). The depth is
+    tracked tag by tag, because a non-greedy pattern pairs the outer
+    <blockquote> with the inner </blockquote>.
 
-Returns:
-    HTML with blockquotes wrapped in figure elements
-"""
+    Args:
+        html: HTML string with blockquotes
+
+    Returns:
+        HTML with blockquotes wrapped in figure elements
+    """
+    parts: list[str] = []
+    # Parts inside the current outermost quote, its opening tag first
+    quote_parts: list[str] = []
+    depth = 0
+    for part in _BLOCKQUOTE_TAG_SPLIT_PATTERN.split(html):
+        is_tag = _BLOCKQUOTE_TAG_SPLIT_PATTERN.fullmatch(part) is not None
+        if is_tag and part.startswith("</") and depth > 0:
+            depth -= 1
+            if depth == 0:
+                parts.append(_wrap_in_figure("".join(quote_parts[1:])))
+                quote_parts = []
+                continue
+        elif is_tag and not part.startswith("</"):
+            depth += 1
+        (quote_parts if depth > 0 else parts).append(part)
+    # A quote left open (only possible from raw HTML in the Markdown) is kept as written
+    return "".join(parts + quote_parts)
 
 
 def _add_uuid_to_elements(html: str) -> str:
@@ -506,6 +523,18 @@ def _embed_url_of_line(line: str) -> str | None:
     if _URL_LINE_PATTERN.fullmatch(line) and get_embed_service(line) is not None:
         return line
     return None
+
+
+def is_notation_line(line: str) -> bool:
+    """Whether _block_notation or _block_embed reads the line, written at column 0, as a notation.
+
+    html_to_markdown escapes such a line of text so it stays text (Issue #415).
+    """
+    return (
+        _TOC_LINE_PATTERN.fullmatch(line) is not None
+        or any(pattern.fullmatch(line) for pattern, _ in _TEXT_ALIGN_LINE_PATTERNS)
+        or _embed_url_of_line(line) is not None
+    )
 
 
 def _block_embed(state: StateBlock, start_line: int, end_line: int, silent: bool) -> bool:

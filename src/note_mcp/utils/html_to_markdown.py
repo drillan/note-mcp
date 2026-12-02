@@ -117,6 +117,31 @@ _CODE_PLACEHOLDER_LINE_PATTERN = re.compile(
     r"^(?P<prefix>[ ]*(?:- |\d+\. )?)__CODE_BLOCK_(?P<index>\d+)__$",
     re.MULTILINE,
 )
+# Starts of a Markdown line that CommonMark reads as a block; a line of text
+# starting so gets a backslash before its first character (Issue #415)
+_BLOCK_START_PATTERNS = (
+    re.compile(r"[-+*](?:[ \t]|$)"),  # bullet list item
+    re.compile(r">"),  # blockquote
+    re.compile(r"#{1,6}(?:[ \t]|$)"),  # ATX heading
+    re.compile(r"(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$"),  # thematic break
+    re.compile(r"(?:=+|-+)[ \t]*$"),  # setext heading underline
+    re.compile(r"`{3,}|~{3,}"),  # code fence
+    re.compile(r"<[/!?a-zA-Z]"),  # HTML block (not "<-", the left alignment notation)
+    re.compile(r"\[[^\]]+\]:"),  # link reference definition
+)
+# An ordered list marker; escaped by a backslash before its delimiter
+_ORDERED_MARKER_PATTERN = re.compile(r"\d{1,9}[.)](?:[ \t]|$)")
+_URL_PREFIXES = ("http://", "https://")
+# Where the backslash goes in a line that may still start with tags: before
+# the delimiter of an ordered marker, or before the colon of a URL ("\h" is
+# not an escape, so a URL cannot get it before its first character)
+_ORDERED_ESCAPE_POINT = re.compile(r"(?:<[^>]*>)*\d{1,9}(?=[.)])")
+_URL_ESCAPE_POINT = re.compile(r"(?:<[^>]*>)*https?(?=:)")
+# Joins the lines of an aligned paragraph: the notation is one line, so the
+# <br> stays HTML. An entity, because tags are stripped before entities are
+# decoded (Issue #415).
+_ALIGNED_LINE_BREAK = "&lt;br&gt;"
+_QUOTE_PREFIX = "> "
 _UUID_ATTR_PATTERN = re.compile(
     r'\s(?:name|id)="[a-f0-9-]{36}"',
     re.IGNORECASE,
@@ -189,7 +214,9 @@ def _convert_text_align_paragraph(match: re.Match[str]) -> str:
         - left: <-text
     """
     alignment = match.group(2).lower()
-    content = match.group(3).strip()
+    # markdown_to_html reads the notation's content as inline only, so its
+    # lines need no escaping
+    content = _ALIGNED_LINE_BREAK.join(_split_line_breaks(match.group(3)))
 
     alignment_formats = {
         "center": f"->{content}<-\n\n",
@@ -232,37 +259,87 @@ def _convert_heading(match: re.Match[str]) -> str:
     return f"{'#' * level} {text}\n\n"
 
 
-def _line_breaks_to_newlines(content: str, continuation_indent: str = "", strip_tags: bool = False) -> str:
+def _insert_backslash(line: str, escape_point: re.Pattern[str]) -> str:
+    """Put a backslash at the end of escape_point's match at the start of line.
+
+    Raises:
+        NoteAPIError: CONVERSION_FAILED if escape_point does not match, which
+            means the line's markup hides the character to escape.
+    """
+    match = escape_point.match(line)
+    if match is None:
+        raise NoteAPIError(
+            code=ErrorCode.CONVERSION_FAILED,
+            message=f"行の先頭の記号をエスケープする位置が見つかりません: {line[:_ERROR_FRAGMENT_LENGTH]}",
+            details={"line": line[:_ERROR_FRAGMENT_LENGTH]},
+        )
+    return line[: match.end()] + "\\" + line[match.end() :]
+
+
+def _escape_block_start(line: str, at_column_zero: bool) -> str:
+    """Escape a line of text whose Markdown would be read as a block (Issue #415).
+
+    The line may still hold inline tags and entities; it is judged by the text
+    it becomes in the Markdown. A backslash before an ASCII punctuation
+    character is dropped by markdown_to_html, so the HTML keeps the text.
+
+    CommonMark's block markers are escaped wherever the line is. The line
+    notations of markdown_to_html ([TOC], alignment, stock notation, embed
+    URLs) are escaped only when at_column_zero: in a list item or quote they
+    are not read as notations, and a backslash there would only make the
+    Markdown harder to read and edit.
+    """
+    # Not imported at module level: markdown_to_html imports note_mcp.api,
+    # whose articles module imports this module, so a module-level import
+    # fails when this module is imported first
+    from note_mcp.utils.markdown_to_html import is_notation_line
+
+    text = html.unescape(_TAG_PATTERN.sub("", _convert_inline_elements(line)))
+    if _ORDERED_MARKER_PATTERN.match(text):
+        return _insert_backslash(line, _ORDERED_ESCAPE_POINT)
+    is_notation = at_column_zero and is_notation_line(text)
+    if is_notation and text.startswith(_URL_PREFIXES):
+        return _insert_backslash(line, _URL_ESCAPE_POINT)
+    if is_notation or any(pattern.match(text) for pattern in _BLOCK_START_PATTERNS):
+        return "\\" + line
+    return line
+
+
+def _split_line_breaks(content: str, strip_tags: bool = False) -> list[str]:
+    """The lines between <br>, each stripped (after removing its tags when strip_tags), empty ones dropped."""
+    lines = [(_TAG_PATTERN.sub("", line) if strip_tags else line).strip() for line in _BR_PATTERN.split(content)]
+    return [line for line in lines if line]
+
+
+def _line_breaks_to_newlines(content: str, continuation_indent: str, strip_tags: bool = False) -> str:
     """Turn each <br> into a line break, the Markdown markdown_to_html turns back into <br> (Issue #335).
 
-    Each line is stripped (after removing its tags when strip_tags) and empty
-    lines are dropped; continuation_indent goes before every line after the
-    first, so a list item's lines stay inside the item.
+    continuation_indent goes before every line after the first, so a list
+    item's or quote's lines stay inside it; an empty one means the lines
+    start at column 0, a top-level paragraph. Every line is escaped by
+    _escape_block_start, the first one too.
     """
-    lines = [(_TAG_PATTERN.sub("", line) if strip_tags else line).strip() for line in _BR_PATTERN.split(content)]
-    return ("\n" + continuation_indent).join(line for line in lines if line)
+    lines = _split_line_breaks(content, strip_tags)
+    at_column_zero = not continuation_indent
+    return ("\n" + continuation_indent).join(_escape_block_start(line, at_column_zero) for line in lines)
 
 
 def _convert_paragraph(match: re.Match[str]) -> str:
     """Convert paragraph to Markdown format."""
-    content = _line_breaks_to_newlines(match.group(1))
+    content = _line_breaks_to_newlines(match.group(1), continuation_indent="")
     return f"{content}\n\n"
 
 
 def _convert_blockquote_figure(match: re.Match[str]) -> str:
     """Convert blockquote figure to Markdown format."""
-    content = match.group(1)
     figcaption = match.group(2).strip()
 
-    # Remove <p> tags from content
-    content = re.sub(r"<p[^>]*>(.*?)</p>", r"\1", content, flags=re.DOTALL | re.IGNORECASE)
-
-    # Convert <br> to newlines
-    content = _BR_PATTERN.sub("\n", content)
-
-    # Build blockquote lines
-    lines = content.strip().split("\n")
-    quote_lines = [f"> {line.strip()}" for line in lines if line.strip()]
+    # An empty quote line separates the paragraphs (Issue #409)
+    paragraphs = [
+        _line_breaks_to_newlines(piece, _QUOTE_PREFIX) for piece in _PARAGRAPH_SPLIT_PATTERN.split(match.group(1))
+    ]
+    body = ("\n" + _QUOTE_PREFIX.rstrip() + "\n" + _QUOTE_PREFIX).join(piece for piece in paragraphs if piece)
+    quote_lines = [_QUOTE_PREFIX + body] if body else []
 
     # Add citation if present
     if figcaption:
@@ -271,9 +348,9 @@ def _convert_blockquote_figure(match: re.Match[str]) -> str:
         if link_match:
             url = link_match.group(1)
             text = link_match.group(2)
-            quote_lines.append(f"> — {text} ({url})")
+            quote_lines.append(f"{_QUOTE_PREFIX}— {text} ({url})")
         else:
-            quote_lines.append(f"> — {figcaption}")
+            quote_lines.append(f"{_QUOTE_PREFIX}— {figcaption}")
 
     return "\n".join(quote_lines) + "\n\n"
 
@@ -354,18 +431,23 @@ def _find_matching_li_tags(html_content: str) -> list[str]:
     return [content for content, _, _ in _find_matching_tags(html_content, "li")]
 
 
-def _convert_list(html_content: str, ordered: bool = False, indent_level: int = 0) -> str:
+def _convert_list(html_content: str, ordered: bool = False, indent: str = "") -> str:
     """Convert list to Markdown format with nested list support.
+
+    An item's later lines, paragraphs and nested lists are indented to the
+    column of its content, the width of its marker: 2 for "- ", 3 for "1. ",
+    4 for "10. ". Indented by 2 for every marker, an ordered item's later
+    paragraphs and nested lists left the item (Issue #415).
 
     Args:
         html_content: HTML content of list
         ordered: True for ordered list, False for unordered
-        indent_level: Current indentation level (0 = top level)
+        indent: The indentation of the list's markers, the content column of
+            the item holding it ("" at top level)
 
     Returns:
         Markdown formatted list
     """
-    indent = "  " * indent_level  # 2 spaces per level
     lines: list[str] = []
     counter = 1
 
@@ -383,25 +465,25 @@ def _convert_list(html_content: str, ordered: bool = False, indent_level: int = 
         own_content = li_content
         for start, end, _ in reversed(nested_lists):
             own_content = own_content[:start] + own_content[end:]
+        marker = f"{counter}. " if ordered else "- "
+        content_indent = indent + " " * len(marker)
         pieces = [
-            _line_breaks_to_newlines(piece, indent + "  ", strip_tags=True)
+            _line_breaks_to_newlines(piece, content_indent, strip_tags=True)
             for piece in _PARAGRAPH_SPLIT_PATTERN.split(own_content)
         ]
-        text = ("\n\n" + indent + "  ").join(piece for piece in pieces if piece)
+        text = ("\n\n" + content_indent).join(piece for piece in pieces if piece)
 
         # Add list item
         if text:  # Only add if there's text content
+            lines.append(f"{indent}{marker}{text}")
             if ordered:
-                lines.append(f"{indent}{counter}. {text}")
                 counter += 1
-            else:
-                lines.append(f"{indent}- {text}")
 
         # Process nested lists in document order
         for start, end, nested_ordered in nested_lists:
             nested_html = li_content[start:end]
             inner = nested_html[nested_html.index(">") + 1 : nested_html.rindex("<")]
-            nested_md = _convert_list(inner, ordered=nested_ordered, indent_level=indent_level + 1)
+            nested_md = _convert_list(inner, ordered=nested_ordered, indent=content_indent)
             lines.append(nested_md.rstrip())
 
     return "\n".join(lines) + "\n"
