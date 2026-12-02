@@ -13,6 +13,7 @@ from typing import Annotated, Any
 from fastmcp import FastMCP
 from fastmcp.server.lifespan import lifespan
 
+from note_mcp import __version__
 from note_mcp.api.articles import create_draft, get_article, update_article
 from note_mcp.api.attachments import insert_attachment
 from note_mcp.api.deletion import delete_all_drafts, delete_draft
@@ -71,7 +72,7 @@ async def close_resources_on_exit(server: FastMCP[Any]) -> AsyncIterator[None]:
 
 
 # Create MCP server instance
-mcp = FastMCP("note-mcp", lifespan=close_resources_on_exit)
+mcp = FastMCP("note-mcp", version=__version__, lifespan=close_resources_on_exit)
 
 
 # Session manager instance
