@@ -577,6 +577,10 @@ class TestPublishNewArticle:
         assert _YOUTUBE_URL in error.message
         assert error.details["article_key"] == _NEW_KEY
         assert error.details["failed_embed_urls"] == [_YOUTUBE_URL]
+        # Publishing the draft as it is would show no embed (Issue #262)
+        assert "公開し直す" not in error.message
+        assert error.message.index("note_update_article") < error.message.index("note_publish_article")
+        assert "<URL>" in error.message
 
     @pytest.mark.asyncio
     async def test_failure_inside_create_draft_is_reported_once(self) -> None:

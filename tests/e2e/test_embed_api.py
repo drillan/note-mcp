@@ -40,6 +40,7 @@ pytestmark = [
 YOUTUBE_URL = "https://www.youtube.com/watch?v=NMHcEDcympM"
 X_URL = "https://x.com/patraqushe/status/1326880858007990275"
 NOTE_URL = "https://note.com/drillan/n/n7379c02632c9"
+PYTHON_URL = "https://www.python.org/"
 # The same post under the old host, which the table does not list
 TWITTER_URL = X_URL.replace("https://x.com/", "https://twitter.com/")
 
@@ -664,6 +665,38 @@ $GOOG
             assert "$GOOG" in article_html
         finally:
             # Clean up created article
+            await delete_draft_with_retry(real_session, article_key)
+
+
+class TestExternalArticleEmbedApiConversion:
+    """Test the embed conversion of a site without a dedicated service via API (Issue #262)."""
+
+    async def test_external_article_embed_via_api(
+        self,
+        real_session: Session,
+    ) -> None:
+        """専用サービスに当たらないURLがAPIでfigure要素に変換される.
+
+        - 埋め込みのキーの取得に失敗していない
+        - embedded-service="external-article"属性が設定される
+        """
+        result = await note_create_draft(
+            title=e2e_title("External Article Embed via API"),
+            body=f"一般のURLの埋め込みテスト\n\n{PYTHON_URL}\n\n上記にカードが表示されます。",
+        )
+
+        # Extract key before assertions for cleanup
+        article_key = extract_article_key(result)
+        try:
+            assert "下書きを作成しました" in result
+            assert "埋め込みのキー取得に失敗しました" not in result
+
+            article_html = await get_article_html(article_key)
+
+            assert 'embedded-service="external-article"' in article_html
+            assert f'data-src="{PYTHON_URL}"' in article_html
+            assert "embedded-content-key=" in article_html
+        finally:
             await delete_draft_with_retry(real_session, article_key)
 
 

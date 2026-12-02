@@ -222,7 +222,8 @@ def _parse(content: str) -> "list[str | _Element]":
     return root.children
 
 
-def _escape_all(text: str) -> str:
+def escape_all(text: str) -> str:
+    """Put a backslash before every ASCII punctuation character, so Markdown reads text as it is."""
     return "".join("\\" + char if char in _ASCII_PUNCTUATION else char for char in text)
 
 
@@ -320,7 +321,7 @@ class _Block:
         if tag == "code":
             if len(element.children) == 1 and isinstance(element.children[0], str):
                 text = element.children[0]
-                self._add(_code_span(text), f"<code>{_escape_all(text)}</code>", self._new_choice(_Kind.ELEMENT))
+                self._add(_code_span(text), f"<code>{escape_all(text)}</code>", self._new_choice(_Kind.ELEMENT))
                 return
             self.add_fixed("<code>")
             self.add_nodes(element.children, element)

@@ -630,23 +630,13 @@ print(formula)
 
 
 class TestStandaloneUrl:
-    """単独行URL処理のテスト
+    """一般のURLの処理のテスト（単独行の詳細は test_external_article_embed.py）"""
 
-    Note: note.comは一般的な外部URLの埋め込みをサポートしていません。
-    URLは通常のリンクとして処理されます。
-    対応しているのはYouTube、Twitter、note.com記事のみです。
-    """
+    def test_standalone_url_becomes_embed(self) -> None:
+        """単独行のURLは external-article の埋め込みになる（Issue #262）"""
+        result = markdown_to_html("https://example.com/")
 
-    def test_standalone_url_becomes_link(self) -> None:
-        """単独行のURLはリンクテキストになる（埋め込みにはならない）"""
-        markdown = "https://example.com/article"
-        result = markdown_to_html(markdown)
-
-        # 埋め込み属性がないことを確認
-        assert "data-embed-service" not in result
-        assert "embedded-service" not in result
-        # URLはテキストとして含まれる
-        assert "https://example.com/article" in result
+        assert 'data-src="https://example.com/" embedded-service="external-article"' in result
 
     def test_url_in_text_preserved(self) -> None:
         """文中のURLは保持される"""
@@ -771,15 +761,6 @@ https://twitter.com/user/status/123"""
 
         assert 'href="https://www.youtube.com/watch?v=dQw4w9WgXcQ"' in result
         assert 'embedded-service="youtube"' not in result
-
-    def test_unsupported_url_not_converted(self) -> None:
-        """サポートされていないURLは埋め込みに変換されない"""
-        markdown = "https://vimeo.com/123456"
-        result = markdown_to_html(markdown)
-
-        assert "<figure" not in result
-        assert "embedded-service" not in result
-        assert "https://vimeo.com/123456" in result
 
 
 _YOUTUBE_URL = "https://www.youtube.com/watch?v=NMHcEDcympM"
@@ -1280,7 +1261,10 @@ class TestEmbedLineWithoutBlankLine:
         ("markdown", "expected"),
         [
             (f"見て {_YOUTUBE} です\n", f"<p>見て {_YOUTUBE} です</p>"),
-            ("段落\nhttps://example.com\n", "<p>段落<br>https://example.com</p>"),
+            (
+                "段落\n<https://example.com/>\n",
+                '<p>段落<br><a href="https://example.com/">https://example.com/</a></p>',
+            ),
             (f"段落\n  {_YOUTUBE}\n", f"<p>段落<br>{_YOUTUBE}</p>"),
             ("- 項目\n  ^7203\n", "<ul><li><p>項目<br>^7203</p></li></ul>"),
             (f"- {_YOUTUBE}\n", f"<ul><li><p>{_YOUTUBE}</p></li></ul>"),

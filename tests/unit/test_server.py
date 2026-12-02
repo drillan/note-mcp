@@ -935,6 +935,10 @@ class TestFailedEmbedReporting:
         assert _FAILED_EMBED_HEADER in lines
         for url in self.URLS:
             assert f"  - {url}" in lines
+        # Issue #262: how to make it a link, since it is not made one automatically
+        assert "<URL>" in lines[-1]
+        assert "リンク" in lines[-1]
+        assert "note_update_article" in lines[-1]
 
     @pytest.mark.asyncio
     async def test_no_failed_urls_no_section(self) -> None:

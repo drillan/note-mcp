@@ -181,24 +181,21 @@ API経由で記事に保存
 
 #### 埋め込み（Embed）機能
 
-対応サービスのURLは、API経由でnote.comの埋め込みウィジェットに変換されます。
-
-**対応サービス:**
-- YouTube（youtube.com, youtu.be）
-- Twitter/X（twitter.com, x.com）
-- note.com記事
+URLだけの行は、API経由でnote.comの埋め込みになります。サービスは `api/embeds.py` の `get_embed_service` がURLから決め、専用のサービスに当たらないURLは `external-article`（記事カード）にします。
 
 ```
-Markdown入力: https://www.youtube.com/watch?v=abc123
+Markdown入力: https://www.youtube.com/watch?v=NMHcEDcympM
     ↓
-URL検出: 対応サービスかを判定
+URL検出: サービスを判定
     ↓
-HTML変換: note.com埋め込み用のiframe HTML生成
+HTML変換: 仮のキーを持つfigure要素を生成
+    ↓
+キーの取得: note.comにURLを登録し、仮のキーを置き換え
     ↓
 API経由で記事に保存
 ```
 
-> **注意**: 非対応サービスのURLは通常のリンクとして表示されます。埋め込みカードにはなりません。
+詳しくは[埋め込み機能](../features/embed.md)を参照してください。
 
 #### リンク（Link）機能
 

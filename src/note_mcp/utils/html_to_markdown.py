@@ -8,6 +8,8 @@ import html
 import re
 from collections.abc import Callable
 
+from markdown_it.common.utils import unescapeAll
+
 from note_mcp.models import ErrorCode, NoteAPIError
 from note_mcp.utils.inline_markdown import (
     ALIGNED,
@@ -246,7 +248,9 @@ def _convert_embed_figure(match: re.Match[str]) -> str:
         return f"^{jp.group(1)}"
     if us := _STOCK_US_URL_PATTERN.fullmatch(url):
         return f"${us.group(1)}"
-    return url
+    # markdown_to_html decodes a character reference in the line (Issue #262).
+    # Not html.unescape, which also decodes "&copy=" without a semicolon
+    return url if unescapeAll(url) == url else url.replace("&", "&amp;")
 
 
 def _restore_blocks(markdown: str, blocks: list[str]) -> str:

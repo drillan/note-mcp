@@ -76,13 +76,20 @@ mcp = FastMCP("note-mcp", lifespan=close_resources_on_exit)
 _session_manager = SessionManager()
 
 _FAILED_EMBED_HEADER = "⚠️ 埋め込みのキー取得に失敗しました（埋め込みが表示されない可能性があります）:"
+_FAILED_EMBED_ADVICE = (
+    "note_update_article で本文の URL を直してください。埋め込みではなくリンクにするときは、<URL> と書きます。"
+)
 
 
 def _failed_embed_lines(failed_urls: list[str], indent: str = "") -> list[str]:
     """Format embed URLs whose key could not be fetched (FR-007)."""
     if not failed_urls:
         return []
-    return [f"{indent}{_FAILED_EMBED_HEADER}", *(f"{indent}  - {url}" for url in failed_urls)]
+    return [
+        f"{indent}{_FAILED_EMBED_HEADER}",
+        *(f"{indent}  - {url}" for url in failed_urls),
+        f"{indent}{_FAILED_EMBED_ADVICE}",
+    ]
 
 
 _DRAFT_TAGS_REJECTED = (
@@ -213,6 +220,7 @@ async def note_create_draft(
 
     Markdown形式の本文をHTMLに変換してnote.comに送信します。
     blockquote内の引用（— 出典名）はfigcaptionに自動入力されます。
+    URLだけの行は埋め込みになります。リンクにするときは <URL> と書きます。
     note.com は下書きにタグを保存しないため、タグは付けられません。
     タグは公開するときに note_publish_article の tags で付けます。
 
@@ -291,6 +299,7 @@ async def note_update_article(
 
     編集前にnote_get_articleで既存内容を取得することを推奨します。
     Markdown形式の本文をHTMLに変換してnote.comに送信します。
+    URLだけの行は埋め込みになります（article_id には記事キーが必要）。リンクにするときは <URL> と書きます。
     更新は下書きとして保存され、note.com は下書きにタグを保存しないため、タグは変えられません。
     タグは公開するときに note_publish_article の tags で付けます。
 
@@ -476,7 +485,8 @@ async def note_publish_article(
     未公開の下書きは残るので、article_id にそのキーを渡して公開し直すか、削除してください。
     ただし下書きの本文の保存までに失敗したときは、本文が保存されていない可能性があるので、
     公開し直さずに note_update_article で本文を保存し直すか、削除してください（エラーに書かれます）。
-    埋め込みのキーを取得できなかった URL があるときは公開しません。
+    URLだけの行は埋め込みになります。埋め込みのキーを取得できなかった URL があるときは公開しません。
+    note_update_article で本文の URL を直すか、<URL> と書いてリンクにしてから公開してください。
 
     既存の下書きを公開する際、tagsが未指定でfile_pathが指定されている場合、
     Markdownファイルのフロントマターからタグを取得します。
@@ -625,6 +635,8 @@ async def note_create_from_file(
 
     アイキャッチ画像が指定されている場合、自動的にアップロードされ、
     記事のアイキャッチとして設定されます。
+
+    URLだけの行は埋め込みになります。リンクにするときは <URL> と書きます。
 
     画像ごとの失敗（形式・大きさの誤り、その画像のアップロードの拒否）では続け、
     失敗した画像を結果に書きます。下書きを作った後に、接続のタイムアウトなど
