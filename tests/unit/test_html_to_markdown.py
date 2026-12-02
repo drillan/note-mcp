@@ -451,9 +451,8 @@ class TestListConversionCompleteness:
 
         result = html_to_markdown(html)
 
-        for i in range(105):
-            assert f"- item{i}" in result
-        assert "<ul" not in result
+        # Adjacent lists alternate their marker (Issue #331)
+        assert result.split("\n\n") == [f"{'-*'[i % 2]} item{i}" for i in range(105)]
 
     def test_no_progress_raises_with_location(self) -> None:
         from unittest.mock import patch
@@ -864,6 +863,140 @@ class TestOrderedListContinuationIndent:
     )
     def test_round_trip(self, html: str, markdown: str) -> None:
         assert html_to_markdown(html) == markdown
+        assert _structure(markdown_to_html(markdown)) == _structure(html)
+
+
+def _bullet(n: int, content: str) -> str:
+    """A one-item bullet list."""
+    return f"<ul {_attrs(n)}><li><p {_attrs(n + 1)}>{content}</p></li></ul>"
+
+
+def _ordered(n: int, content: str) -> str:
+    """A one-item ordered list."""
+    return f"<ol {_attrs(n)}><li><p {_attrs(n + 1)}>{content}</p></li></ol>"
+
+
+class TestAdjacentLists:
+    """Issue #331: adjacent lists of one type alternate their marker, so they stay separate lists.
+
+    CommonMark continues a list over a blank line while its marker stays the same.
+    """
+
+    @pytest.mark.parametrize(
+        ("html", "markdown"),
+        [
+            pytest.param(
+                _bullet(1, "a") + _bullet(3, "b") + _bullet(5, "c"),
+                "- a\n\n* b\n\n- c",
+                id="bullet",
+            ),
+            pytest.param(
+                _ordered(1, "a") + _ordered(3, "b") + _ordered(5, "c"),
+                "1. a\n\n1) b\n\n1. c",
+                id="ordered",
+            ),
+            pytest.param(
+                # The editor's DOM (2026-12-02, #331 comment)
+                '<ol data-start="1"><li><p>c</p></li></ol>'
+                '<ol data-start="1" class="orderedList"><li><p>d</p></li></ol>',
+                "1. c\n\n1) d",
+                id="ordered-editor-dom",
+            ),
+            pytest.param(
+                f"<ul {_attrs(1)}><li><p {_attrs(2)}>a</p>{_bullet(3, 'b')}{_bullet(5, 'c')}"
+                f"{_ordered(7, 'd')}{_ordered(9, 'e')}</li></ul>",
+                "- a\n  - b\n  * c\n  1. d\n  1) e",
+                id="nested",
+            ),
+            pytest.param(
+                _ordered(1, "a") + f"<ol {_attrs(3)}><li><p {_attrs(4)}>b<br>c</p><p {_attrs(5)}>d</p>"
+                f"{_ordered(6, 'e')}</li><li><p {_attrs(8)}>f</p></li></ol>",
+                "1. a\n\n1) b\n   c\n\n   d\n   1. e\n2) f",
+                id="item-content-of-second-ordered",
+            ),
+            pytest.param(
+                _bullet(1, "a")
+                + f'<ul {_attrs(3)}><li><pre {_attrs(4)} class="codeBlock"><code>x\ny\n</code></pre></li></ul>',
+                "- a\n\n* ```\n  x\n  y\n  ```",
+                id="code-block-in-second-bullet",
+            ),
+            pytest.param(
+                _ordered(1, "a")
+                + f'<ol {_attrs(3)}><li><pre {_attrs(4)} class="codeBlock"><code>x\ny\n</code></pre></li></ol>',
+                "1. a\n\n1) ```\n   x\n   y\n   ```",
+                id="code-block-in-second-ordered",
+            ),
+        ],
+    )
+    def test_round_trip(self, html: str, markdown: str) -> None:
+        assert html_to_markdown(html) == markdown
+        assert _structure(markdown_to_html(markdown)) == _structure(html)
+
+    @pytest.mark.parametrize(
+        "dropped",
+        [
+            pytest.param("\n", id="whitespace"),
+            pytest.param("<p><br></p>", id="empty-editor-paragraph"),
+            pytest.param("<ul></ul>", id="empty-list"),
+        ],
+    )
+    def test_lists_separated_only_by_dropped_content(self, dropped: str) -> None:
+        # Nothing of it is in the Markdown, so the lists are adjacent there
+        assert html_to_markdown(_ordered(1, "a") + dropped + _ordered(3, "b")) == "1. a\n\n1) b"
+
+    def test_nested_empty_list_between_lists(self) -> None:
+        html = f"<ul {_attrs(1)}><li><p {_attrs(2)}>a</p>{_ordered(3, 'b')}<ul></ul>{_ordered(5, 'c')}</li></ul>"
+
+        assert html_to_markdown(html) == "- a\n  1. b\n\n  1) c"
+
+    @pytest.mark.parametrize(
+        ("html", "markdown"),
+        [
+            pytest.param(
+                _ordered(1, "a") + f"<p {_attrs(3)}>p</p>" + _ordered(4, "b"), "1. a\n\np\n\n1. b", id="paragraph"
+            ),
+            pytest.param(_bullet(1, "a") + "<hr>" + _bullet(3, "b"), "- a\n\n---\n\n- b", id="horizontal-rule"),
+            pytest.param(
+                _bullet(1, "a") + f'<pre {_attrs(3)} class="codeBlock"><code>x\n</code></pre>' + _bullet(4, "b"),
+                "- a\n\n```\nx\n```\n\n- b",
+                id="code-block",
+            ),
+            pytest.param(
+                _bullet(1, "a") + _ordered(3, "b") + _bullet(5, "c") + _ordered(7, "d"),
+                "- a\n\n1. b\n\n- c\n\n1. d",
+                id="other-list-type",
+            ),
+            pytest.param(
+                f"<ul {_attrs(1)}><li><p {_attrs(2)}>a</p>{_bullet(3, 'b')}</li>"
+                f"<li><p {_attrs(5)}>c</p>{_bullet(6, 'd')}</li></ul>",
+                "- a\n  - b\n- c\n  - d",
+                id="nested-in-different-items",
+            ),
+        ],
+    )
+    def test_lists_not_adjacent_keep_their_marker(self, html: str, markdown: str) -> None:
+        assert html_to_markdown(html) == markdown
+
+    @pytest.mark.parametrize(
+        ("content", "item_markdown"),
+        [
+            pytest.param("<strong>a</strong>", "**a**", id="bold"),
+            pytest.param("<em>a</em>", "*a*", id="italic"),
+            pytest.param("あ<strong>「掴んだ」</strong>い", "あ**「掴んだ」**い", id="cjk-emphasis"),
+            pytest.param("<strong>「掴んだ」</strong>い", "**「掴んだ」**い", id="cjk-emphasis-at-start"),
+            pytest.param("* a", "\\* a", id="text-bullet"),
+            pytest.param("***", "\\***", id="text-thematic-break"),
+            # "* **" is a thematic break together with the marker, "- **" is not
+            pytest.param("**", "\\**", id="text-two-asterisks"),
+            pytest.param("**<br>b", "\\**\n  b", id="text-two-asterisks-first-line"),
+        ],
+    )
+    def test_asterisk_marker_before_asterisks(self, content: str, item_markdown: str) -> None:
+        html = _bullet(1, "a") + _bullet(3, content)
+
+        markdown = html_to_markdown(html)
+
+        assert markdown == f"- a\n\n* {item_markdown}"
         assert _structure(markdown_to_html(markdown)) == _structure(html)
 
 
