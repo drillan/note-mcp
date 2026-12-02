@@ -39,6 +39,15 @@ uv run playwright install chromium
 
 ### 1. トラフィックキャプチャ
 
+セッションを復元するキャプチャ（`--no-session` なし）と investigator モードの MCP サーバーは、開発用アカウントのファイルのセッションを指す 2 つの環境変数を求めます。キーリング（本番のアカウントのセッションがあることがある）は読みません。
+
+```bash
+export USE_FILE_SESSION=1
+export NOTE_MCP_DATA_DIR=<開発用のデータディレクトリ>  # e2e と同じディレクトリを使える
+```
+
+足りなければ、プロキシもブラウザも起動せずに、足りない変数と設定の例を出して終了コード 1 で終わります。ディレクトリやセッションのファイルが無いときは、ログインしていない状態で始まります。プロキシ（mitmdump）は `127.0.0.1` だけで待ち受けます。
+
 ```bash
 # 基本的なキャプチャ（セッション自動復元）
 uv run python -m note_mcp.investigator capture
@@ -83,12 +92,14 @@ uv run python -m note_mcp.investigator export traffic.flow --domain api.note.com
 
 ### 自動セッション復元
 
-`note_login` MCPツールでログイン済みの場合、保存されたセッションCookieが自動的にブラウザに注入されます。
+`NOTE_MCP_DATA_DIR` のセッションのファイル（`session.json`）があれば、そのセッションのCookieが自動的にブラウザに注入されます。
 
 ```
 captureコマンド実行
     ↓
-SessionManagerからCookie読み込み
+USE_FILE_SESSION=1 と NOTE_MCP_DATA_DIR を確認（無ければエラーで終了）
+    ↓
+NOTE_MCP_DATA_DIR/session.json からCookie読み込み
     ↓
 PlaywrightブラウザにCookie注入
     ↓
@@ -218,6 +229,18 @@ AI（Claude Code/Claude Desktop）がMCPツールを直接呼び出してAPI調�
 Docker内でブラウザ操作とトラフィック分析が完結します。
 
 ### 前提条件
+
+手元で起動する場合（Claude Code の MCP の設定に、次のコマンドと環境変数を登録する）:
+
+```bash
+INVESTIGATOR_MODE=1 \
+USE_FILE_SESSION=1 \
+NOTE_MCP_DATA_DIR=<開発用のデータディレクトリ> \
+APP_DATA_DIR=<キャプチャの保存先> \
+uv run python -m note_mcp
+```
+
+`USE_FILE_SESSION=1` と空でない `NOTE_MCP_DATA_DIR` がそろっていなければ、サーバーは `RuntimeError`（足りない変数と設定の例を含む）で起動しません。そろっていれば、`note_login` を含む `note_*` のツールもファイルのセッションだけを使います。
 
 ```bash
 # Docker環境でinvestigatorサービスを起動

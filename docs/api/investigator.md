@@ -13,9 +13,29 @@ Investigatorモードを有効にするには、環境変数を設定します�
 ```bash
 export INVESTIGATOR_MODE=1
 export APP_DATA_DIR=/path/to/captures  # キャプチャの保存先（必須）
+export USE_FILE_SESSION=1              # セッションをファイルから読む（必須）
+export NOTE_MCP_DATA_DIR=<開発用のデータディレクトリ>  # セッションのファイルの置き場所（必須）
 ```
 
 `APP_DATA_DIR` はキャプチャのファイル（`capture_<UNIX 時刻>.flow`）を保存するディレクトリです。無ければ `investigator_start_capture` が作ります。未設定または空のときは、キャプチャを開始せずにエラーを返します。Docker の investigator サービスは `docker-compose.yml` で `/app/data`（ボリューム `investigator-data`）を設定しています。
+
+### 手元で動かす
+
+investigator はキーリングのセッションを読みません。手元のキーリングには本番のアカウントのセッションがあることがあり、それを読むと本番のアカウントでログインした状態でキャプチャが始まるためです。`USE_FILE_SESSION=1` と、空でない `NOTE_MCP_DATA_DIR` で、開発用アカウントのセッションのファイル（`<NOTE_MCP_DATA_DIR>/session.json`）を指してください。e2e と同じ開発用のデータディレクトリ（[開発用アカウントでの実行](../development/testing.md)）を使えます。
+
+```bash
+INVESTIGATOR_MODE=1 \
+USE_FILE_SESSION=1 \
+NOTE_MCP_DATA_DIR=<開発用のデータディレクトリ> \
+APP_DATA_DIR=<キャプチャの保存先> \
+uv run python -m note_mcp
+```
+
+- `USE_FILE_SESSION=1` と空でない `NOTE_MCP_DATA_DIR` がそろっていなければ、investigator モードの MCP サーバー（`--investigator` または `INVESTIGATOR_MODE=1`）は起動しません。`RuntimeError` が送出され、メッセージに足りない変数と設定の例が入ります。こうしておくと、`note_login` を含む `note_*` のツールも、ファイルのセッションだけを読み書きします
+- `NOTE_MCP_DATA_DIR` のディレクトリやセッションのファイルがあるかは確かめません。セッションが見つからなければ、ログインしていない状態でキャプチャが始まります
+- プロキシ（mitmdump）は `127.0.0.1` だけで待ち受けます（`--set listen_host=127.0.0.1`）。ブラウザも `127.0.0.1` のプロキシを使うので、同じ LAN のほかの機械からはプロキシを使えません
+
+CLI の `capture`（`uv run python -m note_mcp.investigator capture`）も、`--no-session` を付けない限り同じ 2 つの変数を求めます。足りなければ、プロキシもブラウザも起動せずに `❌ Error: ...` を出して終了コード 1 で終わります。
 
 ### 用途
 
@@ -63,7 +83,13 @@ Capture session started for domain: api.note.com, port: 8080
 Error: Failed to start capture session: APP_DATA_DIR が設定されていません。キャプチャの保存先のディレクトリを APP_DATA_DIR で指定してください（Docker の investigator サービスは docker-compose.yml で /app/data を設定しています）
 ```
 
-プロキシやブラウザの起動、保存済みのセッションの復元が途中で失敗したときは、それまでに起動したプロキシとブラウザを終了してからエラーを返します。復元の失敗には、キーリングからセッションを読めない、保存済みのセッションが壊れている、ブラウザに Cookie を設定できない、があります。失敗したセッションは残らないので、次の `investigator_start_capture` で新しく開始できます。エラーの形は例外の種類で変わり、`RuntimeError`（プロキシがポートで接続を受け付けない、など）は `Error: Failed to start capture session: <内容>`、それ以外はツールのエラー `Error calling tool 'investigator_start_capture': <内容>` です（[エラーレスポンス](#エラーレスポンス)）。保存済みのセッションが壊れているときは、`note_login` でログインし直すとセッションが保存し直されます。
+`USE_FILE_SESSION=1` と空でない `NOTE_MCP_DATA_DIR` がそろっていないときも、ブラウザもプロキシも起動せずにエラーを返します（[手元で動かす](#手元で動かす)。通常は MCP サーバーの起動の時点で止まります）。
+
+```
+Error: Failed to start capture session: investigator はキーリングのセッションを読みません（本番のアカウントのセッションとの取り違えを防ぐため）。ファイルのセッションの置き場所を指定してください。未設定: USE_FILE_SESSION。例: USE_FILE_SESSION=1 NOTE_MCP_DATA_DIR=<開発用のデータディレクトリ>
+```
+
+プロキシやブラウザの起動、保存済みのセッションの復元が途中で失敗したときは、それまでに起動したプロキシとブラウザを終了してからエラーを返します。復元の失敗には、セッションのファイルを読めない、保存済みのセッションが壊れている、ブラウザに Cookie を設定できない、があります。失敗したセッションは残らないので、次の `investigator_start_capture` で新しく開始できます。エラーの形は例外の種類で変わり、`RuntimeError`（プロキシがポートで接続を受け付けない、など）は `Error: Failed to start capture session: <内容>`、それ以外はツールのエラー `Error calling tool 'investigator_start_capture': <内容>` です（[エラーレスポンス](#エラーレスポンス)）。保存済みのセッションが壊れているときは、`note_login` でログインし直すとセッションが保存し直されます。
 
 プロキシ（mitmdump）は、起動してからポートで接続を受け付けるまで最大 8 秒待ちます。起動できなかったときは、次のどれかを返します。
 

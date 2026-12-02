@@ -140,6 +140,10 @@ export NOTE_MCP_DATA_DIR=/path/to/data
 
 Docker でボリュームにセッションを保存するときは、`NOTE_MCP_DATA_DIR` にボリュームの取り付け位置を渡します。investigator サービスは `docker-compose.yml` で `NOTE_MCP_DATA_DIR=/app/data`（ボリューム `investigator-data`）を設定しています。
 
+### Investigatorモード
+
+Investigatorモードはキーリングのセッションを読みません。`USE_FILE_SESSION=1` と空でない `NOTE_MCP_DATA_DIR`（開発用のデータディレクトリ）がそろっていなければ、MCP サーバーは起動しません。CLI の `capture` も、`--no-session` を付けない限り何も起動せずに終わります。詳細は[Investigatorツールリファレンス](../api/investigator.md)の「手元で動かす」を参照してください。
+
 ## ユーザー名の設定
 
 ログイン時にユーザー名の自動取得に失敗した場合、手動で設定できます：

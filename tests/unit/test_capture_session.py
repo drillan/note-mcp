@@ -13,10 +13,12 @@ from playwright.async_api import Error as PlaywrightError
 from note_mcp.auth.session import KeyringError
 from note_mcp.investigator.core import (
     MITMDUMP_READ_TIMEOUT_SEC,
+    PROXY_HOST,
     PROXY_START_POLL_INTERVAL_SEC,
     PROXY_START_TIMEOUT_SEC,
     CaptureSession,
     ProxyManager,
+    require_file_session,
 )
 from note_mcp.investigator.filters import domain_filter_expression
 from note_mcp.models import ErrorCode, NoteAPIError, Session
@@ -52,6 +54,172 @@ def capture() -> CaptureSession:
     context.add_cookies = AsyncMock()
     session._context = context
     return session
+
+
+@pytest.fixture
+def file_session(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Point the session at a file in a temporary directory, as the dev data directory would."""
+    monkeypatch.setenv("USE_FILE_SESSION", "1")
+    monkeypatch.setenv("NOTE_MCP_DATA_DIR", str(tmp_path / "dev-data"))
+
+
+def _browser_doubles() -> MagicMock:
+    """Return a Playwright double whose launch gives a browser with a context and a page."""
+    playwright = MagicMock()
+    browser = MagicMock()
+    context = MagicMock()
+    playwright.chromium.launch = AsyncMock(return_value=browser)
+    browser.new_context = AsyncMock(return_value=context)
+    context.new_page = AsyncMock(return_value=MagicMock())
+    return playwright
+
+
+class TestRequireFileSession:
+    """investigator reads no keyring session: the file session's location must be given (Issue #405)."""
+
+    @pytest.mark.usefixtures("file_session")
+    def test_both_given_passes(self) -> None:
+        require_file_session()
+
+    @pytest.mark.parametrize("value", [None, "0", "", "true"])
+    def test_use_file_session_not_1_raises(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, value: str | None
+    ) -> None:
+        if value is None:
+            monkeypatch.delenv("USE_FILE_SESSION", raising=False)
+        else:
+            monkeypatch.setenv("USE_FILE_SESSION", value)
+        monkeypatch.setenv("NOTE_MCP_DATA_DIR", str(tmp_path))
+
+        with pytest.raises(RuntimeError) as exc_info:
+            require_file_session()
+
+        message = str(exc_info.value)
+        assert "未設定: USE_FILE_SESSION" in message
+        assert "USE_FILE_SESSION=1 NOTE_MCP_DATA_DIR=<開発用のデータディレクトリ>" in message
+
+    @pytest.mark.parametrize("value", [None, ""])
+    def test_data_dir_unset_or_empty_raises(self, monkeypatch: pytest.MonkeyPatch, value: str | None) -> None:
+        monkeypatch.setenv("USE_FILE_SESSION", "1")
+        if value is None:
+            monkeypatch.delenv("NOTE_MCP_DATA_DIR", raising=False)
+        else:
+            monkeypatch.setenv("NOTE_MCP_DATA_DIR", value)
+
+        with pytest.raises(RuntimeError) as exc_info:
+            require_file_session()
+
+        message = str(exc_info.value)
+        assert "未設定: NOTE_MCP_DATA_DIR" in message
+        assert "USE_FILE_SESSION=1 NOTE_MCP_DATA_DIR=<開発用のデータディレクトリ>" in message
+
+    def test_both_missing_lists_both(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv("USE_FILE_SESSION", raising=False)
+        monkeypatch.delenv("NOTE_MCP_DATA_DIR", raising=False)
+
+        with pytest.raises(RuntimeError, match="未設定: USE_FILE_SESSION, NOTE_MCP_DATA_DIR"):
+            require_file_session()
+
+    @pytest.mark.usefixtures("file_session")
+    def test_missing_directory_is_not_checked(self, tmp_path: Path) -> None:
+        # A wrong directory starts the capture logged out, which is visible; it never reads the keyring
+        assert not (tmp_path / "dev-data").exists()
+
+        require_file_session()
+
+
+class TestStartRequiresFileSession:
+    """start checks the file session's location before the proxy and browser when restoring (Issue #405)."""
+
+    @pytest.mark.asyncio
+    async def test_restore_without_file_session_starts_nothing(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.delenv("USE_FILE_SESSION", raising=False)
+        capture = CaptureSession()
+
+        with (
+            patch.object(capture.proxy, "start") as proxy_start,
+            patch("playwright.async_api.async_playwright") as async_playwright,
+            pytest.raises(RuntimeError, match="USE_FILE_SESSION"),
+        ):
+            await capture.start(tmp_path / "capture.flow", restore_session=True)
+
+        proxy_start.assert_not_called()
+        async_playwright.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_without_restore_the_location_is_not_needed(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.delenv("USE_FILE_SESSION", raising=False)
+        monkeypatch.delenv("NOTE_MCP_DATA_DIR", raising=False)
+        capture = CaptureSession()
+
+        with (
+            patch.object(capture.proxy, "start") as proxy_start,
+            patch("playwright.async_api.async_playwright") as async_playwright,
+            patch.object(capture, "_restore_session", AsyncMock()) as restore,
+        ):
+            async_playwright.return_value.start = AsyncMock(return_value=_browser_doubles())
+            await capture.start(tmp_path / "capture.flow", restore_session=False)
+
+        proxy_start.assert_called_once()
+        restore.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("file_session")
+    async def test_restore_with_file_session_starts(self, tmp_path: Path) -> None:
+        capture = CaptureSession()
+
+        with (
+            patch.object(capture.proxy, "start") as proxy_start,
+            patch("playwright.async_api.async_playwright") as async_playwright,
+            patch.object(capture, "_restore_session", AsyncMock()) as restore,
+        ):
+            async_playwright.return_value.start = AsyncMock(return_value=_browser_doubles())
+            await capture.start(tmp_path / "capture.flow", restore_session=True)
+
+        proxy_start.assert_called_once()
+        restore.assert_awaited_once()
+
+
+class TestProxyHost:
+    """mitmdump, the port check and the browser all use the loopback address (Issue #405)."""
+
+    def test_proxy_host_is_loopback(self) -> None:
+        assert PROXY_HOST == "127.0.0.1"
+
+    def test_mitmdump_listens_on_proxy_host(self) -> None:
+        cmd = proxy_start_command(None)
+
+        index = cmd.index(f"listen_host={PROXY_HOST}")
+        assert cmd[index - 1] == SET_FLAG
+
+    def test_port_check_connects_to_proxy_host(self) -> None:
+        from note_mcp.investigator.core import _port_accepts_connections
+
+        with patch("note_mcp.investigator.core.socket.socket") as socket_cls:
+            sock = socket_cls.return_value.__enter__.return_value
+            sock.connect_ex.return_value = 1
+            _port_accepts_connections(8080)
+
+        sock.connect_ex.assert_called_once_with((PROXY_HOST, 8080))
+
+    @pytest.mark.asyncio
+    async def test_browser_proxy_is_proxy_host(self, tmp_path: Path) -> None:
+        capture = CaptureSession(proxy_port=8081)
+        playwright = _browser_doubles()
+
+        with (
+            patch.object(capture.proxy, "start"),
+            patch("playwright.async_api.async_playwright") as async_playwright,
+        ):
+            async_playwright.return_value.start = AsyncMock(return_value=playwright)
+            await capture.start(tmp_path / "capture.flow", restore_session=False)
+
+        proxy = playwright.chromium.launch.call_args.kwargs["proxy"]
+        assert proxy == {"server": f"http://{PROXY_HOST}:8081"}
 
 
 @pytest.fixture
@@ -136,6 +304,7 @@ class TestStartWithFailedRestore:
     """start raises when restoring the saved session fails."""
 
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("file_session")
     async def test_restore_failure_is_raised(self, tmp_path: Path) -> None:
         capture = CaptureSession()
         playwright = MagicMock()
@@ -488,12 +657,12 @@ class TestProxyStartFilter:
 
         index = cmd.index(f"save_stream_filter={domain_filter_expression('note.com')}")
         assert cmd[index - 1] == SET_FLAG
-        assert set_option_names(cmd) == ["flow_detail", "save_stream_filter"]
+        assert set_option_names(cmd) == ["listen_host", "flow_detail", "save_stream_filter"]
 
     def test_no_domain_filter_sets_no_filter(self) -> None:
         cmd = proxy_start_command(None)
 
-        assert set_option_names(cmd) == ["flow_detail"]
+        assert set_option_names(cmd) == ["listen_host", "flow_detail"]
 
 
 class TestCaptureSessionStartUsesProxyCheck:

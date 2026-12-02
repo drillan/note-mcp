@@ -145,6 +145,43 @@ class TestInvestigatorModeEnvironment:
                 os.environ["INVESTIGATOR_MODE"] = original
 
 
+class TestInvestigatorModeRequiresFileSession:
+    """investigator mode registers its tools only when the file session's location is given (Issue #405).
+
+    The check runs once at the entry, so no note_* tool of an investigator server reads the keyring.
+    """
+
+    def test_without_file_session_raises_and_registers_nothing(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from unittest.mock import MagicMock, patch
+
+        from note_mcp.server import _enable_investigator_mode
+
+        monkeypatch.delenv("USE_FILE_SESSION", raising=False)
+        mcp = MagicMock()
+
+        with (
+            patch("note_mcp.server.register_investigator_tools") as register,
+            pytest.raises(RuntimeError, match="USE_FILE_SESSION=1 NOTE_MCP_DATA_DIR=<開発用のデータディレクトリ>"),
+        ):
+            _enable_investigator_mode(mcp)
+
+        register.assert_not_called()
+
+    def test_with_file_session_registers_tools(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        from unittest.mock import MagicMock, patch
+
+        from note_mcp.server import _enable_investigator_mode
+
+        monkeypatch.setenv("USE_FILE_SESSION", "1")
+        monkeypatch.setenv("NOTE_MCP_DATA_DIR", str(tmp_path))
+        mcp = MagicMock()
+
+        with patch("note_mcp.server.register_investigator_tools") as register:
+            _enable_investigator_mode(mcp)
+
+        register.assert_called_once_with(mcp)
+
+
 class TestServerIntegration:
     """Test server integration with investigator tools."""
 
