@@ -11,14 +11,22 @@ from __future__ import annotations
 import json
 import logging
 import os
+import tempfile
 from pathlib import Path
 
 from note_mcp.models import ErrorCode, NoteAPIError, Session
+from note_mcp.utils.cleanup import close_noting_failure
 
 logger = logging.getLogger(__name__)
 
 # Default session filename
 SESSION_FILENAME = "session.json"
+
+# The session file holds unencrypted login cookies, so only its owner may use it
+SESSION_FILE_MODE = 0o600
+
+# Mode of a data directory created by save
+DATA_DIR_MODE = 0o700
 
 # Environment variable naming the directory of the session file
 DATA_DIR_ENV = "NOTE_MCP_DATA_DIR"
@@ -83,21 +91,36 @@ class FileBasedSessionManager:
         self.session_file = self.data_dir / SESSION_FILENAME
 
     def save(self, session: Session) -> None:
-        """Save session to JSON file.
+        """Save session to JSON file, readable and writable only by its owner.
+
+        The session is written to a temporary file in the data directory, which
+        then replaces the session file. When saving fails, the previous session
+        file is left as it was. A session file that is a symbolic link is
+        replaced by a regular file; the link's target is not changed.
 
         Args:
             session: Session object to save
 
         Raises:
-            OSError: If file cannot be written
+            OSError: If the mode cannot be set or the file cannot be written
         """
-        # Ensure directory exists
-        self.data_dir.mkdir(parents=True, exist_ok=True)
+        # The mode of an existing directory is left alone: it may hold other files
+        self.data_dir.mkdir(mode=DATA_DIR_MODE, parents=True, exist_ok=True)
 
-        # Write session data to file
         session_data = session.model_dump()
-        with open(self.session_file, "w", encoding="utf-8") as f:
-            json.dump(session_data, f, ensure_ascii=False, indent=2)
+        # Not written into the existing file: whoever opened it while it was readable
+        # by others could read the new cookies even after its mode is narrowed
+        fd, temp_name = tempfile.mkstemp(prefix=f"{SESSION_FILENAME}.", dir=self.data_dir)
+        temp_file = Path(temp_name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                # mkstemp's 0o600 is not enough: the umask can take bits away from it
+                os.fchmod(f.fileno(), SESSION_FILE_MODE)
+                json.dump(session_data, f, ensure_ascii=False, indent=2)
+            temp_file.replace(self.session_file)
+        except BaseException as e:
+            close_noting_failure(f"Removing the temporary session file {temp_file}", temp_file.unlink, e)
+            raise
 
         logger.debug(f"Session saved to {self.session_file}")
 
