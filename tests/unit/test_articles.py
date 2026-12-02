@@ -637,7 +637,7 @@ class TestCreateDraftFailureOnCreation:
     @pytest.mark.asyncio
     @pytest.mark.parametrize("status", [500, 502, 503, 504, 599])
     async def test_server_error_says_the_draft_may_exist(self, status: int) -> None:
-        """note.com may have created the draft before failing (Issue #410, the human's decision)."""
+        """note.com may have created the draft before failing (Issue #410, the maintainer's decision)."""
         cause = NoteAPIError(
             code=ErrorCode.API_ERROR,
             message="Server error. Please try again later.",
@@ -670,14 +670,14 @@ class TestCreateDraftFailureOnCreation:
         ],
     )
     async def test_received_error_response_is_raised_as_is(self, cause: NoteAPIError) -> None:
-        """A 4xx or a non-JSON 2xx is an answer that no draft was made (hub's ruling A, Issue #410)."""
+        """A 4xx or a non-JSON 2xx is an answer that no draft was made (Issue #410)."""
         error, _ = await self._fail(cause)
 
         assert error is cause
 
     @pytest.mark.asyncio
     async def test_note_error_body_is_raised_without_a_note(self) -> None:
-        """A 2xx note.com error body is note.com's answer, not a failed transfer (hub's ruling A)."""
+        """A 2xx note.com error body is note.com's answer, not a failed transfer."""
         error, _ = await self._fail({"error": {"message": "作れません"}})
 
         assert isinstance(error, NoteAPIError)

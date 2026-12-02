@@ -320,7 +320,7 @@ async def _create_note(session: Session, payload: dict[str, Any], title: str) ->
         raise
 
     # Not given the draft notes: note.com answered that it failed, unlike a 5xx
-    # (the human's decision on Issue #410)
+    # (the maintainer's decision on Issue #410)
     raise_for_note_error(response, _OP_CREATE_NOTE)
     try:
         return _parse_create_response(response)
