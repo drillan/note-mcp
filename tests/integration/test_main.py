@@ -23,17 +23,24 @@ from unittest.mock import AsyncMock, MagicMock
 import anyio
 import mcp.types
 import pytest
+from fastmcp import Client
+from fastmcp.client.transports import StdioTransport
 
 from note_mcp.browser.manager import BrowserManager
 from note_mcp.investigator.core import CaptureSessionManager
 from note_mcp.server import exit_close_steps
 from note_mcp.utils.cleanup import close_all
+from tests.integration.investigator_flag_server import FILE_SESSION_MODE, NO_FILE_SESSION_MODE
 from tests.integration.sigterm_server import CLOSED_LINE, CLOSING_LINE, HANG_MODE, SLOW_MODE
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="signals from another process cannot be handled")
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CHILD_MODULE = "tests.integration.sigterm_server"
+INVESTIGATOR_CHILD_MODULE = "tests.integration.investigator_flag_server"
+INVESTIGATOR_FLAG = "--investigator"
+INVESTIGATOR_TOOL_PREFIX = "investigator_"
+NOTE_TOOL_PREFIX = "note_"
 CLOSE_MODE = "close"
 # Logged by fastmcp once the lifespan and the SIGTERM receiver are in place
 STARTED_LOG = "Starting MCP server"
@@ -293,3 +300,59 @@ class TestConcurrentClose:
         browser.close.assert_awaited_once()
         playwright.stop.assert_awaited_once()
         session.close.assert_awaited_once()
+
+
+def _investigator_child_env() -> dict[str, str]:
+    # The child removes INVESTIGATOR_MODE itself; removed here too so the parent's value cannot leak
+    env = {**os.environ, "FASTMCP_SHOW_SERVER_BANNER": "false"}
+    env.pop("INVESTIGATOR_MODE", None)
+    return env
+
+
+class TestInvestigatorFlag:
+    """`python -m note_mcp --investigator` enables investigator mode as INVESTIGATOR_MODE=1 does (Issue #416)."""
+
+    async def test_flag_registers_investigator_tools(self) -> None:
+        transport = StdioTransport(
+            command=sys.executable,
+            args=["-m", INVESTIGATOR_CHILD_MODULE, FILE_SESSION_MODE, INVESTIGATOR_FLAG],
+            env=_investigator_child_env(),
+            cwd=str(REPO_ROOT),
+        )
+
+        async with Client(transport) as client:
+            names = [tool.name for tool in await client.list_tools()]
+
+        assert any(name.startswith(INVESTIGATOR_TOOL_PREFIX) for name in names), names
+        assert any(name.startswith(NOTE_TOOL_PREFIX) for name in names), names
+
+    def test_flag_without_file_session_stops_before_serving(self) -> None:
+        completed = subprocess.run(
+            [sys.executable, "-m", INVESTIGATOR_CHILD_MODULE, NO_FILE_SESSION_MODE, INVESTIGATOR_FLAG],
+            cwd=REPO_ROOT,
+            env=_investigator_child_env(),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=STARTUP_TIMEOUT_SEC,
+            check=False,
+        )
+
+        assert completed.returncode != 0
+        assert "RuntimeError" in completed.stderr
+        assert "USE_FILE_SESSION" in completed.stderr
+        assert STARTED_LOG not in completed.stderr
+
+    async def test_without_flag_registers_no_investigator_tools(self) -> None:
+        transport = StdioTransport(
+            command=sys.executable,
+            args=["-m", INVESTIGATOR_CHILD_MODULE, FILE_SESSION_MODE],
+            env=_investigator_child_env(),
+            cwd=str(REPO_ROOT),
+        )
+
+        async with Client(transport) as client:
+            names = [tool.name for tool in await client.list_tools()]
+
+        assert not any(name.startswith(INVESTIGATOR_TOOL_PREFIX) for name in names), names
+        assert any(name.startswith(NOTE_TOOL_PREFIX) for name in names), names
