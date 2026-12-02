@@ -34,6 +34,9 @@ from note_mcp.models import (
     with_article_key,
     with_draft_may_exist,
 )
+
+# The module, not its function: markdown_to_html imports note_mcp.api, so when it
+# is imported first, the function does not exist yet at this point (Issue #451)
 from note_mcp.utils import markdown_to_html
 from note_mcp.utils.html_to_markdown import html_to_markdown
 
@@ -371,7 +374,7 @@ async def create_draft(
         httpx2.HTTPError: If POST /v1/text_notes was not sent (_NOT_SENT_ERRORS)
     """
     # Convert Markdown to HTML for API (embeds get random keys initially)
-    html_body = markdown_to_html(article_input.body)
+    html_body = markdown_to_html.markdown_to_html(article_input.body)
 
     # Step 1 payload: without body to avoid sanitization
     create_payload = _build_article_payload(article_input, include_body=False)
@@ -429,7 +432,7 @@ async def update_article(
         NoteAPIError: INVALID_INPUT for a numeric ID with embeds in the body,
             or if API request fails
     """
-    html_body = markdown_to_html(article_input.body)
+    html_body = markdown_to_html.markdown_to_html(article_input.body)
     has_embeds = bool(EMBED_FIGURE_PATTERN.search(html_body))
 
     if has_embeds and is_numeric_id(article_id):

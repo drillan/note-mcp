@@ -93,12 +93,13 @@ class NoteClient:
 | `images.py` | 画像のアップロードと本文への挿入 | POST `/v1/image_upload/note_eyecatch`、POST `/v3/images/upload/presigned_post` |
 | `embeds.py` | 埋め込みのキーの取得 | POST `/v1/embed`、GET `/v2/embed_by_external_api` |
 
-モジュールは次のものだけを import します（循環はありません）。関数の中での import（遅延 import）で循環を避けることはしません。
+モジュールは次のものだけを import します（`api/` のモジュールどうしに循環はありません）。関数の中での import（遅延 import）で循環を避けることはしません。
 
 - `responses.py`: なし（`models` だけ）
 - `client.py`: `responses.py`
 - `note_ids.py`・`embeds.py`・`listing.py`・`preview.py`: `client.py`、`responses.py`
 - `articles.py`: `client.py`・`responses.py` に加えて `note_ids.py`、`embeds.py`
+  - `utils/markdown_to_html.py` とは互いに import します（`markdown_to_html.py` が `embeds.py` を使うため）。どちらが先に読み込まれても動くように、`articles.py` は関数ではなくモジュールを import します。`utils/__init__.py` では、サブモジュールと同じ名前の関数を公開しません
 - `publishing.py`・`images.py`: `client.py`・`responses.py` に加えて `articles.py`、`note_ids.py`
 - `deletion.py`: `client.py`・`responses.py` に加えて `listing.py`、`note_ids.py`
 
