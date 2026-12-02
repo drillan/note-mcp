@@ -10,12 +10,16 @@ import asyncio
 import io
 import re
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import typer
 
 from note_mcp.investigator.filters import domain_filter_expression
+from note_mcp.investigator.flow_file import read_flows
 from note_mcp.utils.private_file import replace_with_private_file
+
+if TYPE_CHECKING:
+    from mitmproxy.flow import Flow
 
 # mitmproxy's flow_detail that prints headers and whole bodies; 3 would cut bodies after content_view_lines_cutoff lines
 FULL_FLOW_DETAIL = 4
@@ -190,16 +194,8 @@ def analyze(
             typer.echo(f"❌ Invalid --pattern {pattern!r}: {e}", err=True)
             raise typer.Exit(1) from e
 
-    try:
-        from mitmproxy.exceptions import FlowReadException
-    except ImportError:
-        typer.echo("❌ mitmproxy not installed. Run: uv sync --group dev", err=True)
-        raise typer.Exit(1) from None
-
-    try:
-        texts = asyncio.run(_flow_texts(file, domain=domain, method=method, show_body=show_body))
-    except (OSError, FlowReadException) as e:
-        raise _read_failure_exit(file, e) from e
+    flows = _read_flows_or_exit(file)
+    texts = asyncio.run(_flow_texts(flows, domain=domain, method=method, show_body=show_body))
 
     if regex is not None:
         texts = [text for text in texts if regex.search(text)]
@@ -213,42 +209,45 @@ def analyze(
         typer.echo(text, nl=False)
 
 
-def _read_failure_exit(file: Path, error: Exception) -> typer.Exit:
-    """Print why a capture file could not be read and return the exit to raise.
+def _read_flows_or_exit(file: Path) -> list[Flow]:
+    """Read a capture file, or print why it could not be read and exit.
 
     Args:
         file: The capture file.
-        error: The failure.
 
     Returns:
-        The exit with code 1.
+        The flows, in the file's order.
+
+    Raises:
+        typer.Exit: With code 1, if mitmproxy is not installed or the file cannot be read.
     """
-    typer.echo(f"❌ Failed reading {file}: {error}", err=True)
-    return typer.Exit(1)
+    try:
+        return read_flows(file)
+    except ImportError:
+        typer.echo("❌ mitmproxy not installed. Run: uv sync --group dev", err=True)
+        raise typer.Exit(1) from None
+    except RuntimeError as e:
+        typer.echo(f"❌ {e}", err=True)
+        raise typer.Exit(1) from e
 
 
-async def _flow_texts(file: Path, *, domain: str | None, method: str | None, show_body: bool) -> list[str]:
-    """Return the text mitmdump's Dumper prints for each flow of a capture file.
+async def _flow_texts(flows: list[Flow], *, domain: str | None, method: str | None, show_body: bool) -> list[str]:
+    """Return the text mitmdump's Dumper prints for each flow.
 
     The Dumper is called in-process, one flow at a time, because the boundaries
     between flows cannot be told from mitmdump's output: a body may contain
     lines that look like a request or response line.
 
     Args:
-        file: The capture file.
+        flows: The flows. Without show_body, the headers of the HTTP flows shown are emptied.
         domain: Keep the flows whose host contains this text.
         method: Keep the HTTP flows with exactly this method, ignoring case.
         show_body: Include headers and bodies.
 
     Returns:
-        One text per flow the Dumper prints something for, in the file's order.
-
-    Raises:
-        OSError: If the file cannot be opened or read.
-        mitmproxy.exceptions.FlowReadException: If the file is not a valid capture.
+        One text per flow the Dumper prints something for, in the order of flows.
     """
     from mitmproxy import eventsequence, flowfilter, http
-    from mitmproxy import io as mio
     from mitmproxy.addons.dumper import Dumper
     from mitmproxy.master import Master
     from mitmproxy.options import Options
@@ -262,27 +261,26 @@ async def _flow_texts(file: Path, *, domain: str | None, method: str | None, sho
     try:
         master.addons.add(dumper)
         master.options.update(flow_detail=FULL_FLOW_DETAIL if show_body else FULL_URL_FLOW_DETAIL)
-        with file.open("rb") as f:
-            for flow in mio.FlowReader(f).stream():
-                if flow_filter is not None and not flowfilter.match(flow_filter, flow):
-                    continue
-                is_http = isinstance(flow, http.HTTPFlow)
-                if method and not (is_http and flow.request.method.upper() == method.upper()):
-                    continue
-                if is_http and not show_body:
-                    # FULL_URL_FLOW_DETAIL also prints headers; after the filters, only the display reads them
-                    for message in (flow.request, flow.response):
-                        if message is not None:
-                            message.headers = http.Headers()
-                            message.trailers = None
-                for hook in eventsequence.iterate(flow):
-                    # Not master.load_flow, which logs an exception raised by an addon and goes on
-                    master.addons.invoke_addon_sync(dumper, hook)
-                text = buffer.getvalue()
-                buffer.seek(0)
-                buffer.truncate()
-                if text:
-                    texts.append(text)
+        for flow in flows:
+            if flow_filter is not None and not flowfilter.match(flow_filter, flow):
+                continue
+            is_http = isinstance(flow, http.HTTPFlow)
+            if method and not (is_http and flow.request.method.upper() == method.upper()):
+                continue
+            if is_http and not show_body:
+                # FULL_URL_FLOW_DETAIL also prints headers; after the filters, only the display reads them
+                for message in (flow.request, flow.response):
+                    if message is not None:
+                        message.headers = http.Headers()
+                        message.trailers = None
+            for hook in eventsequence.iterate(flow):
+                # Not master.load_flow, which logs an exception raised by an addon and goes on
+                master.addons.invoke_addon_sync(dumper, hook)
+            text = buffer.getvalue()
+            buffer.seek(0)
+            buffer.truncate()
+            if text:
+                texts.append(text)
     finally:
         await master.done()
     return texts
@@ -326,27 +324,16 @@ def export(
 
     typer.echo(f"📤 Exporting: {file} -> {output}")
 
-    # Use mitmproxy Python API to read flows
-    try:
-        from mitmproxy import flowfilter
-        from mitmproxy import io as mio
-        from mitmproxy.exceptions import FlowReadException
-        from mitmproxy.http import HTTPFlow
-    except ImportError:
-        typer.echo("❌ mitmproxy not installed. Run: uv sync --group dev", err=True)
-        raise typer.Exit(1) from None
+    flows = _read_flows_or_exit(file)
 
     import json
+
+    from mitmproxy import flowfilter
+    from mitmproxy.http import HTTPFlow
 
     flows_data: list[dict[str, object]] = []
     # The same expression as the capture and analyze, so --domain keeps the same flows everywhere
     flow_filter = flowfilter.parse(domain_filter_expression(domain)) if domain else None
-
-    try:
-        with file.open("rb") as f:
-            flows = list(mio.FlowReader(f).stream())
-    except (OSError, FlowReadException) as e:
-        raise _read_failure_exit(file, e) from e
 
     for flow in flows:
         if not isinstance(flow, HTTPFlow):

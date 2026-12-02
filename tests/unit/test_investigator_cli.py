@@ -1,4 +1,4 @@
-"""Tests for the investigator CLI's analyze and export commands (Issue #301, #394, #401, #440).
+"""Tests for the investigator CLI's analyze and export commands (Issue #301, #394, #401, #440, #447).
 
 analyze and export read capture files written from mitmproxy's test helpers. No
 mitmdump is started and no traffic is recorded.
@@ -9,21 +9,25 @@ from __future__ import annotations
 import json
 import os
 import stat
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 from mitmproxy import io as mitmproxy_io
+from mitmproxy.exceptions import FlowReadException
 from mitmproxy.flow import Flow
 from mitmproxy.http import HTTPFlow
 from mitmproxy.test import tflow
 from typer.testing import CliRunner
 
 from note_mcp.investigator.cli import app
-from tests.mitmdump import FLOWS, run_analyze, write_flows
+from tests.mitmdump import FLOWS, rename_last_key, run_analyze, write_flows
 
 NO_MATCH_MESSAGE = "No matching requests found."
+# Keys of a flow whose loss makes FlowReader raise KeyError and AssertionError instead of FlowReadException
+BROKEN_KEYS = ("request", "backup")
 # Text of a body that looks like what analyze shows for a flow
 LOOKALIKE_BODY = (
     "127.0.0.1:22: GET http://note.com:22/fake\n << 200 OK 7b\n\n127.0.0.1:22: GET http://note.com:22/fake2"
@@ -262,6 +266,12 @@ class TestAnalyzeUnreadableFile:
     def test_a_directory(self, tmp_path: Path) -> None:
         self._assert_error(tmp_path)
 
+    @pytest.mark.parametrize("key", BROKEN_KEYS)
+    def test_a_flow_the_reader_fails_on_with_another_exception(self, capture_file: Path, key: str) -> None:
+        rename_last_key(capture_file, key)
+
+        self._assert_error(capture_file)
+
     def test_an_empty_capture_is_no_match(self, tmp_path: Path) -> None:
         path = tmp_path / "empty.flow"
         path.write_bytes(b"")
@@ -277,9 +287,52 @@ class TestAnalyzeUnreadableFile:
 
         assert result.exit_code == 1
         assert isinstance(result.exception, SystemExit)
-        assert f"Failed reading {path}" in result.stderr
+        assert f"❌ Failed reading {path}: " in result.stderr
         assert NO_MATCH_MESSAGE not in result.output
         assert "Found" not in result.output
+
+
+class TestOtherFailures:
+    """Only a failure of the reading is reported as one (Issue #447)."""
+
+    @pytest.mark.parametrize("error", [OSError("boom"), FlowReadException("boom"), RuntimeError("boom")])
+    @pytest.mark.parametrize(
+        ("target", "args"),
+        [
+            ("mitmproxy.addons.dumper.Dumper.response", ["analyze"]),
+            ("mitmproxy.flowfilter.match", ["analyze", "--domain", "note.com"]),
+            ("mitmproxy.flowfilter.match", ["export", "--domain", "note.com"]),
+        ],
+    )
+    def test_a_failure_of_the_display_or_the_filter_is_raised(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        capture_file: Path,
+        target: str,
+        args: list[str],
+        error: Exception,
+    ) -> None:
+        def fail(*_: object) -> None:
+            raise error
+
+        monkeypatch.chdir(tmp_path)  # export writes traffic.json to the current directory by default
+        monkeypatch.setattr(target, fail)
+
+        result = CliRunner().invoke(app, [*args, str(capture_file)])
+
+        assert result.exception is error
+        assert "Failed reading" not in result.output
+        assert not (tmp_path / "traffic.json").exists()
+
+    @pytest.mark.parametrize("command", ["analyze", "export"])
+    def test_missing_mitmproxy(self, monkeypatch: pytest.MonkeyPatch, capture_file: Path, command: str) -> None:
+        monkeypatch.setitem(sys.modules, "mitmproxy", None)
+
+        result = CliRunner().invoke(app, [command, str(capture_file)])
+
+        assert result.exit_code == 1
+        assert result.stderr == "❌ mitmproxy not installed. Run: uv sync --group dev\n"
 
 
 class TestExportDomain:
@@ -311,12 +364,14 @@ class TestExportUnreadableFile:
     """export reports an unreadable capture as analyze does, and leaves the output alone (Issue #440)."""
 
     @pytest.mark.parametrize("existing", [False, True])
-    @pytest.mark.parametrize("kind", ["garbage", "cut", "directory"])
+    @pytest.mark.parametrize("kind", ["garbage", "cut", "directory", *BROKEN_KEYS])
     def test_is_an_error_and_writes_nothing(
         self, tmp_path: Path, capture_file: Path, kind: str, existing: bool
     ) -> None:
         path = capture_file
-        if kind == "garbage":
+        if kind in BROKEN_KEYS:
+            rename_last_key(path, kind)
+        elif kind == "garbage":
             path.write_bytes(b"not a flow file")
         elif kind == "cut":
             path.write_bytes(path.read_bytes()[:-50])

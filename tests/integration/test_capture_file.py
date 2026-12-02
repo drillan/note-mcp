@@ -19,7 +19,7 @@ from mitmproxy.http import HTTPFlow
 from mitmproxy.test import taddons, tflow
 
 from note_mcp.investigator.core import CaptureSession
-from tests.mitmdump import proxy_start_command, save_flows
+from tests.mitmdump import proxy_start_command, rename_last_key, save_flows
 
 LONG_QUERY_END = "is_temp_saved=true"
 LONG_PATH = f"/api/v1/text_notes/draft_save?id=12345678&padding={'x' * 300}&{LONG_QUERY_END}"
@@ -147,9 +147,7 @@ class TestGetTrafficUnreadableFile:
         # FlowReader lets the KeyError of such a flow through instead of raising FlowReadException
         path = tmp_path / "c.flow"
         session = _session(path, [_http_flow("/a"), _http_flow("/b")])
-        before, separator, after = path.read_bytes().rpartition(b"7:request;")
-        assert separator
-        path.write_bytes(before + b"7:reqXest;" + after)
+        rename_last_key(path, "request")
 
         with pytest.raises(RuntimeError, match="^Failed reading .*c.flow: KeyError: "):
             session.get_traffic()
