@@ -320,6 +320,22 @@ y = 2
         result = html_to_markdown(html)
         assert "~~deleted~~" in result
 
+    @pytest.mark.parametrize(
+        ("html", "expected"),
+        [
+            # Issue #420: <del> and <strike> were dropped, leaving only their text
+            ("<p>a<del>「b」</del>c</p>", "a~~「b」~~c"),
+            ("<p><del>x</del></p>", "~~x~~"),
+            ("<p>a<DEL>b</DEL>c</p>", "a~~b~~c"),
+            ("<p>a<strike>「b」</strike>c</p>", "a~~「b」~~c"),
+            ("<p><strike>x</strike></p>", "~~x~~"),
+            ("<p>a<s>b</s>c</p>", "a~~b~~c"),
+        ],
+    )
+    def test_strikethrough_tags(self, html: str, expected: str) -> None:
+        """<s>, <del> and <strike> all become ~~."""
+        assert html_to_markdown(html) == expected
+
     def test_roundtrip_strikethrough(self) -> None:
         """Test strikethrough survives roundtrip conversion."""
         original = "This is ~~deleted~~ text."

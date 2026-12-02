@@ -13,12 +13,15 @@ CJK character next to a delimiter run are judged as CommonMark judges them.
 
 markdown-it-py creates StateInline itself and has no hook to replace it, as
 markdown-it's ``md.inline.State`` is replaced upstream, so ``scan_delims``
-takes the state and the emphasis rule calls it after markdown-it-py's own.
+takes the state and the emphasis and strikethrough rules call it after
+markdown-it-py's own (Issue #420: upstream's override applies to "~~" too).
 """
+
+from collections.abc import Callable
 
 import regex
 from markdown_it.common.utils import isMdAsciiPunct, isPunctChar, isWhiteSpace
-from markdown_it.rules_inline import emphasis
+from markdown_it.rules_inline import emphasis, strikethrough
 from markdown_it.rules_inline.state_inline import Scanned, StateInline
 
 # No CJK character is below this code point (Scripts.txt, as upstream's fast path)
@@ -132,18 +135,34 @@ def scan_delims(state: StateInline, start: int, can_split_word: bool) -> Scanned
     return Scanned(can_open=can_open, can_close=can_close, length=count)
 
 
-def tokenize_emphasis(state: StateInline, silent: bool) -> bool:
-    """markdown-it-py's emphasis rule with its delimiters judged by scan_delims.
+def _rejudge_delimiters(
+    state: StateInline, silent: bool, tokenize: Callable[[StateInline, bool], bool], can_split_word: bool
+) -> bool:
+    """Run tokenize and replace the open/close flags of the delimiters it pushed with scan_delims'.
 
-    The rule pushes one delimiter per marker, all with the flags of one scan,
-    so only those flags are replaced.
+    The rules push their delimiters all with the flags of one scan of the run
+    at the start position, so only those flags are replaced.
     """
     start = state.pos
     first_new = len(state.delimiters)
-    if not emphasis.tokenize(state, silent):
+    if not tokenize(state, silent):
         return False
-    scanned = scan_delims(state, start, can_split_word=state.src[start] == "*")
+    scanned = scan_delims(state, start, can_split_word)
     for delimiter in state.delimiters[first_new:]:
         delimiter.open = scanned.can_open
         delimiter.close = scanned.can_close
     return True
+
+
+def tokenize_emphasis(state: StateInline, silent: bool) -> bool:
+    """markdown-it-py's emphasis rule with its delimiters judged by scan_delims."""
+    return _rejudge_delimiters(state, silent, emphasis.tokenize, can_split_word=state.src[state.pos] == "*")
+
+
+def tokenize_strikethrough(state: StateInline, silent: bool) -> bool:
+    """markdown-it-py's strikethrough rule with its delimiters judged by scan_delims (Issue #420).
+
+    The rule scans "~" as a marker allowed inside a word, as markdown-it does,
+    so upstream judges "~~" like "*".
+    """
+    return _rejudge_delimiters(state, silent, strikethrough.tokenize, can_split_word=True)
