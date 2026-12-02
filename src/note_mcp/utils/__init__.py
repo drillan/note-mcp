@@ -1,6 +1,5 @@
 """Utility modules for note-mcp."""
 
-from note_mcp.utils.html_to_markdown import html_to_markdown
-from note_mcp.utils.markdown_to_html import markdown_to_html
-
-__all__ = ["html_to_markdown", "markdown_to_html"]
+# Not re-exporting html_to_markdown and markdown_to_html here: each has the name
+# of its submodule, so during a circular import `from note_mcp.utils import
+# markdown_to_html` bound the module instead of the function (Issue #451)
