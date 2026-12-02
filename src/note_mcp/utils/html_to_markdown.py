@@ -7,6 +7,7 @@ This is the reverse operation of markdown_to_html.
 import html
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from markdown_it.common.utils import unescapeAll
 
@@ -26,16 +27,19 @@ from note_mcp.utils.inline_markdown import (
 from note_mcp.utils.whitespace import trim, trim_end
 
 # Pre-compiled regex patterns for basic elements
-# Match <pre><code>...</code></pre> with or without class="codeBlock"
+# Match <pre><code>...</code></pre> with or without class="codeBlock".
+# note_draft.body keeps the name and id markdown_to_html gives <code> (Issue #467)
 _CODE_BLOCK_PATTERN = re.compile(
-    r"<pre[^>]*><code>(.*?)</code></pre>",
+    r"<pre[^>]*><code(?:\s[^>]*)?>(.*?)</code></pre>",
     re.DOTALL | re.IGNORECASE,
 )
-# Match <pre>...</pre> without <code> tag (fallback for some note.com formats)
+# Match <pre>...</pre> without <code> tag (some note.com formats)
 _PRE_ONLY_PATTERN = re.compile(
-    r"<pre[^>]*>(?!<code>)(.*?)</pre>",
+    r"<pre[^>]*>(?!<code[\s>])(.*?)</pre>",
     re.DOTALL | re.IGNORECASE,
 )
+_BACKTICKS_PATTERN = re.compile(r"`+")
+_MIN_FENCE_LENGTH = 3
 _HEADING_PATTERN = re.compile(
     r"<(h[1-6])[^>]*>(.*?)</\1>",
     re.IGNORECASE | re.DOTALL,
@@ -65,18 +69,14 @@ _IMAGE_FIGURE_PATTERN_ALT = re.compile(
 )
 # The attributes of a tag; a quoted value may hold ">"
 _ATTRIBUTES = r'(?:[^>"]|"[^"]*")*'
-# An image that is a link (Issue #460), the attributes in any order
-_LINKED_IMAGE = (
-    rf'<a(?={_ATTRIBUTES}\shref="(?P<href>[^"]+)"){_ATTRIBUTES}>\s*'
-    rf'<img(?={_ATTRIBUTES}\ssrc="(?P<src>[^"]+)")(?=(?:{_ATTRIBUTES}\salt="(?P<alt>[^"]*)")?)'
-    rf'(?=(?:{_ATTRIBUTES}\stitle="(?P<title>[^"]*)")?){_ATTRIBUTES}>\s*</a>'
-)
+_IMAGE_TAG_PATTERN = re.compile(rf"<img(?=[\s/>]){_ATTRIBUTES}>", re.IGNORECASE)
+# The figure of an image that is a link (Issue #460), the attributes in any order
 _LINKED_IMAGE_FIGURE_PATTERN = re.compile(
-    rf"<figure[^>]*>\s*{_LINKED_IMAGE}\s*<figcaption>(?P<caption>.*?)</figcaption>\s*</figure>",
+    rf'<figure[^>]*>\s*<a(?={_ATTRIBUTES}\shref="(?P<href>[^"]+)"){_ATTRIBUTES}>\s*'
+    rf'<img(?={_ATTRIBUTES}\ssrc="(?P<src>[^"]+)")(?=(?:{_ATTRIBUTES}\salt="(?P<alt>[^"]*)")?){_ATTRIBUTES}>\s*</a>'
+    r"\s*<figcaption>(?P<caption>.*?)</figcaption>\s*</figure>",
     re.DOTALL | re.IGNORECASE,
 )
-# What markdown_to_html wrote before, and still writes in a quote
-_LINKED_IMAGE_PARAGRAPH_PATTERN = re.compile(rf"<p(?:\s[^>]*)?>\s*{_LINKED_IMAGE}\s*</p>", re.IGNORECASE)
 # An attached file (Issue #462), the attributes in any order
 _ATTACHMENT_FIGURE_PATTERN = re.compile(
     rf'<figure(?={_ATTRIBUTES}\sembedded-service="attachment")'
@@ -99,8 +99,8 @@ _PLACEHOLDER = _MARK * 2 + "{}" + _MARK * 2
 # Boundaries of the paragraphs inside a list item or quote, and the
 # placeholders of converted blocks between them, which are kept
 _PIECE_SPLIT_PATTERN = re.compile(rf"</?p\b[^>]*>|({_MARK}{{2}}[0-9]+{_MARK}{{2}})", re.IGNORECASE)
-_UL_PATTERN = re.compile(r"<ul[^>]*>(.*?)</ul>", re.DOTALL | re.IGNORECASE)
-_OL_PATTERN = re.compile(r"<ol[^>]*>(.*?)</ol>", re.DOTALL | re.IGNORECASE)
+# A newline before a line that is not empty
+_LINE_START_PATTERN = re.compile(r"\n(?!\n)")
 # Matches the opening tag of a list; used to check that list conversion makes progress
 _LIST_OPEN_TAG = re.compile(r"<(?:ul|ol)[\s>]", re.IGNORECASE)
 # Characters of the remaining list included in a conversion error
@@ -156,10 +156,10 @@ _TEXT_ALIGN_P_PATTERN = re.compile(
 # note.com, and the alignment markers "<-" and "->" must survive (Issue #295).
 _TAG_PATTERN = re.compile(r"</?[a-zA-Z][^>]*>")
 _PLACEHOLDER_PATTERN = re.compile(rf"{_MARK}{{2}}([0-9]+){_MARK}{{2}}")
-# A block's placeholder with the indentation and list marker before it, if
+# A block's placeholder with the indentation and list markers before it, if
 # any; the block is indented to sit inside the list item
 _PLACEHOLDER_IN_LINE_PATTERN = re.compile(
-    rf"(?:^(?P<prefix>[ ]*(?:[-*] |\d+[.)] )?))?{_MARK}{{2}}(?P<index>[0-9]+){_MARK}{{2}}",
+    rf"(?:^(?P<prefix>[ ]*(?:[-*] |\d+[.)] )*))?{_MARK}{{2}}(?P<index>[0-9]+){_MARK}{{2}}",
     re.MULTILINE,
 )
 # Markers of a list: the usual one, and the one for a list right after a list
@@ -174,33 +174,21 @@ _UUID_ATTR_PATTERN = re.compile(
 )
 
 
-def _strip_fence_markers(code: str) -> str:
-    """Strip fence markers from code block content.
+@dataclass(frozen=True)
+class _ItemPiece:
+    """The Markdown of a paragraph, block placeholder or nested list of a list item."""
 
-    Handles various formats:
-    - ```python\\ncode\\n```
-    - ```\\ncode\\n```
-    - code with fence markers at boundaries
-    """
-    # Remove opening fence marker (``` or ```language)
-    if code.startswith("```"):
-        # Find the end of the first line (after language identifier)
-        newline_pos = code.find("\n")
-        if newline_pos != -1:
-            code = code[newline_pos + 1 :]
-        else:
-            # No newline, remove just the opening ``` and optional language
-            first_word_end = 3  # Skip ```
-            while first_word_end < len(code) and code[first_word_end].isalnum():
-                first_word_end += 1
-            code = code[first_word_end:]
+    markdown: str
+    is_list: bool = False
+    # The block the placeholder stands for, None for a paragraph or list
+    block: str | None = None
+    # A paragraph markdown_to_html makes a figure in a loose list
+    is_lone_image: bool = False
 
-    # Remove closing fence marker (```)
-    code = trim_end(code)
-    if code.endswith("```"):
-        code = code[:-3]
-
-    return trim(code)
+    @property
+    def is_figure(self) -> bool:
+        """Whether it is an image, embed or attachment, not a code block or quote."""
+        return self.block is not None and not self.block.startswith(("```", _QUOTE_PREFIX.strip()))
 
 
 def _block_extractor(blocks: list[str], convert: Callable[[re.Match[str]], str]) -> Callable[[re.Match[str]], str]:
@@ -219,10 +207,26 @@ def _block_extractor(blocks: list[str], convert: Callable[[re.Match[str]], str])
 
 
 def _convert_code_block(match: re.Match[str]) -> str:
-    """Convert a code block to a fenced one."""
-    # Remove any remaining fence markers (``` at start/end)
-    code = _strip_fence_markers(html.unescape(match.group(1)))
-    return f"```\n{code}\n```"
+    """Convert a code block to a fenced one, its text unchanged (Issue #467).
+
+    The fence is longer than any backticks in the code, so no line closes it.
+    """
+    code = html.unescape(match.group(1))
+    if code and not code.endswith("\n"):
+        # The closing fence needs a line of its own
+        code += "\n"
+    longest = max((len(run) for run in _BACKTICKS_PATTERN.findall(code)), default=0)
+    fence = "`" * max(_MIN_FENCE_LENGTH, longest + 1)
+    return f"{fence}\n{code}{fence}"
+
+
+def _escape_image_attributes(match: re.Match[str]) -> str:
+    """The <img> tag with "<" and ">" in its attributes as entities.
+
+    data.body may hold them as they are, and the patterns for other tags
+    would read them as tags.
+    """
+    return "<" + match.group()[1:-1].replace("<", "&lt;").replace(">", "&gt;") + ">"
 
 
 def _split_pieces(content: str) -> list[str]:
@@ -329,15 +333,16 @@ def _convert_paragraph(match: re.Match[str]) -> str:
 
 
 def _has_content(content: str) -> bool:
-    """Whether anything but tags, spaces, tabs and newlines is in the HTML."""
-    return bool(trim(_TAG_PATTERN.sub("", content)))
+    """Whether an image or anything but tags, spaces, tabs and newlines is in the HTML."""
+    return _IMAGE_TAG_PATTERN.search(content) is not None or bool(trim(_TAG_PATTERN.sub("", content)))
 
 
 def _quote_lines(markdown: str) -> str:
     """Put the quote marker before each line; "" stays empty."""
     if not markdown:
         return ""
-    return "\n".join(trim_end(_QUOTE_PREFIX + line) for line in markdown.split("\n"))
+    # Spaces at the end of a line are kept: the line may be one of a code block
+    return "\n".join(_QUOTE_PREFIX + line if line else trim_end(_QUOTE_PREFIX) for line in markdown.split("\n"))
 
 
 def _blockquote_converter(blocks: list[str]) -> Callable[[re.Match[str]], str]:
@@ -397,31 +402,14 @@ def _convert_image_figure(match: re.Match[str], alt_first: bool = False) -> str:
     return image_to_markdown(html.unescape(alt), html.unescape(src), _caption_text(caption))
 
 
-def _linked_image_to_markdown(match: re.Match[str], caption: str) -> str:
-    """Convert the _LINKED_IMAGE of the match; caption is plain text."""
-    return image_to_markdown(
-        html.unescape(match["alt"] or ""), html.unescape(match["src"]), caption, link=html.unescape(match["href"])
-    )
-
-
 def _convert_linked_image_figure(match: re.Match[str]) -> str:
     """Convert the figure of a linked image to Markdown format."""
-    return _linked_image_to_markdown(match, _caption_text(match["caption"]))
-
-
-def _convert_linked_image_paragraph(match: re.Match[str]) -> str:
-    """Convert a paragraph of a linked image alone, whose caption is the image's title."""
-    return _linked_image_to_markdown(match, html.unescape(match["title"] or ""))
-
-
-def _sub_outside_list_items(pattern: re.Pattern[str], convert: Callable[[re.Match[str]], str], content: str) -> str:
-    """pattern.sub on the parts of the HTML outside <li>."""
-    parts: list[str] = []
-    position = 0
-    for _, start, end in _find_matching_tags(content, "li"):
-        parts += [pattern.sub(convert, content[position:start]), content[start:end]]
-        position = end
-    return "".join([*parts, pattern.sub(convert, content[position:])])
+    return image_to_markdown(
+        html.unescape(match["alt"] or ""),
+        html.unescape(match["src"]),
+        _caption_text(match["caption"]),
+        link=html.unescape(match["href"]),
+    )
 
 
 def _find_matching_tags(
@@ -494,7 +482,69 @@ def _choose_list_symbol(ordered: bool, previous: str | None) -> str:
     return other if previous == usual else usual
 
 
-def _convert_list(html_content: str, symbol: str, indent: str = "") -> str:
+def _find_lists(html_content: str) -> list[tuple[str, int, int, bool]]:
+    """The lists not inside another list, in document order: content, start, end and whether it is ordered.
+
+    _find_matching_tags counts the depth of one tag name, so it also returns
+    an <ol> inside a <ul>; that one belongs to the <ul> (Issue #467).
+    """
+    found = [(*match, False) for match in _find_matching_tags(html_content, "ul")]
+    found += [(*match, True) for match in _find_matching_tags(html_content, "ol")]
+    outermost: list[tuple[str, int, int, bool]] = []
+    for candidate in sorted(found, key=lambda match: match[1]):
+        if not outermost or candidate[1] >= outermost[-1][2]:
+            outermost.append(candidate)
+    return outermost
+
+
+def _item_pieces(li_content: str, blocks: list[str]) -> list[_ItemPiece]:
+    """The paragraphs, blocks and nested lists of a list item, in document order."""
+
+    def convert_own(content: str) -> list[_ItemPiece]:
+        pieces: list[_ItemPiece] = []
+        # note.com may store the text without a <p> (<li>text<p></p>, Issue
+        # #295), so empty paragraphs are skipped rather than taken as the text
+        for piece in _split_pieces(content):
+            if placeholder := _PLACEHOLDER_PATTERN.fullmatch(piece):
+                pieces.append(_ItemPiece(piece, block=blocks[int(placeholder.group(1))]))
+            elif markdown := _to_markdown(piece, LIST_ITEM):
+                is_lone_image = _IMAGE_TAG_PATTERN.fullmatch(trim(piece)) is not None
+                pieces.append(_ItemPiece(markdown, is_lone_image=is_lone_image))
+        return pieces
+
+    pieces: list[_ItemPiece] = []
+    # The symbol of the list right before, None after anything else
+    previous_symbol: str | None = None
+    position = 0
+    for nested, start, end, ordered in _find_lists(li_content):
+        own = convert_own(li_content[position:start])
+        if own:
+            previous_symbol = None
+        symbol = _choose_list_symbol(ordered, previous_symbol)
+        markdown = trim_end(_convert_list(nested, symbol=symbol, blocks=blocks))
+        pieces += [*own, _ItemPiece(markdown, is_list=True)]
+        if markdown:
+            previous_symbol = symbol
+        position = end
+    return pieces + convert_own(li_content[position:])
+
+
+def _join_item_pieces(pieces: list[_ItemPiece], is_tight: bool) -> str:
+    """The content of a list item; without blank lines where they can be left out, if is_tight."""
+    content = ""
+    previous: _ItemPiece | None = None
+    for piece in pieces:
+        if previous is not None and content:
+            is_code_or_quote = piece.block is not None and not piece.is_figure
+            # An attachment's line of HTML ends at a blank line only
+            can_follow = not previous.is_figure and (piece.is_list or (is_tight and is_code_or_quote))
+            content += "\n" if can_follow else "\n\n"
+        content += piece.markdown
+        previous = piece
+    return trim_end(content)
+
+
+def _convert_list(html_content: str, symbol: str, blocks: list[str]) -> str:
     """Convert list to Markdown format with nested list support.
 
     An item's later lines, paragraphs and nested lists are indented to the
@@ -502,64 +552,36 @@ def _convert_list(html_content: str, symbol: str, indent: str = "") -> str:
     4 for "10. ". Indented by 2 for every marker, an ordered item's later
     paragraphs and nested lists left the item (Issue #415).
 
+    markdown_to_html makes a paragraph of an image or embed URL alone a figure
+    in a loose list only, so a list with such a figure is written with blank
+    lines between its items, and one with a lone image that is no figure
+    without blank lines where possible (Issue #467).
+
     Args:
         html_content: HTML content of list
         symbol: The bullet of an unordered list, or the delimiter after the
             numbers of an ordered one (_choose_list_symbol)
-        indent: The indentation of the list's markers, the content column of
-            the item holding it ("" at top level)
+        blocks: The Markdown the placeholders stand for
 
     Returns:
         Markdown formatted list
     """
+    items = [_item_pieces(li_content, blocks) for li_content in _find_matching_li_tags(html_content)]
+    is_loose = any(piece.is_figure for pieces in items for piece in pieces)
+    is_tight = not is_loose and any(piece.is_lone_image for pieces in items for piece in pieces)
+
     lines: list[str] = []
-    ordered = symbol in _ORDERED_DELIMITERS
-    counter = 1
-
-    # Use proper tag matching instead of regex
-    li_contents = _find_matching_li_tags(html_content)
-
-    for li_content in li_contents:
-        nested_lists = sorted(
-            [(start, end, False) for _, start, end in _find_matching_tags(li_content, "ul")]
-            + [(start, end, True) for _, start, end in _find_matching_tags(li_content, "ol")]
-        )
-        # The item's own content is everything outside its nested lists. note.com
-        # may store it without a <p> (<li>text<p></p>, Issue #295), so empty
-        # paragraphs are skipped rather than taken as the item's text.
-        own_content = li_content
-        for start, end, _ in reversed(nested_lists):
-            own_content = own_content[:start] + own_content[end:]
-        marker = f"{counter}{symbol} " if ordered else f"{symbol} "
-        content_indent = indent + " " * len(marker)
-        pieces = [
-            piece if _PLACEHOLDER_PATTERN.fullmatch(piece) else _to_markdown(piece, LIST_ITEM)
-            for piece in _split_pieces(own_content)
-        ]
-        text = ("\n\n" + content_indent).join(piece.replace("\n", "\n" + content_indent) for piece in pieces if piece)
+    for pieces in items:
+        text = _join_item_pieces(pieces, is_tight)
+        if not text:
+            continue
+        marker = f"{len(lines) + 1}{symbol} " if symbol in _ORDERED_DELIMITERS else f"{symbol} "
         # "**" is no block on its own, but "* **" is a thematic break (Issue #331)
         if THEMATIC_BREAK_PATTERN.match(marker + html.unescape(text.partition("\n")[0])):
             text = "\\" + text
+        lines.append(marker + _LINE_START_PATTERN.sub("\n" + " " * len(marker), text))
 
-        # Add list item
-        if text:  # Only add if there's text content
-            lines.append(f"{indent}{marker}{text}")
-            if ordered:
-                counter += 1
-
-        # Process nested lists in document order. The item's own content is
-        # already written, so they are all adjacent in the Markdown.
-        previous_symbol: str | None = None
-        for start, end, nested_ordered in nested_lists:
-            nested_html = li_content[start:end]
-            inner = nested_html[nested_html.index(">") + 1 : nested_html.rindex("<")]
-            nested_symbol = _choose_list_symbol(nested_ordered, previous_symbol)
-            nested_md = trim_end(_convert_list(inner, symbol=nested_symbol, indent=content_indent))
-            lines.append(nested_md)
-            if nested_md:
-                previous_symbol = nested_symbol
-
-    return "\n".join(lines) + "\n"
+    return ("\n\n" if is_loose else "\n").join(lines) + "\n"
 
 
 def _find_matching_tag_content(html_content: str, tag_name: str) -> tuple[str, int, int] | None:
@@ -571,12 +593,16 @@ def _find_matching_tag_content(html_content: str, tag_name: str) -> tuple[str, i
     return results[0] if results else None
 
 
-def _convert_all_lists(html_content: str) -> str:
+def _convert_all_lists(html_content: str, blocks: list[str]) -> str:
     """Convert all lists in the HTML content, properly handling nesting.
 
     Each pass replaces the first top-level list (with its nested lists).
     There is no cap on the number of lists (Issue #282): a cap silently
     dropped every list after the 100th.
+
+    Args:
+        html_content: HTML with the placeholders of converted blocks
+        blocks: The Markdown the placeholders stand for
 
     Raises:
         NoteAPIError: CONVERSION_FAILED if a pass does not reduce the number
@@ -607,7 +633,7 @@ def _convert_all_lists(html_content: str) -> str:
         # lists is dropped later, which makes them adjacent (Issue #331)
         is_adjacent = not trim(_convert_outside_lists(result[previous_end:start]))
         symbol = _choose_list_symbol(ordered, previous_symbol if is_adjacent else None)
-        md = _convert_list(content, symbol=symbol) + "\n"
+        md = _convert_list(content, symbol=symbol, blocks=blocks) + "\n"
         result = result[:start] + md + result[end:]
         if md.strip():
             previous_symbol = symbol
@@ -700,6 +726,9 @@ def html_to_markdown(html_content: str) -> str:
     # Also handle <pre> without <code> tag (some note.com formats)
     result = _PRE_ONLY_PATTERN.sub(_block_extractor(blocks, _convert_code_block), result)
 
+    # 画像の属性の "<" と ">" を、ほかのタグのパターンに読まれない形にする
+    result = _IMAGE_TAG_PATTERN.sub(_escape_image_attributes, result)
+
     # 2. TOC要素を[TOC]マーカーに変換
     result = _TOC_ELEMENT_PATTERN.sub("[TOC]\n\n", result)
     result = _TOC_ELEMENT_SIMPLE_PATTERN.sub("[TOC]\n\n", result)
@@ -714,16 +743,13 @@ def html_to_markdown(html_content: str) -> str:
         _block_extractor(blocks, lambda m: _convert_image_figure(m, alt_first=True)), result
     )
     result = _LINKED_IMAGE_FIGURE_PATTERN.sub(_block_extractor(blocks, _convert_linked_image_figure), result)
-    result = _sub_outside_list_items(
-        _LINKED_IMAGE_PARAGRAPH_PATTERN, _block_extractor(blocks, _convert_linked_image_paragraph), result
-    )
     result = _BLOCKQUOTE_FIGURE_PATTERN.sub(_block_extractor(blocks, _blockquote_converter(blocks)), result)
 
     # 4. 見出し
     result = _HEADING_PATTERN.sub(_convert_heading, result)
 
     # 5. リスト（ネスト対応 - 適切なタグマッチングを使用）
-    result = _convert_all_lists(result)
+    result = _convert_all_lists(result, blocks)
 
     # 6. 水平線・インライン要素・段落（残ったHTMLタグはここで削除）
     result = _convert_outside_lists(result)
