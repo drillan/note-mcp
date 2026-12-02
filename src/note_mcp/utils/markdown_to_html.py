@@ -8,8 +8,9 @@ import uuid
 from collections.abc import Callable
 
 from markdown_it import MarkdownIt
+from markdown_it.common.utils import isStrSpace
 from markdown_it.renderer import RendererHTML
-from markdown_it.rules_block import StateBlock
+from markdown_it.rules_block import StateBlock, heading, lheading, paragraph
 from markdown_it.token import Token
 from markdown_it.utils import EnvType, OptionsDict
 
@@ -18,6 +19,7 @@ from note_mcp.api.embeds import (
     get_embed_service,
 )
 from note_mcp.utils.cjk_emphasis import tokenize_emphasis, tokenize_strikethrough
+from note_mcp.utils.whitespace import DROPPED_CLASS, trim
 
 # Block notations: a whole source line starting at column 0, matched by the
 # markdown-it block rule _block_notation (Issue #330).
@@ -46,6 +48,8 @@ _STOCK_US_URL = "https://money.note.com/us-companies/{}"
 _URL_LINE_PATTERN = re.compile(r"https?://\S+")
 # Block rules whose content a block notation line ends, as an hr line does
 _BLOCK_NOTATION_TERMINATES = ["paragraph", "reference", "blockquote", "list"]
+# The same for a heading line, as markdown-it-py registers its heading rule
+_HEADING_TERMINATES = ["paragraph", "reference", "blockquote"]
 
 # Note: <li> and <blockquote> are excluded because note.com doesn't add name/id to these tags
 _TAG_PATTERN = re.compile(
@@ -65,7 +69,8 @@ _LANGUAGE_CLASS_PATTERN = re.compile(r'<code[^>]*class="language-[^"]*"[^>]*>')
 # at block tags keeps a nested list and a leading code block outside the <p>,
 # which note.com otherwise stores broken (Issue #296).
 _LI_CONTENT_PATTERN = re.compile(
-    r"(<li[^>]*>)(?!\s*<p[\s>])((?:[^<]|<(?!/?(?:ul|ol|li|p|pre|blockquote|figure|div|table|hr|h[1-6])\b))*)",
+    rf"(<li[^>]*>)(?!{DROPPED_CLASS}*<p[\s>])"
+    r"((?:[^<]|<(?!/?(?:ul|ol|li|p|pre|blockquote|figure|div|table|hr|h[1-6])\b))*)",
     re.IGNORECASE,
 )
 # note.com keeps only h2 and h3 and drops other headings with their text
@@ -79,12 +84,18 @@ _BLOCKQUOTE_PATTERN = re.compile(
 )
 # Pattern to detect citation line: em-dash followed by space at start of line or after <br>
 # Matches: "— Text" or "<br>— Text" at the end of content
+# Any whitespace may follow the dash, the full-width space too, but only as
+# much as needed: the rest is the citation's text (Issue #454). Without the
+# lookahead a line of the dash and one full-width space would take "</p>" as its text.
 _CITATION_PATTERN = re.compile(
-    r"(?:^|<br>)(—\s+.+?)(?:</p>|$)",
+    r"(?:^|<br>)(—\s+?(?!</p>).+?)(?:</p>|$)",
     re.IGNORECASE,
 )
 # Pattern to extract URL from citation: "Text (URL)"
-_CITATION_URL_PATTERN = re.compile(r"^(.+?)\s+\((\S+)\)\s*$")
+# The whitespace before the parenthesis is the separator. When it is space or
+# tab, a full-width space before it is part of the text; the one after the
+# parenthesis follows the link (Issue #454).
+_CITATION_URL_PATTERN = re.compile(rf"^(.+?)(?:{DROPPED_CLASS}+|(?:(?!{DROPPED_CLASS})\s)+)\((\S+)\)(\s*)$")
 
 # A line break inside a paragraph, as note.com's editor sends it for Enter and
 # Shift+Enter alike (Issue #335). No newline after it: the citation pattern
@@ -214,7 +225,7 @@ def _extract_citation(blockquote_content: str) -> tuple[str, str]:
         return blockquote_content, ""
 
     citation_with_dash = match.group(1)  # "— Text" or "— Text (URL)"
-    citation_text = citation_with_dash[2:].strip()  # Remove "— " prefix
+    citation_text = trim(citation_with_dash[2:])  # Remove "— " prefix
 
     # Empty citation text
     if not citation_text:
@@ -228,9 +239,9 @@ def _extract_citation(blockquote_content: str) -> tuple[str, str]:
     # Check for URL pattern: "Text (URL)"
     url_match = _CITATION_URL_PATTERN.match(citation_text)
     if url_match:
-        text = url_match.group(1).strip()
+        text = trim(url_match.group(1))
         url = url_match.group(2)
-        figcaption_html = f'<a href="{url}">{text}</a>'
+        figcaption_html = f'<a href="{url}">{text}</a>{url_match.group(3)}'
     else:
         figcaption_html = citation_text
 
@@ -258,10 +269,10 @@ def _wrap_li_content_in_p(html: str) -> str:
         content = match.group(2)  # inline content before any block tag
 
         # An item starting with a block (e.g. a code block) gets no paragraph
-        if not content.strip():
+        if not trim(content):
             return match.group(0)
 
-        return f"{li_open}<p>{content.strip()}</p>"
+        return f"{li_open}<p>{trim(content)}</p>"
 
     return _LI_CONTENT_PATTERN.sub(wrap_content, html)
 
@@ -577,9 +588,52 @@ def _render_line_break(
     return _LINE_BREAK
 
 
+# markdown-it-py's paragraph and heading rules drop every Unicode space around
+# the text, while CommonMark drops spaces and tabs only (Issue #454). The rules
+# below run them and set the content of the inline token they pushed, the one
+# before the closing token, again from the source.
+
+
+def _paragraph(state: StateBlock, start_line: int, end_line: int, silent: bool) -> bool:
+    """markdown-it-py's paragraph rule, keeping the full-width space and others around the text."""
+    if not paragraph(state, start_line, end_line, silent):
+        return False
+    state.tokens[-2].content = trim(state.getLines(start_line, state.line, state.blkIndent, False))
+    return True
+
+
+def _setext_heading(state: StateBlock, start_line: int, end_line: int, silent: bool) -> bool:
+    """markdown-it-py's setext heading rule, keeping the full-width space and others around the text."""
+    if not lheading(state, start_line, end_line, silent):
+        return False
+    # The last line is the underline
+    state.tokens[-2].content = trim(state.getLines(start_line, state.line - 1, state.blkIndent, False))
+    return True
+
+
+def _atx_heading(state: StateBlock, start_line: int, end_line: int, silent: bool) -> bool:
+    """markdown-it-py's ATX heading rule, keeping the full-width space and others around the text."""
+    if not heading(state, start_line, end_line, silent):
+        return False
+    if silent:
+        # Nothing is pushed
+        return True
+    start = state.bMarks[start_line] + state.tShift[start_line] + len(state.tokens[-1].markup)
+    end = state.skipSpacesBack(state.eMarks[start_line], start)
+    # The closing sequence of "#", cut as the rule cuts it
+    closing = state.skipCharsStrBack(end, "#", start)
+    if closing > start and isStrSpace(state.src[closing - 1]):
+        end = closing
+    state.tokens[-2].content = trim(state.src[start:end])
+    return True
+
+
 def _create_markdown_parser() -> MarkdownIt:
     """CommonMark parser with strikethrough, line breaks as <br>, the [TOC] and alignment notations and embed lines."""
     md = MarkdownIt().enable("strikethrough")
+    md.block.ruler.at("paragraph", _paragraph)
+    md.block.ruler.at("lheading", _setext_heading)
+    md.block.ruler.at("heading", _atx_heading, {"alt": _HEADING_TERMINATES})
     # "**" and "~~" next to CJK characters and punctuation open and close (Issue #263, #169, #420)
     md.inline.ruler.at("emphasis", tokenize_emphasis)
     md.inline.ruler.at("strikethrough", tokenize_strikethrough)
@@ -608,7 +662,7 @@ def markdown_to_html(content: str) -> str:
         >>> markdown_to_html("# Hello")
         '<h2>Hello</h2>\\n'
     """
-    if not content or not content.strip():
+    if not trim(content):
         return ""
 
     # Markdown conversion, including [TOC] and text alignment (Issue #330)

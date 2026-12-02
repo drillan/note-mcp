@@ -13,6 +13,8 @@ from typing import Any
 
 import yaml
 
+from note_mcp.utils.whitespace import DROPPED_CLASS, trim
+
 
 @dataclass
 class LocalImage:
@@ -121,7 +123,7 @@ def parse_markdown_file(file_path: Path | str) -> ParsedArticle:
     local_images = _detect_local_images(body, path.parent)
 
     # Normalize body whitespace
-    body = body.strip()
+    body = trim(body)
 
     return ParsedArticle(
         title=title,
@@ -228,15 +230,18 @@ def _remove_title_heading(body: str, title: str) -> str:
     """
     # Escape special regex characters in title
     escaped_title = re.escape(title)
+    # Any whitespace in the rest of the title's line, which the title was
+    # stripped of, but not the full-width space indenting the next paragraph
+    after_title = rf"[^\S\n]*{DROPPED_CLASS}*"
 
     # Try to remove H1 first
-    h1_pattern = re.compile(rf"^#\s+{escaped_title}\s*\n?", re.MULTILINE)
+    h1_pattern = re.compile(rf"^#\s+{escaped_title}{after_title}", re.MULTILINE)
     new_body, count = h1_pattern.subn("", body, count=1)
     if count > 0:
         return new_body
 
     # Try to remove H2
-    h2_pattern = re.compile(rf"^##\s+{escaped_title}\s*\n?", re.MULTILINE)
+    h2_pattern = re.compile(rf"^##\s+{escaped_title}{after_title}", re.MULTILINE)
     new_body, count = h2_pattern.subn("", body, count=1)
     if count > 0:
         return new_body
