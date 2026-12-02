@@ -867,6 +867,105 @@ class TestOrderedListContinuationIndent:
         assert _structure(markdown_to_html(markdown)) == _structure(html)
 
 
+_GITHUB_URL = "https://github.com/drillan/note-mcp"
+
+
+class TestInlineElementsInListItem:
+    """Issue #422: bold, italic, links, strikethrough and inline code in a list item keep their Markdown.
+
+    The item's tags used to be stripped before inline elements were
+    converted, so only their text was left and a link lost its URL.
+    _structure drops href, so the Markdown is checked for the URL.
+    """
+
+    @pytest.mark.parametrize(
+        ("html", "markdown"),
+        [
+            pytest.param(
+                f"<ul {_attrs(1)}><li><p {_attrs(2)}><strong>a</strong> b<br><em>c</em></p></li></ul>",
+                "- **a** b\n  *c*",
+                id="bold-italic-br",
+            ),
+            pytest.param(
+                f'<ol {_attrs(1)}><li><p {_attrs(2)}><a href="{_GITHUB_URL}">x</a>'
+                " と <s>y</s> と <code>z</code></p></li></ol>",
+                f"1. [x]({_GITHUB_URL}) と ~~y~~ と `z`",
+                id="ordered-link-strike-code",
+            ),
+            pytest.param(
+                f"<ul {_attrs(1)}><li><p {_attrs(2)}>a</p>"
+                f"<ol {_attrs(3)}><li><p {_attrs(4)}><strong>b</strong> と <em>c</em></p></li></ol></li></ul>",
+                "- a\n  1. **b** と *c*",
+                id="nested",
+            ),
+            pytest.param(
+                f"<ol {_attrs(1)}><li><p {_attrs(2)}>a</p><p {_attrs(3)}><em>b</em> と <code>c</code></p></li></ol>",
+                "1. a\n\n   *b* と `c`",
+                id="second-paragraph",
+            ),
+            pytest.param(
+                f"<ul {_attrs(1)}><li><p {_attrs(2)}><strong>a</strong></p>"
+                f'<pre {_attrs(3)} class="codeBlock"><code>code\n</code></pre></li></ul>',
+                "- **a**\n\n  ```\n  code\n  ```",
+                id="with-code-block",
+            ),
+            pytest.param(
+                f"<ul {_attrs(1)}><li><p {_attrs(2)}><strong>｜重要《じゅうよう》</strong>な情報</p></li></ul>",
+                "- **｜重要《じゅうよう》**な情報",
+                id="ruby-in-bold",
+            ),
+            pytest.param(
+                f"<ul {_attrs(1)}><li><p {_attrs(2)}>あ<strong>「掴んだ」</strong>い</p></li>"
+                f"<li><p {_attrs(3)}>あ<s>「掴んだ」</s>い</p></li></ul>",
+                "- あ**「掴んだ」**い\n- あ~~「掴んだ」~~い",
+                id="cjk-emphasis",
+            ),
+        ],
+    )
+    def test_round_trip(self, html: str, markdown: str) -> None:
+        assert html_to_markdown(html) == markdown
+        assert _structure(markdown_to_html(markdown)) == _structure(html)
+
+    @pytest.mark.parametrize(
+        ("html", "markdown"),
+        [
+            pytest.param(
+                f"<ul {_attrs(1)}><li><p {_attrs(2)}>a<br><strong>- b</strong></p></li></ul>",
+                "- a\n  **- b**",
+                id="bold-hyphen-after-br",
+            ),
+            pytest.param(
+                f"<ul {_attrs(1)}><li><p {_attrs(2)}><strong>1. a</strong></p></li></ul>",
+                "- **1. a**",
+                id="bold-ordered-marker",
+            ),
+            pytest.param(
+                f"<ol {_attrs(1)}><li><p {_attrs(2)}><code>&gt; a</code></p></li></ol>",
+                "1. `> a`",
+                id="code-quote-marker",
+            ),
+        ],
+    )
+    def test_marker_inside_inline_element_is_not_escaped(self, html: str, markdown: str) -> None:
+        assert html_to_markdown(html) == markdown
+        assert _structure(markdown_to_html(markdown)) == _structure(html)
+
+    def test_marker_after_inline_element_is_escaped(self) -> None:
+        # The line still starts with a block marker once its tags are gone
+        html = f"<ul {_attrs(1)}><li><p {_attrs(2)}>a<br>- <strong>b</strong></p></li></ul>"
+
+        markdown = html_to_markdown(html)
+
+        assert markdown == "- a\n  \\- **b**"
+        assert _structure(markdown_to_html(markdown)) == _structure(html)
+
+    @pytest.mark.parametrize("tag", ["del", "strike"])
+    def test_other_strikethrough_tags_become_tildes(self, tag: str) -> None:
+        html = f"<ul {_attrs(1)}><li><p {_attrs(2)}>a<{tag}>b</{tag}>c</p></li></ul>"
+
+        assert html_to_markdown(html) == "- a~~b~~c"
+
+
 class TestAlignedLineBreak:
     """Issue #415: <br> inside an aligned paragraph is kept as HTML, since the notation is one line."""
 
