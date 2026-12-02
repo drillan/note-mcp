@@ -24,6 +24,7 @@ from tests.e2e.helpers import (
     PreviewValidator,
     delete_draft_with_retry,
     extract_article_key,
+    get_article_html,
     preview_page_context,
 )
 from tests.e2e.helpers.titles import e2e_title
@@ -99,7 +100,7 @@ Some section content.
 def md_with_toc(tmp_path: Path) -> MarkdownFile:
     """[TOC]プレースホルダー付きMarkdownファイルを作成。
 
-    [TOC]を含む記事はブラウザ経由で作成される。
+    [TOC]は目次の要素に変換され、下書きはAPIで作成される。
     """
     title = e2e_title("TOC Article")
     content = (
@@ -301,27 +302,35 @@ class TestCreateFromFile:
         real_session: Session,
         md_with_h1_only: MarkdownFile,
     ) -> None:
-        """H1タイトルのみのファイルから記事を作成できる。"""
+        """H1タイトルのみのファイルから記事を作成でき、保存された本文にH1が残らない。"""
         # Act
         result = await note_create_from_file(
             file_path=str(md_with_h1_only.path),
         )
 
-        # Assert
-        assert "下書きを作成しました" in result
-        assert md_with_h1_only.title in result
-        assert "記事ID:" in result
-
-        # Cleanup (Issue #200)
+        # Extract key before assertions for cleanup
         article_key = extract_article_key(result)
-        await delete_draft_with_retry(real_session, article_key)
+        try:
+            # Assert
+            assert "下書きを作成しました" in result
+            assert md_with_h1_only.title in result
+            assert "記事ID:" in result
+
+            # The H1 became the title and only the rest is in the saved body (Issue #396)
+            article_html = await get_article_html(article_key)
+            assert md_with_h1_only.title not in article_html
+            assert "This is the body content from H1 test." in article_html
+            assert "Section 1" in article_html
+            assert "Some section content." in article_html
+        finally:
+            await delete_draft_with_retry(real_session, article_key)
 
     async def test_create_from_toc_file(
         self,
         real_session: Session,
         md_with_toc: MarkdownFile,
     ) -> None:
-        """[TOC]付きファイルから記事を作成できる（ブラウザ経由）。
+        """[TOC]付きファイルからAPIで記事を作成できる。
 
         プレビューページで目次HTMLが正しく生成されることを検証。
         """
@@ -530,8 +539,13 @@ No headings here at all.
             file_path=str(md_file),
         )
 
-        # Assert
-        assert "ファイル解析エラー" in result or "タイトル" in result
+        try:
+            # Assert: the success output also contains "タイトル" (Issue #396)
+            assert result.startswith("ファイル解析エラー: タイトルが見つかりません")
+        finally:
+            # A draft exists only when the tool wrongly accepted the file
+            if "下書きを作成しました" in result:
+                await delete_draft_with_retry(real_session, extract_article_key(result))
 
     async def test_missing_local_image(
         self,

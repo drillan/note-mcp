@@ -88,17 +88,17 @@ class TestAuthenticationFlow:
         """ユーザー名設定が保存される."""
         # Arrange: Use a test username
         test_username = "test_user_e2e"
-        original_username = real_session.username
 
-        # Act
-        result = await note_set_username(test_username)
+        try:
+            # Act
+            result = await note_set_username(test_username)
 
-        # Assert
-        assert "設定" in result
-        assert test_username in result
-
-        # Cleanup: Restore original username
-        await note_set_username(original_username)
+            # Assert
+            assert "設定" in result
+            assert test_username in result
+        finally:
+            # Not note_set_username: it overwrites user_id too, and returns its errors as text
+            SessionManager().save(real_session)
 
     async def test_set_username_invalid(
         self,
@@ -123,15 +123,16 @@ class TestAuthenticationFlow:
         session_manager = SessionManager()
         assert session_manager.has_session()
 
-        # Act
-        result = await note_logout()
+        try:
+            # Act
+            result = await note_logout()
 
-        # Assert
-        assert "ログアウト" in result
-        assert not session_manager.has_session()
-
-        # Cleanup: Restore session for other tests
-        session_manager.save(real_session)
+            # Assert
+            assert "ログアウト" in result
+            assert not session_manager.has_session()
+        finally:
+            # Restore session for other tests, also when a check fails (Issue #428)
+            session_manager.save(real_session)
 
 
 class TestArticleCRUD:
@@ -157,8 +158,8 @@ class TestArticleCRUD:
         result = await note_list_articles(status="draft")
 
         # Assert
-        # Should either show drafts or indicate no drafts found
-        assert isinstance(result, str)
+        # The tool returns errors as text too, so only its two success outputs pass (Issue #428)
+        assert result.startswith("記事一覧（") or result == "記事が見つかりませんでした。"
 
     async def test_create_draft(
         self,

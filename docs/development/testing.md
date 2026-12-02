@@ -169,7 +169,7 @@ CI では e2e を走らせないので、`NOTE_USERNAME` と `NOTE_PASSWORD` も
 DevSessionError: 開発用アカウント（<ユーザー名>）のセッションを取れませんでした: RECAPTCHA_DETECTED: reCAPTCHAが検出されました。…
 ```
 
-この場合は、[開発用アカウントのセッションの作成](#dev-account-session)の手順でセッションを作り直してください（保存済みのセッションがあれば `note_logout` が先）。エラーメッセージは `NOTE_USERNAME` と `NOTE_PASSWORD` を外して `scripts/run_e2e_dev.sh` を走らせ直すよう案内しますが、セッションのファイルが無いと、スクリプトはブラウザを開く前に終了コード 2 で止まります。`login_with_browser` を直接呼んでもセッションは保存されません。`LoginError` のエラーコードは[認証ガイド](../guide/authentication.md#loginerror-exception)にあります。
+この場合は、エラーメッセージの案内どおり、[開発用アカウントのセッションの作成](#dev-account-session)の手順でセッションを作り直してください（保存済みのセッションがあれば `note_logout` が先）。セッションのファイルが無いまま `scripts/run_e2e_dev.sh` を走らせ直しても、スクリプトはブラウザを開く前に終了コード 2 で止まります。`login_with_browser` を直接呼んでもセッションは保存されません。`LoginError` のエラーコードは[認証ガイド](../guide/authentication.md#loginerror-exception)にあります。
 
 プレビュー HTML の取得（`preview_html` fixture）が `NoteAPIError` で失敗したときも、そのテストはエラーになります。
 
@@ -408,7 +408,7 @@ tools = await mcp.list_tools()
 | クラス | テストケース | 検証内容 |
 |---|---|---|
 | `TestCreateFromFile` | `test_create_from_frontmatter_file` | YAML フロントマターの `title` を題にして下書きを作る。返す文字列に題・記事 ID・記事キーがある |
-| | `test_create_from_h1_only_file` | H1 を題にして下書きを作る。返す文字列に題と記事 ID がある |
+| | `test_create_from_h1_only_file` | H1 を題にして下書きを作る。返す文字列に題と記事 ID があり、note.com に保存された本文の HTML に題が無く、残りの本文がある |
 | | `test_create_from_toc_file` | `[TOC]` を含むファイル。プレビューに目次がある |
 | | `test_create_from_math_file` | `$${...}$$` の数式を含むファイル。プレビューに KaTeX の要素があり、`E = mc` を含む数式がある |
 | | `test_create_with_local_image_upload` | ローカル画像 1 枚を `upload_images=True` でアップロード。返す文字列に `アップロードした画像: 1件` があり、プレビューに画像が 1 枚以上あって、`src` が `assets.st-note.com` を含む |
@@ -416,7 +416,7 @@ tools = await mcp.list_tools()
 | | `test_create_from_toc_and_image_file` | `[TOC]` と画像 1 枚を含むファイル。目次と画像の両方を、上の 2 つのテストと同じように確かめる |
 | | `test_create_with_eyecatch_image` | フロントマターの `eyecatch` にローカル画像。返す文字列に `アイキャッチ画像: アップロード完了` がある |
 | `TestCreateFromFileErrors` | `test_file_not_found` | 存在しないパス。返す文字列に `ファイルが見つかりません` がある |
-| | `test_file_without_title` | フロントマターにも H1 にも題が無いファイル。返す文字列に `ファイル解析エラー` か `タイトル` がある |
+| | `test_file_without_title` | フロントマターにも H1 にも題が無いファイル。返す文字列が `ファイル解析エラー: タイトルが見つかりません` で始まる |
 | | `test_missing_local_image` | 存在しない画像を参照し、`upload_images=True` で。下書きは作られ、返す文字列に `画像アップロード失敗` か `ファイルが見つかりません` がある |
 | `TestCreateFromFileNotAuthenticated` | `test_not_authenticated` | セッションを消した状態で呼ぶ。返す文字列に `ログイン` がある。終わると元のセッションを保存し直す |
 

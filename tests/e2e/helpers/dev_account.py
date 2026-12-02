@@ -99,10 +99,9 @@ async def login_dev_session(
 
 def _login_guidance(dev_user: str) -> str:
     return (
-        f"NOTE_USERNAME と NOTE_PASSWORD を外して `{DEV_USER_ENV}={dev_user} scripts/run_e2e_dev.sh "
-        "<開発用のデータディレクトリ>` を走らせ直し、開いたブラウザで "
-        f"{dev_user} にログインしてください（{LOGIN_TIMEOUT_SECONDS} 秒以内）。"
-        "持ち主を確かめてから、データディレクトリにセッションを保存します"
+        "docs/development/testing.md の「開発用アカウントのセッションの作成」の手順で、"
+        f"開発用の MCP サーバーの note_login から {dev_user} にログインし、セッションを作り直してください"
+        "（保存済みのセッションがあれば、先に note_logout で削除します）"
     )
 
 

@@ -143,7 +143,7 @@ SIGTERM と SIGINT は lifespan を通さずに扱います。`main()`（`__main
 - 閉じる処理が止まっても 2 回目の信号で終わります。ただし HTTP では、uvicorn の `serve()` が終わって元の処理に戻ったあとの 2 回目の信号は捨てられるので、効きません
 - HTTP では uvicorn も信号で停止し、lifespan の終わりと信号のタスクの両方が閉じる処理を呼びます。`BrowserManager.close()` と `CaptureSessionManager.close()` はロックの中で参照を捨ててから閉じるので、後から呼ばれた方は何もしません
 - Windows では信号を受けるタスクを置きません。ほかのプロセスからの終了は `TerminateProcess` で捕まえられず、asyncio のループも信号の処理を入れられないためです
-- `fastmcp run note_mcp.server:mcp` で起動したときは `main()` を通らないので、信号では閉じません
+- `fastmcp run src/note_mcp/server.py:mcp` で起動したときは `main()` を通らないので、信号では閉じません
 
 閉じる処理は `utils/cleanup.py` の `close_all` で順に実行します。途中で失敗しても残りを閉じ、最初の失敗を送出し、2 つ目以降はその例外の note に足します。サーバー自体が例外で止まったときは、その例外を送出し、閉じる処理の失敗はすべてその例外の note に足します。
 
