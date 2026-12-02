@@ -13,7 +13,6 @@ import os
 import re
 import socket
 import subprocess
-import sys
 import tempfile
 import time
 from dataclasses import dataclass, field
@@ -34,7 +33,6 @@ logger = logging.getLogger(__name__)
 # Timeout constants (Article 6: named constants for all timeouts)
 PROXY_STOP_TIMEOUT_SEC: int = 5  # Timeout for stopping proxy process
 PAGE_CLOSE_WAIT_TIMEOUT_MS: int = 0  # Immediate timeout for page close check
-MITMDUMP_READ_TIMEOUT_SEC: int = 30  # Timeout for reading mitmdump output
 PAGE_NAVIGATION_TIMEOUT_MS: int = 30000  # Timeout for page navigation
 PROXY_START_TIMEOUT_SEC: float = 8.0  # Time mitmdump has to accept connections after it is started
 PROXY_START_POLL_INTERVAL_SEC: float = 0.5  # Wait between checks while mitmdump starts
@@ -47,14 +45,10 @@ APP_DATA_DIR_ENV: str = "APP_DATA_DIR"
 # Loopback only: on every interface, other machines on the LAN could use the proxy (Issue #405)
 PROXY_HOST: str = "127.0.0.1"
 
-# Environment variable and value giving `mitmdump -r` a terminal so wide that it never cuts a URL
-# (with flow_detail=1 it cuts at max(width - 25, 50) characters)
-TERMINAL_WIDTH_ENV: str = "COLUMNS"
-UNCUT_TERMINAL_WIDTH: int = sys.maxsize
-
-# The part of a request line mitmdump prints after the client's address: "GET https://note.com/ HTTP/2.0".
-# The version is left out for HTTP/1, and the URL may contain spaces
-_REQUEST_PART = re.compile(r"(\S+) (.+?)(?: HTTP/\S+)?")
+# The HTTP methods get_traffic lists
+TRAFFIC_METHODS: frozenset[str] = frozenset({"GET", "POST", "PUT", "DELETE", "PATCH"})
+# The status get_traffic gives a request that ended in an error without a response
+NO_RESPONSE_STATUS: int = 0
 
 
 def require_file_session() -> None:
@@ -555,18 +549,24 @@ class CaptureSession:
     # =========================================================================
 
     def get_traffic(self, pattern: str | None = None) -> list[dict[str, Any]]:
-        """Get captured traffic as list of request/response pairs.
+        """Get captured traffic, one entry per HTTP flow with a response or an error.
+
+        The file is read with mitmproxy's FlowReader, not through mitmdump's
+        output, where a response line and an error line look alike (Issue #444).
 
         Args:
             pattern: Optional regex pattern to filter URLs, searched in the whole URL
 
         Returns:
-            List of traffic entries with method, url (never cut), status, etc.
+            List of traffic entries with method, url (never cut) and status (the
+            response's status code, or NO_RESPONSE_STATUS without a response).
+            Only the methods of TRAFFIC_METHODS are included.
             Empty only when the capture holds no matching traffic.
 
         Raises:
             RuntimeError: If the session is not started, the capture file is
-                missing, or mitmdump fails or times out reading it
+                missing or cannot be read to its end, a URL is not valid UTF-8,
+                or mitmproxy is not installed
         """
         flow_file = self.proxy.output_file
         if not flow_file:
@@ -575,77 +575,41 @@ class CaptureSession:
             # ProxyManager.start creates the file, so a started session always has one
             raise RuntimeError(f"Capture file not found: {flow_file}")
 
+        # Not at the top of the module: mitmproxy is in the dev group, and server.py always imports this module
         try:
-            # Read mitmproxy flow file using mitmdump
-            # Note: flow_detail=1 produces concise output, flow_detail=0 produces nothing
-            result = subprocess.run(
-                [
-                    "uv",
-                    "run",
-                    "mitmdump",
-                    "-r",
-                    str(flow_file),
-                    "-n",  # No upstream connection
-                    "--set",
-                    "flow_detail=1",
-                ],
-                capture_output=True,
-                text=True,
-                timeout=MITMDUMP_READ_TIMEOUT_SEC,
-                # Not flow_detail=2, which prints whole URLs but also headers, whose lines can look like a flow's
-                env={**os.environ, TERMINAL_WIDTH_ENV: str(UNCUT_TERMINAL_WIDTH)},
-            )
-        except subprocess.TimeoutExpired as e:
-            msg = f"mitmdump timed out after {MITMDUMP_READ_TIMEOUT_SEC} seconds reading {flow_file}"
-            raise RuntimeError(msg) from e
-        if result.returncode != 0:
-            raise RuntimeError(
-                f"mitmdump failed reading {flow_file} (exit code {result.returncode}): {result.stderr.strip()}"
-            )
+            from mitmproxy import http
+            from mitmproxy import io as mio
+        except ImportError as e:
+            raise RuntimeError("mitmproxy is not installed. Run: uv sync --group dev") from e
+
+        try:
+            with flow_file.open("rb") as f:
+                flows = list(mio.FlowReader(f).stream())
+        except Exception as e:
+            # Not only FlowReadException and OSError: for some broken flows FlowReader lets
+            # KeyError, AssertionError or AttributeError through
+            raise RuntimeError(f"Failed reading {flow_file}: {type(e).__name__}: {e}") from e
 
         traffic: list[dict[str, Any]] = []
-        # Parse output lines
-        # Format with flow_detail=1:
-        # "127.0.0.1:49898: GET https://note.com/ HTTP/2.0"
-        # "     << HTTP/2.0 200 OK 38.5k"
-        current_entry: dict[str, Any] | None = None
-        for line in result.stdout.strip().split("\n"):
-            if not line:
+        for flow in flows:
+            if not isinstance(flow, http.HTTPFlow) or flow.request.method not in TRAFFIC_METHODS:
+                continue
+            if flow.response is not None:
+                status = flow.response.status_code
+            elif flow.error is not None:
+                status = NO_RESPONSE_STATUS
+            else:
                 continue
 
-            # Request line: contains method and URL
-            methods = [": GET ", ": POST ", ": PUT ", ": DELETE ", ": PATCH "]
-            if any(m in line for m in methods):
-                # Parse request line
-                parts = line.split(": ", 1)
-                if len(parts) >= 2:
-                    request_match = _REQUEST_PART.fullmatch(parts[1])
-                    if request_match:
-                        method, url = request_match.groups()
-
-                        # Apply pattern filter
-                        if pattern and not re.search(pattern, url):
-                            current_entry = None
-                            continue
-
-                        current_entry = {
-                            "method": method,
-                            "url": url,
-                            "status": 0,
-                        }
-
-            # Response line: contains status code
-            elif line.strip().startswith("<<") and current_entry:
-                # Parse response status
-                # Format: "<< HTTP/2.0 200 OK 38.5k" or "<< 200 OK 105b"
-                resp_parts = line.strip().split()
-                for part in resp_parts:
-                    if part.isdigit():
-                        current_entry["status"] = int(part)
-                        break
-
-                traffic.append(current_entry)
-                current_entry = None
+            url = flow.request.url
+            try:
+                url.encode()
+            except UnicodeEncodeError as e:
+                # Neither the MCP response nor the exported JSON could hold it
+                raise RuntimeError(f"A URL in {flow_file} is not valid UTF-8: {url!r}") from e
+            if pattern and not re.search(pattern, url):
+                continue
+            traffic.append({"method": flow.request.method, "url": url, "status": status})
 
         return traffic
 
