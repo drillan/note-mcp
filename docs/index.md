@@ -25,6 +25,7 @@ guide/authentication
 guide/articles
 guide/images
 guide/browser
+guide/http
 ```
 
 ```{toctree}

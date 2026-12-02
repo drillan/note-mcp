@@ -1,4 +1,7 @@
-"""SIGTERM and SIGINT close the browser and the capture session before the server exits (Issue #363, #369).
+"""main() in a child process: closing on signals, the HTTP Host/Origin check and --investigator.
+
+SIGTERM and SIGINT close the browser and the capture session before the server
+exits (Issue #363, #369); the HTTP server checks Host and Origin (Issue #309).
 
 The server runs in a child process (tests/integration/sigterm_server.py) whose
 close steps only write to a marker file; no browser or mitmdump is started and
@@ -7,6 +10,8 @@ no tool is called.
 
 from __future__ import annotations
 
+import http.client
+import json
 import os
 import queue
 import signal
@@ -16,6 +21,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Generator
+from http import HTTPStatus
 from pathlib import Path
 from typing import IO
 from unittest.mock import AsyncMock, MagicMock
@@ -48,6 +54,11 @@ STARTUP_TIMEOUT_SEC = 30.0
 EXIT_TIMEOUT_SEC = 15.0
 MARKER_POLL_INTERVAL_SEC = 0.1
 LOOPBACK_HOST = "127.0.0.1"
+# Logged by uvicorn once the port accepts connections
+LISTENING_LOG = "Uvicorn running on"
+MCP_PATH = "/mcp"
+FOREIGN_HOST = "evil.example.com"
+LAN_HOST = "mymachine.local"
 # How long the server must keep running after the first signal while closing hangs
 STILL_CLOSING_SEC = 2.0
 # Answered over stdout once the server has read the request line from stdin
@@ -261,6 +272,71 @@ class TestSignals:
 
         assert server.wait() == 0
         assert _marker_lines(marker) == [CLOSING_LINE, CLOSED_LINE]
+
+
+def _post_initialize(port: int, headers: dict[str, str]) -> int:
+    """Send initialize to the server on 127.0.0.1 and return the HTTP status.
+
+    http.client instead of httpx2, which tests.isolation blocks.
+    """
+    connection = http.client.HTTPConnection(LOOPBACK_HOST, port, timeout=STARTUP_TIMEOUT_SEC)
+    try:
+        connection.request(
+            "POST",
+            MCP_PATH,
+            body=INITIALIZE_REQUEST.model_dump_json(by_alias=True, exclude_none=True),
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "application/json, text/event-stream",
+                **headers,
+            },
+        )
+        return connection.getresponse().status
+    finally:
+        connection.close()
+
+
+class TestHttpHostOriginCheck:
+    """The HTTP server rejects requests a web page could send through DNS rebinding (Issue #309)."""
+
+    @pytest.fixture
+    def port(self) -> int:
+        return _free_port()
+
+    @pytest.fixture
+    def start_http_server(self, start_server: StartServer, port: int) -> Callable[[], None]:
+        def start() -> None:
+            server = start_server(CLOSE_MODE, ["--http", "--host", LOOPBACK_HOST, "--port", str(port)])
+            server.wait_for_log(LISTENING_LOG)
+
+        return start
+
+    @pytest.mark.parametrize("host", [LOOPBACK_HOST, "localhost"])
+    def test_loopback_host_is_accepted(self, start_http_server: Callable[[], None], port: int, host: str) -> None:
+        start_http_server()
+
+        assert _post_initialize(port, {"Host": f"{host}:{port}"}) == HTTPStatus.OK
+
+    def test_foreign_host_is_rejected(self, start_http_server: Callable[[], None], port: int) -> None:
+        start_http_server()
+
+        assert _post_initialize(port, {"Host": FOREIGN_HOST}) == HTTPStatus.MISDIRECTED_REQUEST
+
+    def test_foreign_origin_is_rejected(self, start_http_server: Callable[[], None], port: int) -> None:
+        start_http_server()
+
+        status = _post_initialize(port, {"Host": f"{LOOPBACK_HOST}:{port}", "Origin": f"http://{FOREIGN_HOST}"})
+
+        assert status == HTTPStatus.FORBIDDEN
+
+    def test_host_in_fastmcp_setting_is_accepted(
+        self, start_http_server: Callable[[], None], port: int, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("FASTMCP_HTTP_ALLOWED_HOSTS", json.dumps([LAN_HOST]))
+        start_http_server()
+
+        assert _post_initialize(port, {"Host": f"{LAN_HOST}:{port}"}) == HTTPStatus.OK
+        assert _post_initialize(port, {"Host": FOREIGN_HOST}) == HTTPStatus.MISDIRECTED_REQUEST
 
 
 class TestConcurrentClose:
