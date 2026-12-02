@@ -360,7 +360,7 @@ base64エンコードされたPNG画像データを返します。
 
 **戻り値**
 
-リクエストごとに `method`・`url`・`status`（応答のステータスコード）を返します。
+1 つの HTTP のフロー（リクエストとその応答）を 1 件として、`method`・`url`・`status`（応答のステータスコード）を返します。応答が無くエラーだけが記録されたフローの `status` は 0 です。応答とエラーの両方があるフローも 1 件で、`status` は応答のステータスコードです。
 
 ```json
 [
@@ -382,11 +382,18 @@ base64エンコードされたPNG画像データを返します。
 ]
 ```
 
-`url` は切らずに全部返し、`pattern` は URL 全体から探します（大文字・小文字を区別します）。端末の幅や環境変数 `COLUMNS` によって結果は変わりません。対象のメソッドは GET・POST・PUT・DELETE・PATCH です。応答もエラーも記録されていないリクエストは含みません。
+`url` は切らずに全部返し、`pattern` は URL 全体から探します（大文字・小文字を区別します）。対象のメソッドは GET・POST・PUT・DELETE・PATCH です。応答もエラーも記録されていないリクエストは含みません。ファイルは mitmdump を起動せずに mitmproxy の Python API で読むので、端末の幅や mitmdump の設定ファイル `~/.mitmproxy/config.yaml` によって結果は変わりません。
 
 キャプチャの途中でも呼べます。ファイルの末尾のフローが書きかけのときは、途中までの一覧ではなくエラーを返すので、もう一度呼んでください。
 
-キャプチャしたトラフィックが無いときは `[]` を返します。キャプチャのファイルが無い、mitmdump がファイルを読めずに 0 以外の終了コードで終わった、読み込みが 30 秒で終わらなかった、のどれかのときは、空のリストではなく `Error: <内容>` を返します（例: `Error: mitmdump failed reading <ファイル> (exit code <終了コード>): <mitmdump の stderr>`）。`investigator_analyze`・`investigator_export` も同じエラーを返します。
+キャプチャしたトラフィックが無いときは `[]` を返します。次のどれかのときは、空のリストや途中までの一覧ではなく `Error: <内容>` を返します。
+
+- キャプチャのファイルが無い（`Error: Capture file not found: <ファイル>`）
+- ファイルを開けない、または途中で壊れている（`Error: Failed reading <ファイル>: <例外の型>: <理由>`）
+- URL に UTF-8 として読めないバイトがある（`Error: A URL in <ファイル> is not valid UTF-8: <URL>`）
+- mitmproxy がインストールされていない（`Error: mitmproxy is not installed. Run: uv sync --group dev`）
+
+`investigator_analyze`・`investigator_export` も同じエラーを返します。
 
 ---
 

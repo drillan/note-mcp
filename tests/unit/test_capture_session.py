@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 from collections.abc import Generator
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
+from mitmproxy import http
+from mitmproxy.exceptions import FlowReadException
+from mitmproxy.test import tflow
 from playwright.async_api import Error as PlaywrightError
 
 from note_mcp.auth.session import KeyringError
 from note_mcp.investigator.core import (
-    MITMDUMP_READ_TIMEOUT_SEC,
     PROXY_HOST,
     PROXY_START_POLL_INTERVAL_SEC,
     PROXY_START_TIMEOUT_SEC,
@@ -23,18 +26,7 @@ from note_mcp.investigator.core import (
 )
 from note_mcp.investigator.filters import domain_filter_expression
 from note_mcp.models import ErrorCode, NoteAPIError, Session
-from tests.mitmdump import SET_FLAG, proxy_start_command, set_option_names
-
-# mitmdump -r ... --set flow_detail=1 output in the format the parser documents
-# (core.py comments); not recorded from a real mitmdump run
-MITMDUMP_OUTPUT = (
-    "127.0.0.1:49898: GET https://note.com/api/v3/notes/n7379c02632c9 HTTP/2.0\n"
-    "     << HTTP/2.0 200 OK 38.5k\n"
-    "127.0.0.1:49898: POST https://note.com/api/v1/text_notes HTTP/2.0\n"
-    "     << HTTP/2.0 201 Created 1.2k\n"
-    "127.0.0.1:49898: GET https://note.com/api/v3/notes/n7379c02632c9 HTTP/2.0\n"
-    "     << HTTP/2.0 200 OK 38.5k\n"
-)
+from tests.mitmdump import SET_FLAG, proxy_start_command, save_flows, set_option_names
 
 
 def _session(expires_at: int | None = None) -> Session:
@@ -328,23 +320,41 @@ class TestStartWithFailedRestore:
         assert exc_info.value is error
 
 
+def _note_flow(method: str, path: str, status: int) -> http.HTTPFlow:
+    flow = tflow.tflow(resp=http.Response.make(status))
+    flow.request.scheme = "https"
+    flow.request.host = "note.com"
+    flow.request.port = 443
+    flow.request.method = method
+    flow.request.path = path
+    return flow
+
+
 @pytest.fixture
-def flow_file(tmp_path: Path) -> Path:
+def started(tmp_path: Path) -> CaptureSession:
+    """CaptureSession whose capture file holds three flows built with mitmproxy's test helpers."""
     path = tmp_path / "capture.flow"
-    path.write_bytes(b"")
-    return path
-
-
-@pytest.fixture
-def started(flow_file: Path) -> CaptureSession:
-    """CaptureSession whose proxy has written flow_file."""
+    save_flows(
+        path,
+        [
+            _note_flow("GET", "/api/v3/notes/n7379c02632c9", 200),
+            _note_flow("POST", "/api/v1/text_notes", 201),
+            _note_flow("GET", "/api/v3/notes/n7379c02632c9", 200),
+        ],
+    )
     session = CaptureSession()
-    session.proxy.output_file = flow_file
+    session.proxy.output_file = path
     return session
 
 
-def _completed(returncode: int, stdout: str = "", stderr: str = "") -> subprocess.CompletedProcess[str]:
-    return subprocess.CompletedProcess(args=["mitmdump"], returncode=returncode, stdout=stdout, stderr=stderr)
+@pytest.fixture
+def broken(tmp_path: Path) -> CaptureSession:
+    """CaptureSession whose capture file is not one mitmproxy can read."""
+    path = tmp_path / "broken.flow"
+    path.write_bytes(b"not a flow")
+    session = CaptureSession()
+    session.proxy.output_file = path
+    return session
 
 
 class TestGetTraffic:
@@ -362,65 +372,46 @@ class TestGetTraffic:
         with pytest.raises(RuntimeError, match=str(missing)):
             session.get_traffic()
 
-    def test_mitmdump_failure_raises_with_exit_code_and_stderr(self, started: CaptureSession) -> None:
-        with (
-            patch("note_mcp.investigator.core.subprocess.run", return_value=_completed(1, stderr="bad flow file")),
-            pytest.raises(RuntimeError) as exc_info,
-        ):
+    def test_broken_file_raises_with_path_and_cause(self, broken: CaptureSession) -> None:
+        with pytest.raises(RuntimeError) as exc_info:
+            broken.get_traffic()
+
+        assert str(exc_info.value).startswith(f"Failed reading {broken.proxy.output_file}: FlowReadException: ")
+        assert isinstance(exc_info.value.__cause__, FlowReadException)
+
+    def test_missing_mitmproxy_raises(self, monkeypatch: pytest.MonkeyPatch, started: CaptureSession) -> None:
+        monkeypatch.setitem(sys.modules, "mitmproxy", None)
+
+        with pytest.raises(RuntimeError, match="^mitmproxy is not installed"):
             started.get_traffic()
 
-        assert "1" in str(exc_info.value)
-        assert "bad flow file" in str(exc_info.value)
+    def test_empty_file_is_no_traffic(self, tmp_path: Path) -> None:
+        session = CaptureSession()
+        session.proxy.output_file = tmp_path / "empty.flow"
+        session.proxy.output_file.write_bytes(b"")
 
-    def test_timeout_raises(self, started: CaptureSession) -> None:
-        timeout = subprocess.TimeoutExpired(cmd=["mitmdump"], timeout=MITMDUMP_READ_TIMEOUT_SEC)
-
-        with (
-            patch("note_mcp.investigator.core.subprocess.run", side_effect=timeout),
-            pytest.raises(RuntimeError, match=f"{MITMDUMP_READ_TIMEOUT_SEC}") as exc_info,
-        ):
-            started.get_traffic()
-
-        assert exc_info.value.__cause__ is timeout
-
-    def test_missing_uv_is_raised(self, started: CaptureSession) -> None:
-        with (
-            patch("note_mcp.investigator.core.subprocess.run", side_effect=FileNotFoundError("uv")),
-            pytest.raises(FileNotFoundError),
-        ):
-            started.get_traffic()
-
-    def test_empty_output_is_no_traffic(self, started: CaptureSession) -> None:
-        with patch("note_mcp.investigator.core.subprocess.run", return_value=_completed(0)):
-            assert started.get_traffic() == []
+        assert session.get_traffic() == []
 
     def test_returns_every_request_without_pattern(self, started: CaptureSession) -> None:
         # docs/api/investigator.md shows this result as the example of investigator_get_traffic
-        with patch("note_mcp.investigator.core.subprocess.run", return_value=_completed(0, stdout=MITMDUMP_OUTPUT)):
-            traffic = started.get_traffic()
-
-        assert traffic == [
+        assert started.get_traffic() == [
             {"method": "GET", "url": "https://note.com/api/v3/notes/n7379c02632c9", "status": 200},
             {"method": "POST", "url": "https://note.com/api/v1/text_notes", "status": 201},
             {"method": "GET", "url": "https://note.com/api/v3/notes/n7379c02632c9", "status": 200},
         ]
 
-    def test_parses_requests_and_statuses(self, started: CaptureSession) -> None:
-        with patch("note_mcp.investigator.core.subprocess.run", return_value=_completed(0, stdout=MITMDUMP_OUTPUT)):
-            traffic = started.get_traffic(pattern="text_notes")
-
-        assert traffic == [{"method": "POST", "url": "https://note.com/api/v1/text_notes", "status": 201}]
+    def test_returns_only_requests_matching_the_pattern(self, started: CaptureSession) -> None:
+        assert started.get_traffic(pattern="text_notes") == [
+            {"method": "POST", "url": "https://note.com/api/v1/text_notes", "status": 201}
+        ]
 
 
 class TestAnalyzeTraffic:
-    """analyze_traffic reports the parsed traffic and lets read failures through."""
+    """analyze_traffic reports the traffic and lets read failures through."""
 
     def test_report_without_method(self, started: CaptureSession) -> None:
         # docs/api/investigator.md shows this report as the example of investigator_analyze
-        with patch("note_mcp.investigator.core.subprocess.run", return_value=_completed(0, stdout=MITMDUMP_OUTPUT)):
-            report = started.analyze_traffic("/api/")
-
-        assert report == (
+        assert started.analyze_traffic("/api/") == (
             "Traffic Analysis for pattern: /api/\n"
             "  Total requests: 3\n"
             "\n"
@@ -430,10 +421,7 @@ class TestAnalyzeTraffic:
         )
 
     def test_report(self, started: CaptureSession) -> None:
-        with patch("note_mcp.investigator.core.subprocess.run", return_value=_completed(0, stdout=MITMDUMP_OUTPUT)):
-            report = started.analyze_traffic("/api/", method="GET")
-
-        assert report == (
+        assert started.analyze_traffic("/api/", method="GET") == (
             "Traffic Analysis for pattern: /api/\n"
             "  Method filter: GET\n"
             "  Total requests: 2\n"
@@ -442,12 +430,9 @@ class TestAnalyzeTraffic:
             "  [2x] https://note.com/api/v3/notes/n7379c02632c9"
         )
 
-    def test_read_failure_is_raised(self, started: CaptureSession) -> None:
-        with (
-            patch("note_mcp.investigator.core.subprocess.run", return_value=_completed(1, stderr="bad flow file")),
-            pytest.raises(RuntimeError, match="bad flow file"),
-        ):
-            started.analyze_traffic("/api/")
+    def test_read_failure_is_raised(self, broken: CaptureSession) -> None:
+        with pytest.raises(RuntimeError, match="^Failed reading "):
+            broken.analyze_traffic("/api/")
 
 
 class TestWaitForClose:

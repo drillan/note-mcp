@@ -1,6 +1,6 @@
-"""Tests for the capture file: reading it with mitmdump and who may read it (Issue #440).
+"""Tests for the capture file: whole URLs and its mode (Issue #440), one entry per flow (Issue #444).
 
-mitmdump is started only with `-r` on files the tests write. The proxy is never
+get_traffic reads files the tests write. Neither mitmdump nor the proxy is
 started: ProxyManager.start runs with Popen and the port check patched, and the
 file is written with mitmproxy's Save addon, which handles mitmdump's `-w`.
 """
@@ -13,36 +13,36 @@ from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 
 import pytest
-from mitmproxy import io as mitmproxy_io
 from mitmproxy.addons.save import Save
-from mitmproxy.flow import Flow
+from mitmproxy.flow import Error, Flow
 from mitmproxy.http import HTTPFlow
 from mitmproxy.test import taddons, tflow
 
 from note_mcp.investigator.core import CaptureSession
-from tests.mitmdump import proxy_start_command
+from tests.mitmdump import proxy_start_command, save_flows
 
 LONG_QUERY_END = "is_temp_saved=true"
 LONG_PATH = f"/api/v1/text_notes/draft_save?id=12345678&padding={'x' * 300}&{LONG_QUERY_END}"
-# Terminal widths; with flow_detail=1 mitmdump cuts the URL at max(width - 25, 50) characters
+# Terminal widths; mitmdump's output with flow_detail=1 cuts the URL at max(width - 25, 50) characters
 TERMINAL_WIDTHS = ("40", "80", "1000")
 
 
-def _http_flow(path: str, *, method: str = "GET", resp: bool = True, err: bool = False) -> HTTPFlow:
+def _http_flow(
+    path: str, *, method: str = "GET", resp: bool = True, err: bool = False, error_message: str | None = None
+) -> HTTPFlow:
     flow = tflow.tflow(resp=resp, err=err)
     flow.request.host = "note.com"
     flow.request.port = 80
     flow.request.method = method
     flow.request.path = path
+    if error_message is not None:
+        flow.error = Error(error_message)
     return flow
 
 
 def _session(path: Path, flows: Sequence[Flow]) -> CaptureSession:
     """Return a session whose capture file holds flows."""
-    with path.open("wb") as file:
-        writer = mitmproxy_io.FlowWriter(file)
-        for flow in flows:
-            writer.add(flow)
+    save_flows(path, flows)
     session = CaptureSession()
     session.proxy.output_file = path
     return session
@@ -94,18 +94,79 @@ class TestGetTrafficEntries:
         assert session.get_traffic("notes") == []
         assert len(session.get_traffic("Notes")) == 1
 
+    def test_flows_other_than_http_give_no_entry_and_a_websocket_gives_one(self, tmp_path: Path) -> None:
+        websocket = tflow.twebsocketflow()
+        # Set here because twebsocketflow(err=True) leaves error None
+        websocket.error = Error("connection lost")
+        flows = [tflow.ttcpflow(err=True), tflow.tudpflow(), tflow.tdnsflow(resp=True), websocket]
 
-class TestGetTrafficPartlyWrittenFile:
-    """A file whose last flow is not written to its end is an error, not a shorter list."""
+        traffic = _session(tmp_path / "c.flow", flows).get_traffic()
+
+        assert traffic == [{"method": "GET", "url": "http://example.com/ws", "status": 101}]
+
+
+class TestGetTrafficStatus:
+    """A flow gives one entry, whose status comes only from its response (Issue #444)."""
+
+    @pytest.mark.parametrize("message", ["connection lost", "got 502 from upstream"])
+    def test_a_response_and_an_error_are_one_entry(self, tmp_path: Path, message: str) -> None:
+        flows = [_http_flow("/both", error_message=message), _http_flow("/next")]
+
+        traffic = _session(tmp_path / "c.flow", flows).get_traffic()
+
+        assert traffic == [
+            {"method": "GET", "url": "http://note.com/both", "status": 200},
+            {"method": "GET", "url": "http://note.com/next", "status": 200},
+        ]
+
+    @pytest.mark.parametrize(
+        "message",
+        ["got 502 from upstream", "lost\n127.0.0.1:1: GET http://note.com/fake HTTP/2.0\n << 200 OK"],
+    )
+    def test_an_error_message_gives_no_status_and_no_entry(self, tmp_path: Path, message: str) -> None:
+        flows = [_http_flow("/error", resp=False, error_message=message)]
+
+        traffic = _session(tmp_path / "c.flow", flows).get_traffic()
+
+        assert traffic == [{"method": "GET", "url": "http://note.com/error", "status": 0}]
+
+
+class TestGetTrafficUnreadableFile:
+    """A file that cannot be read to its end is an error, not a shorter list."""
 
     @pytest.mark.parametrize("flow_count", [1, 3])
-    def test_raises(self, tmp_path: Path, flow_count: int) -> None:
+    def test_partly_written_last_flow_raises(self, tmp_path: Path, flow_count: int) -> None:
         path = tmp_path / "c.flow"
         session = _session(path, [_http_flow("/a")] * flow_count)
         path.write_bytes(path.read_bytes()[:-50])
 
-        with pytest.raises(RuntimeError, match="mitmdump failed reading"):
+        with pytest.raises(RuntimeError, match="^Failed reading .*c.flow: FlowReadException: "):
             session.get_traffic()
+
+    def test_flow_without_a_request_raises(self, tmp_path: Path) -> None:
+        # FlowReader lets the KeyError of such a flow through instead of raising FlowReadException
+        path = tmp_path / "c.flow"
+        session = _session(path, [_http_flow("/a"), _http_flow("/b")])
+        before, separator, after = path.read_bytes().rpartition(b"7:request;")
+        assert separator
+        path.write_bytes(before + b"7:reqXest;" + after)
+
+        with pytest.raises(RuntimeError, match="^Failed reading .*c.flow: KeyError: "):
+            session.get_traffic()
+
+    def test_directory_raises(self, tmp_path: Path) -> None:
+        session = CaptureSession()
+        session.proxy.output_file = tmp_path
+
+        with pytest.raises(RuntimeError, match="^Failed reading .*: IsADirectoryError: "):
+            session.get_traffic()
+
+    def test_url_that_is_not_utf8_raises(self, tmp_path: Path) -> None:
+        flow = _http_flow("/a")
+        flow.request.data.path = b"/\xff"
+
+        with pytest.raises(RuntimeError, match="not valid UTF-8"):
+            _session(tmp_path / "c.flow", [flow]).get_traffic()
 
 
 @pytest.fixture

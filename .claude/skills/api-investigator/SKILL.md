@@ -421,7 +421,7 @@ investigator_get_traffic(pattern: str | None = None) -> str
 |-----------|-----|-----------|------|
 | pattern | str | None | URLパターンでフィルタ（正規表現） |
 
-**戻り値**: トラフィック一覧（JSON形式）。`url` は切らず、`pattern` は URL 全体から探す（大文字・小文字を区別）。キャプチャの途中で末尾のフローが書きかけなら `Error: mitmdump failed reading ...` を返すので、もう一度呼ぶ
+**戻り値**: トラフィック一覧（JSON形式）。1 つの HTTP のフローが 1 件で、`status` は応答のステータスコード（応答が無くエラーだけなら 0）。`url` は切らず、`pattern` は URL 全体から探す（大文字・小文字を区別）。mitmdump は起動せず、mitmproxy の Python API でファイルを読む。キャプチャの途中で末尾のフローが書きかけなら `Error: Failed reading ...` を返すので、もう一度呼ぶ
 
 #### investigator_analyze
 

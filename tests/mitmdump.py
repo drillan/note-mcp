@@ -10,10 +10,12 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from mitmproxy import io as mitmproxy_io
+from mitmproxy.flow import Flow
 from mitmproxy.test import tflow
 from typer.testing import CliRunner, Result
 
@@ -133,6 +135,19 @@ def run_analyze(args: list[str]) -> Result:
     return CliRunner().invoke(app, ["analyze", *args])
 
 
+def save_flows(path: Path, flows: Iterable[Flow]) -> None:
+    """Write flows to a capture file in mitmproxy's format.
+
+    Args:
+        path: The capture file to write.
+        flows: The flows, in the order they are written.
+    """
+    with path.open("wb") as file:
+        writer = mitmproxy_io.FlowWriter(file)
+        for flow in flows:
+            writer.add(flow)
+
+
 def write_flows(path: Path) -> None:
     """Write one HTTP flow with a response per entry of FLOWS to a capture file.
 
@@ -146,17 +161,17 @@ def write_flows(path: Path) -> None:
     Raises:
         RuntimeError: If mitmproxy's test helper builds a flow without a response.
     """
-    with path.open("wb") as file:
-        writer = mitmproxy_io.FlowWriter(file)
-        for host, method in FLOWS:
-            flow = tflow.tflow(resp=True)
-            if flow.response is None:
-                msg = "tflow.tflow(resp=True) built a flow without a response"
-                raise RuntimeError(msg)
-            flow_path = f"/{host}-{method}"
-            flow.request.host = host
-            flow.request.method = method
-            flow.request.path = flow_path
-            flow.request.text = REQUEST_BODY_FORMAT.format(path=flow_path)
-            flow.response.text = RESPONSE_BODY_FORMAT.format(path=flow_path)
-            writer.add(flow)
+    flows: list[Flow] = []
+    for host, method in FLOWS:
+        flow = tflow.tflow(resp=True)
+        if flow.response is None:
+            msg = "tflow.tflow(resp=True) built a flow without a response"
+            raise RuntimeError(msg)
+        flow_path = f"/{host}-{method}"
+        flow.request.host = host
+        flow.request.method = method
+        flow.request.path = flow_path
+        flow.request.text = REQUEST_BODY_FORMAT.format(path=flow_path)
+        flow.response.text = RESPONSE_BODY_FORMAT.format(path=flow_path)
+        flows.append(flow)
+    save_flows(path, flows)
