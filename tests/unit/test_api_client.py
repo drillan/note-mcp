@@ -61,6 +61,29 @@ class TestNoteAPIClient:
         assert "Cookie" not in headers
         assert "Accept" in headers
 
+    def test_build_headers_sends_xsrf_token_of_session(self) -> None:
+        """The XSRF-TOKEN cookie's value is sent as X-XSRF-TOKEN when include_xsrf is set."""
+        session = create_mock_session()
+        session.cookies["XSRF-TOKEN"] = "xsrf402"
+
+        headers = NoteAPIClient(session)._build_headers(include_xsrf=True)
+
+        assert headers["X-XSRF-TOKEN"] == "xsrf402"
+
+    @pytest.mark.parametrize(
+        "xsrf_cookie",
+        [pytest.param({}, id="missing"), pytest.param({"XSRF-TOKEN": ""}, id="empty")],
+    )
+    def test_build_headers_without_xsrf_token(self, xsrf_cookie: dict[str, str]) -> None:
+        """Without a token only X-XSRF-TOKEN is left out; the editor headers are still sent (Issue #402)."""
+        session = create_mock_session()
+        session.cookies.update(xsrf_cookie)
+
+        headers = NoteAPIClient(session)._build_headers(include_xsrf=True)
+
+        assert "X-XSRF-TOKEN" not in headers
+        assert headers["Origin"] == "https://editor.note.com"
+
     @pytest.mark.asyncio
     async def test_get_success(self) -> None:
         """Test successful GET request."""

@@ -11,6 +11,10 @@ from enum import StrEnum
 
 from pydantic import BaseModel
 
+# Name of the optional XSRF token cookie in Session.cookies. Not in auth/browser.py, which
+# imports note_mcp.api: api/client.py importing it from there would be a circular import
+XSRF_COOKIE = "XSRF-TOKEN"
+
 
 class Session(BaseModel):
     """User authentication session.

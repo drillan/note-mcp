@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Self
 import httpx2
 
 from note_mcp.api.responses import extract_note_error
-from note_mcp.models import ErrorCode, NoteAPIError, Session
+from note_mcp.models import XSRF_COOKIE, ErrorCode, NoteAPIError, Session
 
 if TYPE_CHECKING:
     pass
@@ -99,9 +99,11 @@ class NoteAPIClient:
 
             # Add XSRF token and editor headers for mutating requests
             if include_xsrf:
-                xsrf_token = self.session.cookies.get("XSRF-TOKEN")
-                if xsrf_token:
-                    headers["X-XSRF-TOKEN"] = xsrf_token
+                # No error without the token: a real login leaves no such cookie, and note.com accepts
+                # these requests without the header (measured; see _login_in_new_browser in auth/browser.py)
+                cookies = self.session.cookies
+                if XSRF_COOKIE in cookies and cookies[XSRF_COOKIE]:
+                    headers["X-XSRF-TOKEN"] = cookies[XSRF_COOKIE]
                 # Required headers for editor API
                 headers["Origin"] = NOTE_EDITOR_ORIGIN
                 headers["Referer"] = NOTE_EDITOR_REFERER
