@@ -185,7 +185,7 @@ https://note.com に移動してください
 **戻り値**
 
 ```
-Navigated to: note｜つくる、つながる、とどける。
+Navigated to https://note.com, title: note｜つくる、つながる、とどける。
 ```
 
 ---
@@ -211,7 +211,7 @@ CSSセレクタを使用してページ上の要素を特定し、クリック�
 **戻り値**
 
 ```
-Clicked: button.login-btn
+Clicked button.login-btn
 ```
 
 ---
@@ -238,7 +238,7 @@ Playwright の `fill` で、入力欄にテキストを丸ごと流し込みま�
 **戻り値**
 
 ```
-Typed text into: input[name="email"]
+Typed text into input[name="email"]
 ```
 
 ---
