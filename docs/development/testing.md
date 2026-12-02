@@ -57,19 +57,70 @@ E2Eテストは実際のnote.com環境で記事操作とMarkdown変換を検証�
 
 ### セットアップ
 
-#### 1. 環境変数の設定
+(dev-account-session)=
 
-プロジェクトルートに`.env`ファイルを作成し、認証情報を設定します：
+#### 開発用アカウントのセッションの作成
+
+`scripts/run_e2e_dev.sh` は、開発用のデータディレクトリにセッションのファイル（`session.json`）が無いと、pytest を始めずに終了コード 2 で止まります。最初のセッションは、開発用の MCP サーバーの `note_login` で作ります。
+
+1. 開発用のデータディレクトリを作る。場所は絶対パスで決める（`NOTE_MCP_DATA_DIR` の `~` は展開されない）。`session.json` は暗号化されない cookie を含むので、リポジトリの外に置き、自分だけが読めるようにする
+
+   ```bash
+   mkdir -p -m 700 <開発用のデータディレクトリ>
+   ```
+
+2. MCP クライアントに、開発用のサーバーを普段のサーバーとは別の名前で登録する（Claude Code なら `.mcp.json`）。登録したら、クライアントを起動し直すか、サーバーに接続し直す
+
+   ```json
+   {
+     "mcpServers": {
+       "note-mcp-dev": {
+         "command": "uv",
+         "args": ["--directory", "<リポジトリのパス>", "run", "python", "-m", "note_mcp"],
+         "env": {
+           "USE_FILE_SESSION": "1",
+           "NOTE_MCP_DATA_DIR": "<開発用のデータディレクトリ>"
+         }
+       }
+     }
+   }
+   ```
+
+   同じ 2 つの変数を設定した [Investigator モードのサーバー](../api/investigator.md)があれば、それを使ってもかまいません。
+
+3. `note-mcp-dev` の `note_login` を呼び、開いたブラウザで開発用アカウントにログインする（300 秒以内）。**`USE_FILE_SESSION=1` の無い普段のサーバーで呼ぶと、キーリングのセッションが開発用アカウントのもので上書きされる**ので、サーバーの名前を確かめてから呼ぶ
+4. `note-mcp-dev` の `note_check_auth` を呼び、`認証済みです。ユーザー名: <開発用アカウントのユーザー名>` が返ることと、データディレクトリに `session.json` ができたことを確かめる
+5. e2e を走らせる。最初は、記事を作らずに note.com の記事一覧を読むテスト 2 件で確かめられる（`note_check_auth` は保存されたファイルを読むだけで、note.com には問い合わせない）
+
+   ```bash
+   NOTE_MCP_E2E_DEV_USER=<開発用アカウントのユーザー名> scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -k test_list_articles
+   ```
+
+**別のアカウントでログインした場合**: `note_login` は、ログインしたアカウントが開発用かを確かめずに保存します。手順 4 のユーザー名が違っていたら、ほかのツールを使わずに `note-mcp-dev` の `note_logout` で `session.json` を削除し、手順 3 からやり直します。
+
+- `note_logout` を挟まずに `note_login` を呼ぶと、保存済みの cookie がブラウザに入り、別のアカウントのままログイン済みと判定されることがある
+- `note_set_username` でユーザー名を合わせない。書き換わるのは保存された名前だけで、cookie は別のアカウントのまま残り、持ち主の確認が通ってしまう
+- 削除せずに `scripts/run_e2e_dev.sh` を走らせても、ユーザー名が `NOTE_MCP_E2E_DEV_USER` と違うので終了コード 2 で止まる
+
+**セッションが note.com 側で無効になった場合**も、`note_logout` のあとに手順 3 と 4 を行います。保存するセッションには有効期限が入らない（`expires_at` が `None`）ため、`note_check_auth` と e2e は無効になったことを事前に検出できず、note.com へのリクエストが失敗して初めて分かります。
+
+#### 自動ログインの認証情報（任意）
+
+上の手順でセッションを作れば、`NOTE_USERNAME` と `NOTE_PASSWORD` は要りません。使うのは `real_session` の自動ログイン（[セッションの取得](#セッションの取得)）で、`note_login` は読みません。
+
+設定する場合は、**開発用アカウントの認証情報に限ります**。持ち主の確認はログインのあとに行うため、本番アカウントのものを書くと、保存はされなくても、本番アカウントへのログインが実際に行われます。
 
 ```bash
-# .env
-NOTE_USERNAME=your_username
-NOTE_PASSWORD=your_password
+# .env（開発用アカウントのものだけを書く）
+NOTE_USERNAME=<開発用アカウントのログイン名>
+NOTE_PASSWORD=<開発用アカウントのパスワード>
 ```
 
 > **重要**: `.env`ファイルはgitにコミットしないでください。`.gitignore`で除外されています。
 
-#### 2. dotenvxの使用（推奨）
+スクリプトもテストも `.env` を自分では読みません。次の dotenvx などで、環境変数として渡します。
+
+#### dotenvxの使用
 
 [dotenvx](https://dotenvx.com/)を使用すると、環境変数を暗号化して安全に管理できます：
 
@@ -84,17 +135,29 @@ dotenvx encrypt
 NOTE_MCP_E2E_DEV_USER=<開発用アカウントのユーザー名> dotenvx run -- scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v
 ```
 
-### 自動ログイン動作
+### セッションの取得
 
 E2Eテストの`real_session`フィクスチャは以下の優先順位でセッションを取得します：
 
 1. **保存済みセッション**: 有効期限内のセッションがあれば使用
-2. **自動ログイン**: 環境変数（`NOTE_USERNAME`, `NOTE_PASSWORD`）があれば自動ログイン
-3. **手動ログイン**: どちらもない場合は手動ログイン待機（300秒タイムアウト）
+2. **自動ログイン**: 環境変数（`NOTE_USERNAME`, `NOTE_PASSWORD`）が両方あれば自動ログイン
+3. **手動ログイン**: どちらかが無ければ手動ログイン待機（300秒タイムアウト）
 
 2 と 3 でログインしたセッションは、持ち主が `NOTE_MCP_E2E_DEV_USER` のアカウントのときだけ保存します。別のアカウントでログインした場合は、保存せずに終了コード 2 で止まり、保存済みのセッションは書き換わりません。
 
-CI/CD環境では環境変数を設定することで、完全自動でE2Eテストを実行できます。
+`scripts/run_e2e_dev.sh` から走らせたときは、ふつう 1 で決まり、2 と 3 には進みません。スクリプトはセッションのファイルが無いと pytest の前に止まり、保存されたセッションは有効期限を持たず、期限切れと判定されないからです。
+
+持ち主の確認は、次の 3 か所で行います。
+
+| 場所 | 時点 | 違うとき |
+|------|------|----------|
+| `scripts/run_e2e_dev.sh` | pytest の前（保存済みのセッション） | 終了コード 2 |
+| fixture `dev_user` | 最初の e2e テストの前（保存済みのセッション） | 終了コード 2 |
+| `login_dev_session` | 2 と 3 のログインの後、保存の前 | 保存せずに終了コード 2 |
+
+`NOTE_USERNAME` と `NOTE_PASSWORD` がどのアカウントのものかは、ログインの前には確かめません。
+
+CI では e2e を走らせないので、`NOTE_USERNAME` と `NOTE_PASSWORD` も、セッションも CI に置きません（[CI環境](#ci環境)）。
 
 #### ログインに失敗したときの動作
 
@@ -104,7 +167,7 @@ CI/CD環境では環境変数を設定することで、完全自動でE2Eテス
 DevSessionError: 開発用アカウント（<ユーザー名>）のセッションを取れませんでした: RECAPTCHA_DETECTED: reCAPTCHAが検出されました。…
 ```
 
-この場合は、`NOTE_USERNAME` と `NOTE_PASSWORD` を外して `scripts/run_e2e_dev.sh` を走らせ直し、開いたブラウザで開発用アカウントにログインしてください（300 秒以内）。持ち主を確かめてから、データディレクトリにセッションを保存します。`login_with_browser` を直接呼んでもセッションは保存されません。`LoginError` のエラーコードは[認証ガイド](../guide/authentication.md#loginerror-exception)にあります。
+この場合は、[開発用アカウントのセッションの作成](#dev-account-session)の手順でセッションを作り直してください（保存済みのセッションがあれば `note_logout` が先）。エラーメッセージは `NOTE_USERNAME` と `NOTE_PASSWORD` を外して `scripts/run_e2e_dev.sh` を走らせ直すよう案内しますが、セッションのファイルが無いと、スクリプトはブラウザを開く前に終了コード 2 で止まります。`login_with_browser` を直接呼んでもセッションは保存されません。`LoginError` のエラーコードは[認証ガイド](../guide/authentication.md#loginerror-exception)にあります。
 
 プレビュー HTML の取得（`preview_html` fixture）が `NoteAPIError` で失敗したときも、そのテストはエラーになります。
 
@@ -433,8 +496,7 @@ scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v -k 'test_cre
 ```
 
 **解決方法**:
-- 環境変数が正しく設定されているか確認
-- dotenvxを使用している場合は`dotenvx run --`を付けて実行
+- [開発用アカウントのセッションの作成](#dev-account-session)の手順で、`note_logout` のあとに `note_login` でセッションを作り直す
 
 #### テスト記事が残る
 
