@@ -417,7 +417,7 @@ tools = await mcp.list_tools()
 | | `test_create_with_eyecatch_image` | フロントマターの `eyecatch` にローカル画像。返す文字列に `アイキャッチ画像: アップロード完了` がある |
 | `TestCreateFromFileErrors` | `test_file_not_found` | 存在しないパス。返す文字列に `ファイルが見つかりません` がある |
 | | `test_file_without_title` | フロントマターにも H1 にも題が無いファイル。返す文字列が `ファイル解析エラー: タイトルが見つかりません` で始まる |
-| | `test_missing_local_image` | 存在しない画像を参照し、`upload_images=True` で。下書きは作られ、返す文字列に `画像アップロード失敗` か `ファイルが見つかりません` がある |
+| | `test_missing_local_image` | 存在しない画像を参照し、`upload_images=True` で。下書きは作られ、返す文字列に `画像アップロード失敗: 1件` と、その画像の `ファイルが見つかりません` がある |
 | `TestCreateFromFileNotAuthenticated` | `test_not_authenticated` | セッションを消した状態で呼ぶ。返す文字列に `ログイン` がある。終わると元のセッションを保存し直す |
 
 ### プレビュー検証

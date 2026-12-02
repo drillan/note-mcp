@@ -287,15 +287,16 @@ class TestCreateFromFile:
             file_path=str(md_with_frontmatter.path),
         )
 
-        # Assert
-        assert "下書きを作成しました" in result
-        assert md_with_frontmatter.title in result
-        assert "記事ID:" in result
-        assert "記事キー:" in result
-
-        # Cleanup (Issue #200)
+        # Extract key before assertions for cleanup
         article_key = extract_article_key(result)
-        await delete_draft_with_retry(real_session, article_key)
+        try:
+            # Assert
+            assert "下書きを作成しました" in result
+            assert md_with_frontmatter.title in result
+            assert "記事ID:" in result
+            assert "記事キー:" in result
+        finally:
+            await delete_draft_with_retry(real_session, article_key)
 
     async def test_create_from_h1_only_file(
         self,
@@ -428,15 +429,16 @@ class TestCreateFromFile:
             upload_images=False,
         )
 
-        # Assert
-        assert "下書きを作成しました" in result
-        assert md_with_local_image.title in result
-        # Should NOT contain image upload message
-        assert "アップロードした画像" not in result
-
-        # Cleanup (Issue #200)
+        # Extract key before assertions for cleanup
         article_key = extract_article_key(result)
-        await delete_draft_with_retry(real_session, article_key)
+        try:
+            # Assert
+            assert "下書きを作成しました" in result
+            assert md_with_local_image.title in result
+            # Should NOT contain image upload message
+            assert "アップロードした画像" not in result
+        finally:
+            await delete_draft_with_retry(real_session, article_key)
 
     async def test_create_from_toc_and_image_file(
         self,
@@ -494,14 +496,15 @@ class TestCreateFromFile:
             upload_images=True,
         )
 
-        # Assert API response
-        assert "下書きを作成しました" in result
-        assert md_with_eyecatch.title in result
-        assert "アイキャッチ画像: アップロード完了" in result
-
-        # Cleanup (Issue #200)
+        # Extract key before assertions for cleanup
         article_key = extract_article_key(result)
-        await delete_draft_with_retry(real_session, article_key)
+        try:
+            # Assert API response
+            assert "下書きを作成しました" in result
+            assert md_with_eyecatch.title in result
+            assert "アイキャッチ画像: アップロード完了" in result
+        finally:
+            await delete_draft_with_retry(real_session, article_key)
 
 
 class TestCreateFromFileErrors:
@@ -578,7 +581,10 @@ Body content.
         try:
             # Assert
             assert "下書きを作成しました" in result
-            assert "画像アップロード失敗" in result or "ファイルが見つかりません" in result
+            # The count line alone also covers a rejected upload, so the cause is checked too (Issue #433)
+            assert (
+                "   ⚠️ 画像アップロード失敗: 1件\n      - ./images/nonexistent.png: ファイルが見つかりません"
+            ) in result
         finally:
             # Issue #210: Clean up created article
             await delete_draft_with_retry(real_session, article_key)

@@ -34,7 +34,7 @@ note.comは以下のサービスの埋め込みに対応しています:
 
 この動画がわかりやすいです。
 
-https://www.youtube.com/watch?v=dQw4w9WgXcQ
+https://www.youtube.com/watch?v=NMHcEDcympM
 
 動画の解説...
 ```
@@ -45,7 +45,7 @@ https://www.youtube.com/watch?v=dQw4w9WgXcQ
 
 ```markdown
 - 項目
-https://www.youtube.com/watch?v=dQw4w9WgXcQ
+https://www.youtube.com/watch?v=NMHcEDcympM
 ```
 
 この例は、リストのあとに埋め込みが続く形に変換されます。
