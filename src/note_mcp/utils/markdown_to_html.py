@@ -9,7 +9,7 @@ import uuid
 from collections.abc import Callable
 
 from markdown_it import MarkdownIt
-from markdown_it.common.utils import isStrSpace, unescapeAll
+from markdown_it.common.utils import escapeHtml, isStrSpace, unescapeAll
 from markdown_it.renderer import RendererHTML
 from markdown_it.rules_block import StateBlock, heading, lheading, paragraph
 from markdown_it.rules_core import StateCore
@@ -51,6 +51,7 @@ _STOCK_US_URL = "https://money.note.com/us-companies/{}"
 # A line starting as a URL; "https\://" is text (html_to_markdown writes it so)
 _URL_LINE_START_PATTERN = re.compile(r"https?://")
 _EMBED_TOKEN_TYPE = "embed"
+_LINKED_IMAGE_TOKEN_TYPE = "linked_image"
 # Block rules whose content a block notation line ends, as an hr line does
 _BLOCK_NOTATION_TERMINATES = ["paragraph", "reference", "blockquote", "list"]
 # The same for a heading line, as markdown-it-py registers its heading rule
@@ -378,15 +379,28 @@ def _add_uuid_to_elements(html: str) -> str:
     return _TAG_PATTERN.sub(add_uuid, html)
 
 
-def _convert_images_to_note_format(html: str) -> str:
-    """Convert standard HTML img tags to note.com figure format.
+def _image_figure(src: str, alt: str, caption: str, href: str | None = None) -> str:
+    """The figure note.com expects for an image.
 
-    note.com expects images in this format:
     <figure name="UUID" id="UUID">
       <img src="URL" alt="" width="620" height="457"
            contenteditable="false" draggable="false">
       <figcaption></figcaption>
     </figure>
+
+    With href the image is a link, as note.com's editor writes it (Issue #460).
+    The arguments are HTML text.
+    """
+    element_id = _generate_uuid()
+    image = f'<img src="{src}" alt="{alt}" width="620" height="457" contenteditable="false" draggable="false">'
+    if href is not None:
+        image = f'<a href="{href}" target="_blank" rel="noopener">{image}</a>'
+    # note.com requires both 'name' and 'id' attributes for proper content handling
+    return f'<figure name="{element_id}" id="{element_id}">{image}<figcaption>{caption}</figcaption></figure>'
+
+
+def _convert_images_to_note_format(html: str) -> str:
+    """Convert standard HTML img tags to note.com figure format (_image_figure).
 
     Args:
         html: HTML string with standard img tags
@@ -396,17 +410,8 @@ def _convert_images_to_note_format(html: str) -> str:
     """
 
     def replace_img(match: re.Match[str]) -> str:
-        src = match.group(1)
-        alt = match.group(2)
-        caption = match.group(3) or ""  # titleがなければ空文字
-        element_id = _generate_uuid()
-        # note.com requires both 'name' and 'id' attributes for proper content handling
-        return (
-            f'<figure name="{element_id}" id="{element_id}">'
-            f'<img src="{src}" alt="{alt}" width="620" height="457" '
-            f'contenteditable="false" draggable="false">'
-            f"<figcaption>{caption}</figcaption></figure>"
-        )
+        # titleがなければキャプションは空文字
+        return _image_figure(match.group(1), match.group(2), match.group(3) or "")
 
     return _IMG_IN_P_PATTERN.sub(replace_img, html)
 
@@ -613,6 +618,51 @@ def _render_embed(renderer: RendererHTML, tokens: list[Token], idx: int, options
     return generate_embed_html(str(tokens[idx].attrs["data-src"]))
 
 
+def _linked_image_of_paragraph(inline: Token) -> list[Token] | None:
+    """The link and image tokens when the paragraph is a linked image and nothing else, else None."""
+    # Whitespace around an image is dropped, the full-width space too, as in _IMG_IN_P_PATTERN
+    children = [child for child in inline.children or [] if child.type != "text" or child.content.strip()]
+    if [child.type for child in children] != ["link_open", "image", "link_close"]:
+        return None
+    return children[:2]
+
+
+def _linked_image_paragraphs(state: StateCore) -> None:
+    """markdown-it core rule replacing a top-level paragraph of a linked image alone (Issue #460).
+
+    An aligned paragraph keeps its alignment, so it is left as it is.
+    """
+    tokens: list[Token] = []
+    position = 0
+    while position < len(state.tokens):
+        token = state.tokens[position]
+        if token.type == "paragraph_open" and token.level == 0 and not token.attrs:
+            # paragraph_open, inline, paragraph_close
+            linked_image = _linked_image_of_paragraph(state.tokens[position + 1])
+            if linked_image is not None:
+                tokens.append(
+                    Token(_LINKED_IMAGE_TOKEN_TYPE, "figure", 0, children=linked_image, map=token.map, block=True)
+                )
+                position += 3
+                continue
+        tokens.append(token)
+        position += 1
+    state.tokens = tokens
+
+
+def _render_linked_image(
+    renderer: RendererHTML, tokens: list[Token], idx: int, options: OptionsDict, env: EnvType
+) -> str:
+    """Render a linked image token; the link's own title has no place in the figure."""
+    link, image = tokens[idx].children or []
+    return _image_figure(
+        src=escapeHtml(str(image.attrs["src"])),
+        alt=escapeHtml(renderer.renderInlineAsText(image.children, options, env)),
+        caption=escapeHtml(str(image.attrs["title"])) if "title" in image.attrs else "",
+        href=escapeHtml(str(link.attrs["href"])),
+    )
+
+
 def _render_table_of_contents(
     renderer: RendererHTML, tokens: list[Token], idx: int, options: OptionsDict, env: EnvType
 ) -> str:
@@ -716,6 +766,10 @@ def markdown_to_html(content: str) -> str:
     # and stock notation and embed URL lines (Issue #333)
     parser = _create_markdown_parser()
     parser.add_render_rule(_EMBED_TOKEN_TYPE, _render_embed)
+    # Not in _create_markdown_parser: inline_markdown compares the paragraph as
+    # markdown-it renders it, without the figure's random ID
+    parser.core.ruler.after("embed_paragraphs", "linked_image_paragraphs", _linked_image_paragraphs)
+    parser.add_render_rule(_LINKED_IMAGE_TOKEN_TYPE, _render_linked_image)
     result: str = parser.render(content)
 
     # Convert images to note.com format

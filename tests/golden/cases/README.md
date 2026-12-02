@@ -17,6 +17,7 @@
 - `html_to_markdown/line_break.html` は手で書いた（Issue #335）。先頭の 2 段落は、開発用アカウントで note.com のエディタが送った本文（2026-12-02、#335 のコメント）に `name`・`id` を付けたもの。3 つ目はエディタが空行に入れる空段落 `<p><br></p>`
 - `html_to_markdown/list_then_embed.html` は、Issue #322 の確認で開発用アカウントに公開した記事の本文を GET `/v3/notes/{key}` で読み戻したもの（2026-12-01、Issue #328）。リストの直後に埋め込みがある
 - `html_to_markdown/adjacent_ordered_lists.html` は、開発用アカウントで note.com のエディタにキーで打って作った本文の DOM（2026-12-02、#331 のコメント）。`name`・`id` は省いてある。番号付きのリストが 2 つ隣り合う
+- `html_to_markdown/linked_image.html` は手で書いた（Issue #460）。`<figure>` は、開発用アカウントで確認した形（2026-12-02、#460 の本文。`rel` は `nofollow noopener`）に合わせた。最後の段落は、#460 より前の `markdown_to_html()` が書いた形
 
 ## 往復で元の Markdown に戻らないもの
 

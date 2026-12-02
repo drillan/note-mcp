@@ -63,6 +63,20 @@ _IMAGE_FIGURE_PATTERN_ALT = re.compile(
     r"<figcaption>(.*?)</figcaption>\s*</figure>",
     re.DOTALL | re.IGNORECASE,
 )
+# The attributes of a tag; a quoted value may hold ">"
+_ATTRIBUTES = r'(?:[^>"]|"[^"]*")*'
+# An image that is a link (Issue #460), the attributes in any order
+_LINKED_IMAGE = (
+    rf'<a(?={_ATTRIBUTES}\shref="(?P<href>[^"]+)"){_ATTRIBUTES}>\s*'
+    rf'<img(?={_ATTRIBUTES}\ssrc="(?P<src>[^"]+)")(?=(?:{_ATTRIBUTES}\salt="(?P<alt>[^"]*)")?)'
+    rf'(?=(?:{_ATTRIBUTES}\stitle="(?P<title>[^"]*)")?){_ATTRIBUTES}>\s*</a>'
+)
+_LINKED_IMAGE_FIGURE_PATTERN = re.compile(
+    rf"<figure[^>]*>\s*{_LINKED_IMAGE}\s*<figcaption>(?P<caption>.*?)</figcaption>\s*</figure>",
+    re.DOTALL | re.IGNORECASE,
+)
+# What markdown_to_html wrote before, and still writes in a quote
+_LINKED_IMAGE_PARAGRAPH_PATTERN = re.compile(rf"<p(?:\s[^>]*)?>\s*{_LINKED_IMAGE}\s*</p>", re.IGNORECASE)
 # Two of these on each side enclose the number of a converted block in its
 # placeholder. A Unicode noncharacter, because html.unescape never makes one
 # from an entity. One in the input itself is written as _ESCAPED_MARK during
@@ -337,18 +351,49 @@ def _blockquote_converter(blocks: list[str]) -> Callable[[re.Match[str]], str]:
     return convert
 
 
-def _convert_image_figure(match: re.Match[str], alt_first: bool = False) -> str:
-    """Convert image figure to Markdown format.
+def _caption_text(caption: str) -> str:
+    """The text of an image's caption, for the image's title.
 
-    The caption becomes the image's title, which is text only: formatting in
-    it is written with its Markdown delimiters and stays as text.
+    A title is text only: formatting in the caption is written with its
+    Markdown delimiters and stays as text.
     """
+    return html.unescape(trim(_TAG_PATTERN.sub("", _convert_inline_elements(caption))))
+
+
+def _convert_image_figure(match: re.Match[str], alt_first: bool = False) -> str:
+    """Convert image figure to Markdown format."""
     if alt_first:
         alt, src, caption = match.groups()
     else:
         src, alt, caption = match.groups()
-    caption_text = trim(_TAG_PATTERN.sub("", _convert_inline_elements(caption)))
-    return image_to_markdown(html.unescape(alt), html.unescape(src), html.unescape(caption_text))
+    return image_to_markdown(html.unescape(alt), html.unescape(src), _caption_text(caption))
+
+
+def _linked_image_to_markdown(match: re.Match[str], caption: str) -> str:
+    """Convert the _LINKED_IMAGE of the match; caption is plain text."""
+    return image_to_markdown(
+        html.unescape(match["alt"] or ""), html.unescape(match["src"]), caption, link=html.unescape(match["href"])
+    )
+
+
+def _convert_linked_image_figure(match: re.Match[str]) -> str:
+    """Convert the figure of a linked image to Markdown format."""
+    return _linked_image_to_markdown(match, _caption_text(match["caption"]))
+
+
+def _convert_linked_image_paragraph(match: re.Match[str]) -> str:
+    """Convert a paragraph of a linked image alone, whose caption is the image's title."""
+    return _linked_image_to_markdown(match, html.unescape(match["title"] or ""))
+
+
+def _sub_outside_list_items(pattern: re.Pattern[str], convert: Callable[[re.Match[str]], str], content: str) -> str:
+    """pattern.sub on the parts of the HTML outside <li>."""
+    parts: list[str] = []
+    position = 0
+    for _, start, end in _find_matching_tags(content, "li"):
+        parts += [pattern.sub(convert, content[position:start]), content[start:end]]
+        position = end
+    return "".join([*parts, pattern.sub(convert, content[position:])])
 
 
 def _find_matching_tags(
@@ -638,6 +683,10 @@ def html_to_markdown(html_content: str) -> str:
     result = _IMAGE_FIGURE_PATTERN.sub(_block_extractor(blocks, _convert_image_figure), result)
     result = _IMAGE_FIGURE_PATTERN_ALT.sub(
         _block_extractor(blocks, lambda m: _convert_image_figure(m, alt_first=True)), result
+    )
+    result = _LINKED_IMAGE_FIGURE_PATTERN.sub(_block_extractor(blocks, _convert_linked_image_figure), result)
+    result = _sub_outside_list_items(
+        _LINKED_IMAGE_PARAGRAPH_PATTERN, _block_extractor(blocks, _convert_linked_image_paragraph), result
     )
     result = _BLOCKQUOTE_FIGURE_PATTERN.sub(_block_extractor(blocks, _blockquote_converter(blocks)), result)
 

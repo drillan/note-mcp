@@ -92,6 +92,16 @@ API経由で画像を挿入します（ブラウザ不要）:
 | 成功率 | ~99% |
 | ブラウザ依存 | なし |
 
+## 画像へのリンクの設定
+
+画像をクリックしたときの移動先は、記事の Markdown で指定します。`note_upload_body_image` が返す URL を使い、次の 1 行だけの段落を書きます。
+
+```markdown
+[![代替テキスト](画像URL "キャプション")](https://www.python.org/)
+```
+
+`note_create_from_file` に渡すファイルでは、画像 URL の代わりにローカルのパスを書けます。`note_insert_body_image` にはリンク先の引数がありません。規則と対象外の書き方は[記事操作](articles.md#linked-image)にあります。
+
 ## 画像操作の比較
 
 | ツール | 用途 | 方法 |
