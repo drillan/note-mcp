@@ -368,7 +368,6 @@ class TestEmbedPreviewRendering:
                 # Note: iframe may or may not be present depending on client-side JS
                 # The figure element presence is sufficient to verify API conversion worked
         finally:
-            # Not cleanup_article=True: it misses a failure before the preview opens (Issue #435)
             await delete_draft_with_retry(real_session, article_key)
 
 

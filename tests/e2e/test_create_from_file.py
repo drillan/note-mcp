@@ -354,7 +354,6 @@ class TestCreateFromFile:
                 toc_result = await validator.validate_toc()
                 assert toc_result.success, f"TOC validation failed: {toc_result.message}"
         finally:
-            # Not cleanup_article=True: it misses a failure before the preview opens (Issue #433)
             await delete_draft_with_retry(real_session, article_key)
 
     async def test_create_from_math_file(
