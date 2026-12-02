@@ -231,9 +231,20 @@ def _convert_heading(match: re.Match[str]) -> str:
     return f"{'#' * level} {text}\n\n"
 
 
+def _line_breaks_to_newlines(content: str, continuation_indent: str = "", strip_tags: bool = False) -> str:
+    """Turn each <br> into a line break, the Markdown markdown_to_html turns back into <br> (Issue #335).
+
+    Each line is stripped (after removing its tags when strip_tags) and empty
+    lines are dropped; continuation_indent goes before every line after the
+    first, so a list item's lines stay inside the item.
+    """
+    lines = [(_TAG_PATTERN.sub("", line) if strip_tags else line).strip() for line in _BR_PATTERN.split(content)]
+    return ("\n" + continuation_indent).join(line for line in lines if line)
+
+
 def _convert_paragraph(match: re.Match[str]) -> str:
     """Convert paragraph to Markdown format."""
-    content = match.group(1).strip()
+    content = _line_breaks_to_newlines(match.group(1))
     return f"{content}\n\n"
 
 
@@ -371,7 +382,10 @@ def _convert_list(html_content: str, ordered: bool = False, indent_level: int = 
         own_content = li_content
         for start, end, _ in reversed(nested_lists):
             own_content = own_content[:start] + own_content[end:]
-        pieces = [_TAG_PATTERN.sub("", piece).strip() for piece in _PARAGRAPH_SPLIT_PATTERN.split(own_content)]
+        pieces = [
+            _line_breaks_to_newlines(piece, indent + "  ", strip_tags=True)
+            for piece in _PARAGRAPH_SPLIT_PATTERN.split(own_content)
+        ]
         text = ("\n\n" + indent + "  ").join(piece for piece in pieces if piece)
 
         # Add list item

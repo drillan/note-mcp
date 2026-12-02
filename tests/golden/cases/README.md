@@ -14,6 +14,7 @@
 
 - `markdown_to_html/` と `local_images/` の入力は手で書いた
 - `html_to_markdown/` の入力は、`markdown_to_html/` の同名の入力を開発用アカウントで下書きとして保存し、GET `/v3/notes/{key}` で読み戻した本文をそのまま使った（2026-11-30）。`many_lists.html` だけは手で書いた（リスト変換の旧上限 100 回を超える 105 個のリスト）
+- `html_to_markdown/line_break.html` は手で書いた（Issue #335）。先頭の 2 段落は、開発用アカウントで note.com のエディタが送った本文（2026-12-02、#335 のコメント）に `name`・`id` を付けたもの。3 つ目はエディタが空行に入れる空段落 `<p><br></p>`
 - `html_to_markdown/list_then_embed.html` は、Issue #322 の確認で開発用アカウントに公開した記事の本文を GET `/v3/notes/{key}` で読み戻したもの（2026-12-01、Issue #328）。リストの直後に埋め込みがある
 
 ## 往復で元の Markdown に戻らないもの
@@ -24,6 +25,8 @@
 |---|---|
 | `heading` | `#` は h2 として保存されるので、`##` に戻る（note.com は h2・h3 しか保存しない。Issue #296） |
 | `code_block` | コードブロックの言語名は note.com が保存しないので、戻らない |
+
+`html_to_markdown/line_break` の入力は `markdown_to_html/line_break` の出力ではありません（同名の入力から作っていない）。その出力を `markdown_to_html()` に戻すと、空段落 `<p><br></p>` を除いて入力と同じ構造の HTML になります。
 
 `many_lists` の出力は、105 個のリストの間に空行が入ります。これを `markdown_to_html()` に戻すと、隣り合う箇条書きのリストは 1 つのリストにまとまります（Issue #331）。
 

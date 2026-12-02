@@ -1178,7 +1178,7 @@ class TestBlockNotationWithoutBlankLine:
         ("markdown", "expected"),
         [
             ("- 項目\n\n  [TOC]\n", "<ul><li><p>項目</p><p>[TOC]</p></li></ul>"),
-            ("- 項目\n  [TOC]\n", "<ul><li><p>項目[TOC]</p></li></ul>"),
+            ("- 項目\n  [TOC]\n", "<ul><li><p>項目<br>[TOC]</p></li></ul>"),
             ("- ->中央<-\n", "<ul><li><p>-&gt;中央&lt;-</p></li></ul>"),
             ("> ->中央<-\n", _quoted("-&gt;中央&lt;-")),
             ("> [TOC]\n", _quoted("[TOC]")),
@@ -1233,7 +1233,7 @@ class TestEmbedLineWithoutBlankLine:
             ("1. 項目", "<ol><li><p>項目</p></li></ol>"),
             ("段落", "<p>段落</p>"),
             ("> 引用", _quoted("引用")),
-            ("| a | b |\n|---|---|\n| 1 | 2 |", "<p>| a | b ||---|---|| 1 | 2 |</p>"),
+            ("| a | b |\n|---|---|\n| 1 | 2 |", "<p>| a | b |<br>|---|---|<br>| 1 | 2 |</p>"),
         ],
     )
     def test_line_ends_the_block_before_it(self, before: str, before_html: str, line: str, embed: str) -> None:
@@ -1280,16 +1280,65 @@ class TestEmbedLineWithoutBlankLine:
         ("markdown", "expected"),
         [
             (f"見て {_YOUTUBE} です\n", f"<p>見て {_YOUTUBE} です</p>"),
-            ("段落\nhttps://example.com\n", "<p>段落https://example.com</p>"),
-            (f"段落\n  {_YOUTUBE}\n", f"<p>段落{_YOUTUBE}</p>"),
-            ("- 項目\n  ^7203\n", "<ul><li><p>項目^7203</p></li></ul>"),
+            ("段落\nhttps://example.com\n", "<p>段落<br>https://example.com</p>"),
+            (f"段落\n  {_YOUTUBE}\n", f"<p>段落<br>{_YOUTUBE}</p>"),
+            ("- 項目\n  ^7203\n", "<ul><li><p>項目<br>^7203</p></li></ul>"),
             (f"- {_YOUTUBE}\n", f"<ul><li><p>{_YOUTUBE}</p></li></ul>"),
             ("> ^7203\n", _quoted("^7203")),
-            (f"段落\n{_YOUTUBE}  \n", f"<p>段落{_YOUTUBE}</p>"),
+            (f"段落\n{_YOUTUBE}  \n", f"<p>段落<br>{_YOUTUBE}</p>"),
             ("^7203 \n", "<p>^7203</p>"),
-            ("段落\n^123\n", "<p>段落^123</p>"),
-            ("段落\n$aapl\n", "<p>段落$aapl</p>"),
+            ("段落\n^123\n", "<p>段落<br>^123</p>"),
+            ("段落\n$aapl\n", "<p>段落<br>$aapl</p>"),
         ],
     )
     def test_line_out_of_scope_is_not_converted(self, markdown: str, expected: str) -> None:
         assert _strip_ids_and_keys(markdown_to_html(markdown)) == expected
+
+
+class TestLineBreak:
+    """Issue #335: a line break inside a paragraph is <br>, as note.com's editor sends it.
+
+    The editor sends Enter and Shift+Enter inside a paragraph alike as
+    <p>1行目<br>2行目</p> (dev account, 2026-12-02). A soft break (two lines
+    without a blank line) used to vanish, joining the lines.
+    """
+
+    @pytest.mark.parametrize(
+        ("markdown", "expected"),
+        [
+            ("段落\n次の行\n", "<p>段落<br>次の行</p>"),
+            ("first line\nsecond line\n", "<p>first line<br>second line</p>"),
+            ("a \nb\n", "<p>a<br>b</p>"),
+            ("- a\n  b\n- c\n", "<ul><li><p>a<br>b</p></li><li><p>c</p></li></ul>"),
+            ("- a\nb\n", "<ul><li><p>a<br>b</p></li></ul>"),
+            ("- a\n  b\n\n- c\n", "<ul><li><p>a<br>b</p></li><li><p>c</p></li></ul>"),
+            ("1. a\n   b\n", "<ol><li><p>a<br>b</p></li></ol>"),
+            ("- a\n  - b\n    c\n", "<ul><li><p>a</p><ul><li><p>b<br>c</p></li></ul></li></ul>"),
+            ("*a\nb*\n", "<p><em>a<br>b</em></p>"),
+            ("a\nb\n===\n", "<h2>a<br>b</h2>"),
+        ],
+    )
+    def test_soft_break_is_br(self, markdown: str, expected: str) -> None:
+        assert _strip_ids(markdown_to_html(markdown)) == expected
+
+    @pytest.mark.parametrize("markdown", ["a  \nb\n", "a\\\nb\n"])
+    def test_hard_break_is_br_without_slash(self, markdown: str) -> None:
+        assert _strip_ids(markdown_to_html(markdown)) == "<p>a<br>b</p>"
+
+    def test_every_paragraph_of_a_blockquote_gets_br(self) -> None:
+        result = markdown_to_html("> a\n> b\n>\n> c\n> d\n")
+
+        assert _strip_ids(result) == _quoted("a<br>b</p><p>c<br>d")
+
+    def test_citation_after_line_break_is_still_extracted(self) -> None:
+        result = markdown_to_html("> a\n> b\n> — Src\n")
+
+        assert _strip_ids(result) == (
+            "<figure><blockquote><p>a<br>b</p></blockquote><figcaption>Src</figcaption></figure>"
+        )
+
+    def test_newlines_in_code_block_are_kept(self) -> None:
+        result = markdown_to_html("```\na\nb\n```\n")
+
+        assert "<code>a\nb\n</code>" in _strip_ids(result)
+        assert "<br>" not in result
