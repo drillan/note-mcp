@@ -17,8 +17,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 import pytest
+from bs4 import BeautifulSoup
 
-from note_mcp.server import note_create_from_file
+from note_mcp.server import note_create_from_file, note_get_article
 from tests.e2e.helpers import (
     ImageValidator,
     PreviewValidator,
@@ -37,6 +38,10 @@ pytestmark = [
     pytest.mark.requires_auth,
     pytest.mark.asyncio,
 ]
+
+
+# From the "Test URLs" table in CLAUDE.md
+PYTHON_URL = "https://www.python.org/"
 
 
 class MarkdownFile(NamedTuple):
@@ -159,6 +164,20 @@ More content after the image.
     )
     md_file = tmp_path / "image_test.md"
     md_file.write_text(content, encoding="utf-8")
+    return MarkdownFile(md_file, title)
+
+
+@pytest.fixture
+def md_with_linked_image(tmp_path: Path, test_image_path: Path) -> MarkdownFile:
+    """リンクとキャプションの付いたローカル画像を参照するMarkdownファイルを作成。"""
+    (tmp_path / "test.png").write_bytes(test_image_path.read_bytes())
+    title = e2e_title("Article with Linked Image")
+    md_file = tmp_path / "linked_image_test.md"
+    md_file.write_text(
+        f"# {title}\n\nBefore the image.\n\n"
+        f'[![Test image](./test.png "Test caption")]({PYTHON_URL})\n\nAfter the image.\n',
+        encoding="utf-8",
+    )
     return MarkdownFile(md_file, title)
 
 
@@ -423,6 +442,39 @@ class TestCreateFromFile:
                 # Verify image src is from note.com CDN (not a local path)
                 cdn_result = await image_validator.validate_image_src_contains("assets.st-note.com")
                 assert cdn_result.success, f"Image CDN validation failed: {cdn_result.message}"
+        finally:
+            await delete_draft_with_retry(real_session, article_key)
+
+    async def test_create_with_linked_image(
+        self,
+        real_session: Session,
+        md_with_linked_image: MarkdownFile,
+    ) -> None:
+        """リンク付きのローカル画像が、保存した本文と取得したMarkdownの両方に残る。"""
+        # Act
+        result = await note_create_from_file(
+            file_path=str(md_with_linked_image.path),
+            upload_images=True,
+        )
+
+        # Extract key before assertions for cleanup
+        article_key = extract_article_key(result)
+        try:
+            # Assert API response
+            assert "下書きを作成しました" in result
+            assert "アップロードした画像: 1件" in result
+
+            # Assert saved HTML: figure > a > img, and the caption
+            soup = BeautifulSoup(await get_article_html(article_key), "html.parser")
+            images = soup.select(f'figure > a[href="{PYTHON_URL}"] > img[alt="Test image"]')
+            assert len(images) == 1, f"Linked image not found: {soup}"
+            image_url = str(images[0]["src"])
+            assert image_url.startswith("https://assets.st-note.com/")
+            assert [caption.get_text() for caption in soup.select("figure > figcaption")] == ["Test caption"]
+
+            # Assert Markdown: the image, its caption and the link
+            article = await note_get_article(article_id=article_key)
+            assert f'[![Test image]({image_url} "Test caption")]({PYTHON_URL})' in article
         finally:
             await delete_draft_with_retry(real_session, article_key)
 

@@ -504,9 +504,11 @@ def cited_paragraph_to_markdown(content: str, figcaption: str) -> str:
     return block.to_markdown()
 
 
-def image_to_markdown(alt: str, url: str, caption: str) -> str:
-    """Convert an image to Markdown; alt, url and caption are plain text."""
+def image_to_markdown(alt: str, url: str, caption: str, link: str | None = None) -> str:
+    """Convert an image to Markdown, inside a link when link is its URL; the arguments are plain text."""
     block = _Block(InlineContext(is_single_line=True))
+    if link is not None:
+        block.add_fixed("[")
     block.add_fixed("![")
     block.add_text(alt)
     block.add_fixed("](")
@@ -516,4 +518,8 @@ def image_to_markdown(alt: str, url: str, caption: str) -> str:
         block.add_text(caption)
         block.add_fixed('"')
     block.add_fixed(")")
+    if link is not None:
+        block.add_fixed("](")
+        block.add_destination(link)
+        block.add_fixed(")")
     return block.to_markdown()

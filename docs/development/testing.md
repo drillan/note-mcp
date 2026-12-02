@@ -393,7 +393,7 @@ tools = await mcp.list_tools()
 
 ## ファイルベース記事作成テスト
 
-`note_create_from_file` MCP ツールを呼ぶ E2E テストです（12 件）。Markdown ファイルから下書きを作り、ツールが返す文字列を確かめます。目次・数式・画像を含む 4 件は、プレビューページの表示も確かめます。作った下書きは、各テストが記事キーで削除します。
+`note_create_from_file` MCP ツールを呼ぶ E2E テストです（13 件）。Markdown ファイルから下書きを作り、ツールが返す文字列を確かめます。目次・数式・画像を含む 4 件は、プレビューページの表示も確かめます。作った下書きは、各テストが記事キーで削除します。
 
 ### テストファイル
 
@@ -412,6 +412,7 @@ tools = await mcp.list_tools()
 | | `test_create_from_toc_file` | `[TOC]` を含むファイル。プレビューに目次がある |
 | | `test_create_from_math_file` | `$${...}$$` の数式を含むファイル。プレビューに KaTeX の要素があり、`E = mc` を含む数式がある |
 | | `test_create_with_local_image_upload` | ローカル画像 1 枚を `upload_images=True` でアップロード。返す文字列に `アップロードした画像: 1件` があり、プレビューに画像が 1 枚以上あって、`src` が `assets.st-note.com` を含む |
+| | `test_create_with_linked_image` | リンクとキャプションの付いたローカル画像 1 枚を `upload_images=True` で。note.com に保存された本文の HTML が `figure > a > img` の形で、リンク先・キャプションと `assets.st-note.com` の `src` があり、`note_get_article` の Markdown に画像とリンク先が残る |
 | | `test_create_without_image_upload` | 同じファイルを `upload_images=False` で。返す文字列に `アップロードした画像` が無い |
 | | `test_create_from_toc_and_image_file` | `[TOC]` と画像 1 枚を含むファイル。目次と画像の両方を、上の 2 つのテストと同じように確かめる |
 | | `test_create_with_eyecatch_image` | フロントマターの `eyecatch` にローカル画像。返す文字列に `アイキャッチ画像: アップロード完了` がある |
