@@ -110,7 +110,9 @@ def register_investigator_tools(mcp: FastMCP) -> None:
     ) -> str:
         """指定要素にテキストを入力します。
 
-        CSSセレクタで特定した入力要素にテキストを入力します。
+        CSSセレクタで特定した入力要素にテキストを丸ごと流し込みます（Playwright の fill）。
+        題の textarea などに使えます。キーごとの入力が要る場面（ProseMirror のエディタなど）では
+        investigator_type_keys を使ってください。
         """
         session = await CaptureSessionManager.get_active_session()
         if not session:
@@ -119,6 +121,43 @@ def register_investigator_tools(mcp: FastMCP) -> None:
             return await session.type_text(selector, text)
         except PlaywrightTimeoutError:
             return f"Error: Typing into '{selector}' timed out."
+        except RuntimeError as e:
+            return f"Error: {e}"
+
+    # keyboard.press and keyboard.type take no timeout, so no PlaywrightTimeoutError is caught
+    # below; an unknown key raises playwright.async_api.Error, which propagates as a tool error
+    @mcp.tool()
+    async def investigator_press_key(
+        key: Annotated[str, "キー（Playwright の書き方。例: Enter, Shift+Enter, Backspace）"],
+    ) -> str:
+        """今フォーカスがある要素でキーを押します。
+
+        キーの書き方は Playwright の keyboard.press に従います。
+        押したことで発生するHTTPリクエストはキャプチャされます。
+        """
+        session = await CaptureSessionManager.get_active_session()
+        if not session:
+            return "Error: No active capture session. Start one first."
+        try:
+            return await session.press_key(key)
+        except RuntimeError as e:
+            return f"Error: {e}"
+
+    @mcp.tool()
+    async def investigator_type_keys(
+        text: Annotated[str, "入力テキスト"],
+    ) -> str:
+        """今フォーカスがある要素へ、テキストをキーで1文字ずつ入力します。
+
+        Playwright の keyboard.type を使います。ProseMirror のエディタのように
+        キーごとの入力が要る要素に使います。先に investigator_click で要素にフォーカスを
+        移してください。
+        """
+        session = await CaptureSessionManager.get_active_session()
+        if not session:
+            return "Error: No active capture session. Start one first."
+        try:
+            return await session.type_keys(text)
         except RuntimeError as e:
             return f"Error: {e}"
 

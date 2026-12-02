@@ -7,6 +7,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from note_mcp.investigator.core import CaptureSessionManager
@@ -44,6 +45,8 @@ class TestRegisterInvestigatorTools:
             "investigator_navigate",
             "investigator_click",
             "investigator_type",
+            "investigator_press_key",
+            "investigator_type_keys",
             "investigator_screenshot",
             "investigator_get_page_content",
             "investigator_get_traffic",
@@ -120,7 +123,7 @@ def _registered_tools() -> dict[str, Callable[..., Awaitable[str]]]:
 def active_session() -> Generator[MagicMock]:
     """Active CaptureSession double returned to every tool."""
     session = MagicMock()
-    for name in ("navigate", "click", "type_text", "screenshot", "get_page_content"):
+    for name in ("navigate", "click", "type_text", "press_key", "type_keys", "screenshot", "get_page_content"):
         setattr(session, name, AsyncMock())
     with patch.object(CaptureSessionManager, "get_active_session", AsyncMock(return_value=session)):
         yield session
@@ -131,6 +134,8 @@ SESSION_TOOLS: list[tuple[str, dict[str, str], str]] = [
     ("investigator_navigate", {"url": "https://note.com/drillan/n/n7379c02632c9"}, "navigate"),
     ("investigator_click", {"selector": "button"}, "click"),
     ("investigator_type", {"selector": "input", "text": "x"}, "type_text"),
+    ("investigator_press_key", {"key": "Enter"}, "press_key"),
+    ("investigator_type_keys", {"text": "x"}, "type_keys"),
     ("investigator_screenshot", {}, "screenshot"),
     ("investigator_get_page_content", {}, "get_page_content"),
     ("investigator_get_traffic", {}, "get_traffic"),
@@ -227,3 +232,45 @@ class TestPlaywrightTimeout:
         getattr(active_session, method).side_effect = PlaywrightTimeoutError("Timeout 30000ms exceeded.")
 
         assert await _registered_tools()[tool](**arguments) == expected
+
+
+class TestKeyboardTools:
+    """investigator_press_key and investigator_type_keys (Issue #412)."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("tool", "arguments", "method", "argument"),
+        [
+            ("investigator_press_key", {"key": "Shift+Enter"}, "press_key", "Shift+Enter"),
+            ("investigator_type_keys", {"text": "本文"}, "type_keys", "本文"),
+        ],
+    )
+    async def test_returns_session_result(
+        self, active_session: MagicMock, tool: str, arguments: dict[str, str], method: str, argument: str
+    ) -> None:
+        getattr(active_session, method).return_value = "done"
+
+        assert await _registered_tools()[tool](**arguments) == "done"
+        getattr(active_session, method).assert_awaited_once_with(argument)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("tool", "arguments"), [("investigator_press_key", {"key": "Enter"}), ("investigator_type_keys", {"text": "x"})]
+    )
+    async def test_without_session_returns_error(self, tool: str, arguments: dict[str, str]) -> None:
+        with patch.object(CaptureSessionManager, "get_active_session", AsyncMock(return_value=None)):
+            result = await _registered_tools()[tool](**arguments)
+
+        assert result == "Error: No active capture session. Start one first."
+
+    @pytest.mark.asyncio
+    async def test_unknown_key_is_reported_as_tool_error(self, active_session: MagicMock) -> None:
+        from fastmcp import FastMCP
+        from fastmcp.exceptions import ToolError
+
+        mcp = FastMCP("investigator-test")
+        register_investigator_tools(mcp)
+        active_session.press_key.side_effect = PlaywrightError('Keyboard.press: Unknown key: "Foo"')
+
+        with pytest.raises(ToolError, match=r"^Error calling tool 'investigator_press_key': .*Unknown key: \"Foo\""):
+            await mcp.call_tool("investigator_press_key", {"key": "Foo"})

@@ -459,6 +459,44 @@ class CaptureSession:
         await self._page.fill(selector, text)
         return f"Typed text into {selector}"
 
+    async def press_key(self, key: str) -> str:
+        """Press a key on the element that has focus.
+
+        Args:
+            key: Key in Playwright's notation (e.g. ``Enter``, ``Shift+Enter``, ``Backspace``)
+
+        Returns:
+            Press result message
+
+        Raises:
+            RuntimeError: If session not started
+            playwright.async_api.Error: If Playwright does not know the key
+        """
+        if not self._page:
+            raise RuntimeError("Session not started")
+        await self._page.keyboard.press(key)
+        return f"Pressed {key}"
+
+    async def type_keys(self, text: str) -> str:
+        """Type text key by key into the element that has focus.
+
+        Unlike ``type_text`` (``fill``), each character is sent as key events,
+        which editors such as ProseMirror handle.
+
+        Args:
+            text: Text to type
+
+        Returns:
+            Type result message
+
+        Raises:
+            RuntimeError: If session not started
+        """
+        if not self._page:
+            raise RuntimeError("Session not started")
+        await self._page.keyboard.type(text)
+        return f"Typed {len(text)} character(s) key by key"
+
     async def screenshot(self) -> str:
         """Take screenshot of current page.
 

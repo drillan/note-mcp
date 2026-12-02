@@ -231,10 +231,68 @@ input[name="email"] に test@example.com を入力してください
 | `selector` | str | はい | CSSセレクタ |
 | `text` | str | はい | 入力テキスト |
 
+**動作**
+
+Playwright の `fill` で、入力欄にテキストを丸ごと流し込みます。題の `textarea` などに使えます。キーごとの入力が要る要素（本文の `div.ProseMirror` など）には `investigator_type_keys` を使います。`fill` が ProseMirror のエディタに効くかは確かめていません。
+
 **戻り値**
 
 ```
 Typed text into: input[name="email"]
+```
+
+---
+
+### investigator_press_key
+
+今フォーカスがある要素でキーを押します。
+
+```
+Shift+Enter を押してください
+```
+
+**パラメータ**
+
+| 名前 | 型 | 必須 | 説明 |
+|------|-----|------|------|
+| `key` | str | はい | キー。Playwright の `keyboard.press` の書き方（例: `Enter`、`Shift+Enter`、`Backspace`） |
+
+**動作**
+
+Playwright の `page.keyboard.press(key)` でキーを押します。押す先は今フォーカスがある要素なので、先に `investigator_click` で要素を選びます。押したことで発生する HTTP リクエストはキャプチャされます。Playwright が知らないキーを渡すと、Playwright のエラーがそのままツールのエラーになります（`Error calling tool 'investigator_press_key': ... Unknown key: "..."`）。
+
+**戻り値**
+
+```
+Pressed Shift+Enter
+```
+
+---
+
+### investigator_type_keys
+
+今フォーカスがある要素へ、テキストをキーで 1 文字ずつ入力します。
+
+```
+本文に「テスト記事」と打ち込んでください
+```
+
+**パラメータ**
+
+| 名前 | 型 | 必須 | 説明 |
+|------|-----|------|------|
+| `text` | str | はい | 入力テキスト |
+
+**動作**
+
+Playwright の `page.keyboard.type(text)` で、1 文字ずつキーの入力として送ります。ProseMirror のエディタ（note.com の本文の `div.ProseMirror`）のように、キーごとの入力が要る要素に使います。先に `investigator_click` で要素にフォーカスを移します。改行は `investigator_press_key` で `Enter` や `Shift+Enter` を押し分けます。
+
+**戻り値**
+
+戻り値の数は `text` の文字数（Python の `len`）です。
+
+```
+Typed 5 character(s) key by key
 ```
 
 ---
@@ -420,7 +478,7 @@ Exported 42 requests to /tmp/capture.json
 Error: No active capture session. Start one first.
 ```
 
-Playwright の操作がタイムアウトした場合（`investigator_navigate`・`investigator_click`・`investigator_type`）：
+Playwright の操作がタイムアウトした場合（`investigator_navigate`・`investigator_click`・`investigator_type`。`investigator_press_key`・`investigator_type_keys` が使う `keyboard.press`・`keyboard.type` にはタイムアウトがありません）：
 
 ```
 Error: Navigation to https://... timed out.

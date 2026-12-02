@@ -349,6 +349,36 @@ investigator_type(selector: str, text: str) -> str
 
 **戻り値**: 入力結果（成功/失敗）
 
+Playwright の `fill` で丸ごと流し込みます。題の `textarea` などに使い、キーごとの入力が要る要素（本文の `div.ProseMirror`）には `investigator_type_keys` を使います。
+
+#### investigator_press_key
+
+今フォーカスがある要素でキーを押します（Playwright の `page.keyboard.press`）。
+
+```
+investigator_press_key(key: str) -> str
+```
+
+| パラメータ | 型 | 説明 |
+|-----------|-----|------|
+| key | str | Playwright の書き方のキー（例: `Enter`、`Shift+Enter`、`Backspace`） |
+
+**戻り値**: `Pressed <key>`。Playwright が知らないキーはツールのエラーになります
+
+#### investigator_type_keys
+
+今フォーカスがある要素へ、テキストをキーで 1 文字ずつ入力します（Playwright の `page.keyboard.type`）。
+
+```
+investigator_type_keys(text: str) -> str
+```
+
+| パラメータ | 型 | 説明 |
+|-----------|-----|------|
+| text | str | 入力テキスト |
+
+**戻り値**: `Typed <文字数> character(s) key by key`
+
 #### investigator_screenshot
 
 現在のページのスクリーンショットを取得します。
@@ -437,8 +467,12 @@ investigator_export(output_path: str) -> str
 → investigator_navigate("https://note.com/notes/new")
 
 # 6. 記事内容を入力
-→ investigator_click(".editor-content")
-→ investigator_type(".editor-content", "テスト記事")
+→ investigator_click("textarea[placeholder=\"記事タイトル\"]")
+→ investigator_type("textarea[placeholder=\"記事タイトル\"]", "テスト記事")
+→ investigator_click("div.ProseMirror")
+→ investigator_type_keys("1行目")
+→ investigator_press_key("Shift+Enter")
+→ investigator_type_keys("2行目")
 
 # 7. 下書き保存（APIリクエスト発生）
 → investigator_click("button.save-draft")
