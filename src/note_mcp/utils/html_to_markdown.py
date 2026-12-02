@@ -114,16 +114,22 @@ _TAG_PATTERN = re.compile(r"</?[a-zA-Z][^>]*>")
 # A code block placeholder at the start of a line, optionally after a list
 # marker; the code block is indented to sit inside the list item
 _CODE_PLACEHOLDER_LINE_PATTERN = re.compile(
-    r"^(?P<prefix>[ ]*(?:- |\d+\. )?)__CODE_BLOCK_(?P<index>\d+)__$",
+    r"^(?P<prefix>[ ]*(?:[-*] |\d+[.)] )?)__CODE_BLOCK_(?P<index>\d+)__$",
     re.MULTILINE,
 )
+# Markers of a list: the usual one, and the one for a list right after a list
+# with the usual one. CommonMark continues a list over a blank line unless its
+# bullet or its number's delimiter changes (Issue #331).
+_BULLETS = ("-", "*")
+_ORDERED_DELIMITERS = (".", ")")
+_THEMATIC_BREAK_PATTERN = re.compile(r"(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$")
 # Starts of a Markdown line that CommonMark reads as a block; a line of text
 # starting so gets a backslash before its first character (Issue #415)
 _BLOCK_START_PATTERNS = (
     re.compile(r"[-+*](?:[ \t]|$)"),  # bullet list item
     re.compile(r">"),  # blockquote
     re.compile(r"#{1,6}(?:[ \t]|$)"),  # ATX heading
-    re.compile(r"(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$"),  # thematic break
+    _THEMATIC_BREAK_PATTERN,
     re.compile(r"(?:=+|-+)[ \t]*$"),  # setext heading underline
     re.compile(r"`{3,}|~{3,}"),  # code fence
     re.compile(r"<[/!?a-zA-Z]"),  # HTML block (not "<-", the left alignment notation)
@@ -431,7 +437,17 @@ def _find_matching_li_tags(html_content: str) -> list[str]:
     return [content for content, _, _ in _find_matching_tags(html_content, "li")]
 
 
-def _convert_list(html_content: str, ordered: bool = False, indent: str = "") -> str:
+def _choose_list_symbol(ordered: bool, previous: str | None) -> str:
+    """The bullet or number delimiter of a list, changed when the list right before it has the usual one.
+
+    previous is the symbol of the list right before it in the Markdown, None
+    when something else comes before it.
+    """
+    usual, other = _ORDERED_DELIMITERS if ordered else _BULLETS
+    return other if previous == usual else usual
+
+
+def _convert_list(html_content: str, symbol: str, indent: str = "") -> str:
     """Convert list to Markdown format with nested list support.
 
     An item's later lines, paragraphs and nested lists are indented to the
@@ -441,7 +457,8 @@ def _convert_list(html_content: str, ordered: bool = False, indent: str = "") ->
 
     Args:
         html_content: HTML content of list
-        ordered: True for ordered list, False for unordered
+        symbol: The bullet of an unordered list, or the delimiter after the
+            numbers of an ordered one (_choose_list_symbol)
         indent: The indentation of the list's markers, the content column of
             the item holding it ("" at top level)
 
@@ -449,6 +466,7 @@ def _convert_list(html_content: str, ordered: bool = False, indent: str = "") ->
         Markdown formatted list
     """
     lines: list[str] = []
+    ordered = symbol in _ORDERED_DELIMITERS
     counter = 1
 
     # Use proper tag matching instead of regex
@@ -465,7 +483,7 @@ def _convert_list(html_content: str, ordered: bool = False, indent: str = "") ->
         own_content = li_content
         for start, end, _ in reversed(nested_lists):
             own_content = own_content[:start] + own_content[end:]
-        marker = f"{counter}. " if ordered else "- "
+        marker = f"{counter}{symbol} " if ordered else f"{symbol} "
         content_indent = indent + " " * len(marker)
         # Inline elements are converted before the item's other tags are
         # stripped; stripped first, they lost their Markdown and a link its
@@ -476,6 +494,9 @@ def _convert_list(html_content: str, ordered: bool = False, indent: str = "") ->
             for piece in _PARAGRAPH_SPLIT_PATTERN.split(own_content)
         ]
         text = ("\n\n" + content_indent).join(piece for piece in pieces if piece)
+        # "**" is no block on its own, but "* **" is a thematic break (Issue #331)
+        if _THEMATIC_BREAK_PATTERN.match(marker + html.unescape(text.partition("\n")[0])):
+            text = "\\" + text
 
         # Add list item
         if text:  # Only add if there's text content
@@ -483,12 +504,17 @@ def _convert_list(html_content: str, ordered: bool = False, indent: str = "") ->
             if ordered:
                 counter += 1
 
-        # Process nested lists in document order
+        # Process nested lists in document order. The item's own content is
+        # already written, so they are all adjacent in the Markdown.
+        previous_symbol: str | None = None
         for start, end, nested_ordered in nested_lists:
             nested_html = li_content[start:end]
             inner = nested_html[nested_html.index(">") + 1 : nested_html.rindex("<")]
-            nested_md = _convert_list(inner, ordered=nested_ordered, indent=content_indent)
-            lines.append(nested_md.rstrip())
+            nested_symbol = _choose_list_symbol(nested_ordered, previous_symbol)
+            nested_md = _convert_list(inner, symbol=nested_symbol, indent=content_indent).rstrip()
+            lines.append(nested_md)
+            if nested_md:
+                previous_symbol = nested_symbol
 
     return "\n".join(lines) + "\n"
 
@@ -514,6 +540,9 @@ def _convert_all_lists(html_content: str) -> str:
             of lists, with the position and fragment of the remaining list.
     """
     result = html_content
+    # The last list with any item, and where its Markdown ends in result
+    previous_symbol: str | None = None
+    previous_end = 0
 
     while True:
         lists_before = len(_LIST_OPEN_TAG.findall(result))
@@ -531,8 +560,15 @@ def _convert_all_lists(html_content: str) -> str:
             (content, start, end), ordered = ol_match, True
         # The blank line ends the list; without it the next block is read as
         # a lazy continuation of the last item (Issue #328)
-        md = _convert_list(content, ordered=ordered) + "\n"
+        # Converted rather than compared with "": an empty paragraph between two
+        # lists is dropped later, which makes them adjacent (Issue #331)
+        is_adjacent = not _convert_outside_lists(result[previous_end:start]).strip()
+        symbol = _choose_list_symbol(ordered, previous_symbol if is_adjacent else None)
+        md = _convert_list(content, symbol=symbol) + "\n"
         result = result[:start] + md + result[end:]
+        if md.strip():
+            previous_symbol = symbol
+            previous_end = start + len(md)
 
         if len(_LIST_OPEN_TAG.findall(result)) >= lists_before:
             remaining = _LIST_OPEN_TAG.search(result)
@@ -572,6 +608,30 @@ def _convert_inline_elements(text: str) -> str:
 
     # Inline code (must be after code block extraction to avoid false matches)
     return _INLINE_CODE_PATTERN.sub(r"`\1`", result)
+
+
+def _convert_outside_lists(html_content: str) -> str:
+    """Convert what is left once the lists are converted, and strip the remaining tags.
+
+    Entities are left encoded, so a tag written as text (&lt;tag&gt;) is kept.
+    """
+    # 水平線
+    result = _HR_PATTERN.sub("\n---\n\n", html_content)
+
+    # インライン要素（リンク、太字、斜体、インラインコード）
+    result = _convert_inline_elements(result)
+
+    # テキスト配置を持つ段落（通常の段落変換より先に処理）
+    result = _TEXT_ALIGN_P_PATTERN.sub(_convert_text_align_paragraph, result)
+
+    # 段落（他の要素処理後に適用）
+    result = _PARAGRAPH_PATTERN.sub(_convert_paragraph, result)
+
+    # UUID属性削除（残存する場合のクリーンアップ）
+    result = _UUID_ATTR_PATTERN.sub("", result)
+
+    # 残存するHTMLタグを削除
+    return _TAG_PATTERN.sub("", result)
 
 
 def html_to_markdown(html_content: str) -> str:
@@ -614,28 +674,12 @@ def html_to_markdown(html_content: str) -> str:
     # 5. リスト（ネスト対応 - 適切なタグマッチングを使用）
     result = _convert_all_lists(result)
 
-    # 6. 水平線
-    result = _HR_PATTERN.sub("\n---\n\n", result)
-
-    # 7. インライン要素（リンク、太字、斜体、インラインコード）
-    result = _convert_inline_elements(result)
-
-    # 8. テキスト配置を持つ段落（通常の段落変換より先に処理）
-    result = _TEXT_ALIGN_P_PATTERN.sub(_convert_text_align_paragraph, result)
-
-    # 9. 段落（他の要素処理後に適用）
-    result = _PARAGRAPH_PATTERN.sub(_convert_paragraph, result)
+    # 6. 水平線・インライン要素・段落（残ったHTMLタグはここで削除）
+    result = _convert_outside_lists(result)
 
     # === 最終処理 ===
 
-    # UUID属性削除（残存する場合のクリーンアップ）
-    result = _UUID_ATTR_PATTERN.sub("", result)
-
-    # 残存するHTMLタグを削除（エンティティデコード前に実行）
-    # これにより、ユーザーコンテンツ内の &lt;tag&gt; が保護される
-    result = _TAG_PATTERN.sub("", result)
-
-    # HTMLエンティティデコード
+    # HTMLエンティティデコード（タグの削除より後に行い、ユーザーコンテンツ内の &lt;tag&gt; を保護する）
     result = html.unescape(result)
 
     # 連続する空行を正規化（コードブロックの中の空行は保つため、復元より前に行う）
