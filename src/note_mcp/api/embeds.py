@@ -27,6 +27,9 @@ service type (same as Zenn.dev) via the same /v2/embed_by_external_api endpoint.
 
 Issue #254: connpass event embed support added. connpass URLs use 'external-article'
 service type (same as Zenn.dev and Qiita) via the same /v2/embed_by_external_api endpoint.
+
+Issue #262: any other http(s) URL is embedded with the 'external-article' service type,
+as note.com's editor does.
 """
 
 from __future__ import annotations
@@ -113,23 +116,79 @@ EMBED_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (CONNPASS_PATTERN, "external-article"),  # connpass.com events (Issue #254)
 ]
 
+# Further URLs of the dedicated services, which note.com's editor also embeds
+# with them (Issue #262). From the regular expressions in the editor's
+# JavaScript (2026-12-02), with http and www. also allowed where EMBED_PATTERNS
+# allows them. Kept apart from EMBED_PATTERNS, which alone apply in list items
+# and HTML blocks (has_dedicated_pattern).
+_FURTHER_EMBED_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (
+        re.compile(
+            r"https?://(?:(?:www\.|m\.)?youtube\.com/(?:watch\?v=|live/|shorts/)|youtu\.be/)[\w-]+(?:[?&].*)?$",
+        ),
+        "youtube",
+    ),
+    (re.compile(r"https?://(?:www\.|mobile\.)?(?:twitter|x)\.com/\w+/status/\d+"), "twitter"),
+    (re.compile(r"https?://note\.com/\w+/n/\w+[?#]"), "note"),
+    (re.compile(r"https?://gist\.github\.com/[\w-]+/."), "gist"),
+    # The top page only, unlike the editor's: registering a blob page as
+    # githubRepository failed with 400 (dev account, 2026-12-02)
+    (re.compile(r"https?://(?:www\.)?github\.com/[\w-]+/[\w.-]+/?[?#]"), "githubRepository"),
+    (re.compile(r"https?://docs\.google\.com/presentation/d/."), "googlepresentation"),
+    (re.compile(r"https?://speakerdeck\.com/[\w-]+/."), "speakerdeck"),
+]
+
+# What is taken as a URL: ASCII only, so that a sentence written right after a
+# URL ("https://example.com/を参照") is not read as part of it; a URL with other
+# characters has to be percent-encoded. No "<", ">", backtick, backslash or
+# "](", which are not used in URLs and are Markdown or HTML after a URL.
+_URL_PATTERN = re.compile(r"https?://[A-Za-z0-9](?:(?!\]\()[!-;=?-\[\]^_a-~])*")
+
+_EXTERNAL_ARTICLE = "external-article"
+
+
+def _is_url(text: str) -> bool:
+    return _URL_PATTERN.fullmatch(text) is not None
+
+
+def has_dedicated_pattern(url: str) -> bool:
+    """Whether the URL is one of EMBED_PATTERNS.
+
+    Only these become embeds in a list item's later paragraph and in an HTML
+    block, as they did before Issue #262.
+    """
+    return _is_url(url) and any(pattern.match(url) for pattern, _ in EMBED_PATTERNS)
+
 
 def get_embed_service(url: str) -> str | None:
     """Get embed service type from URL.
 
-    Uses data-driven pattern matching from EMBED_PATTERNS (Issue #235: DRY principle).
+    Uses data-driven pattern matching (Issue #235: DRY principle). A URL of no
+    dedicated service is an 'external-article', as in note.com's editor
+    (Issue #262).
 
     Args:
         url: The URL to check.
 
     Returns:
         Service type ('youtube', 'twitter', 'note', 'gist', 'githubRepository',
-        'googlepresentation', 'speakerdeck', 'oembed', 'external-article') or None if unsupported.
+        'googlepresentation', 'speakerdeck', 'oembed', 'external-article') or
+        None if the text is not an http(s) URL.
     """
-    for pattern, service in EMBED_PATTERNS:
+    if not _is_url(url):
+        return None
+    for pattern, service in [*EMBED_PATTERNS, *_FURTHER_EMBED_PATTERNS]:
         if pattern.match(url):
             return service
-    return None
+    return _EXTERNAL_ARTICLE
+
+
+def _url_to_register(url: str, service: str) -> str:
+    """The URL for data-src and the registration: a note.com article's without query and fragment.
+
+    note.com's editor registers it so (Issue #262).
+    """
+    return re.split(r"[?#]", url, maxsplit=1)[0] if service == "note" else url
 
 
 def is_embed_url(url: str) -> bool:
@@ -210,7 +269,7 @@ def generate_embed_html(
     if embed_key is None:
         embed_key = f"emb{uuid.uuid4().hex[:13]}"
 
-    return _build_embed_figure_html(url, embed_key, service)
+    return _build_embed_figure_html(_url_to_register(url, service), embed_key, service)
 
 
 async def _fetch_note_embed_key(
@@ -292,7 +351,7 @@ async def fetch_embed_key(
 
     # Issue #121: note.com articles use a different API endpoint
     if service == "note":
-        return await _fetch_note_embed_key(session, url, article_key)
+        return await _fetch_note_embed_key(session, _url_to_register(url, service), article_key)
 
     # External services: use /v2/embed_by_external_api endpoint
     params = {
@@ -352,6 +411,7 @@ EMBED_FIGURE_PATTERN = re.compile(
     r"[^>]*>",
     re.IGNORECASE,
 )
+_EMBEDDED_SERVICE_PATTERN = re.compile(r'\sembedded-service="([^"]*)"', re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -410,7 +470,14 @@ async def resolve_embed_keys(
         url = html.unescape(data_src)
 
         # Skip if URL is not a supported embed URL
-        if get_embed_service(url) is None:
+        service = get_embed_service(url)
+        if service is None:
+            continue
+
+        # A figure written as raw HTML for a service not supported here: a key
+        # registered as external-article would not fit it (Issue #262)
+        written_service = _EMBEDDED_SERVICE_PATTERN.search(match.group(0))
+        if service == _EXTERNAL_ARTICLE and written_service and written_service.group(1) != service:
             continue
 
         # Fetch server-registered key with error handling (Issue #121)

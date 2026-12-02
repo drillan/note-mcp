@@ -74,7 +74,7 @@ async def publish_article(
             code=ErrorCode.API_ERROR,
             message=(
                 f"埋め込みのキーを取得できなかった URL があるため公開しませんでした: "
-                f"{', '.join(draft.failed_embed_urls)}。{_unpublished_draft_note(draft.key)}"
+                f"{', '.join(draft.failed_embed_urls)}。{_failed_embed_draft_note(draft.key)}"
             ),
             details={"article_key": draft.key, "failed_embed_urls": draft.failed_embed_urls},
         )
@@ -98,6 +98,16 @@ def _unpublished_draft_note(article_key: str) -> str:
     return (
         f"下書き（{article_key}）は作成済みで、未公開のまま残っています。"
         f"note_publish_article(article_id={article_key!r}) で公開し直すか、削除してください。"
+    )
+
+
+def _failed_embed_draft_note(article_key: str) -> str:
+    """Tell the caller to correct the URLs first: published as it is, the draft shows no embed (Issue #262)."""
+    return (
+        f"下書き（{article_key}）は作成済みで、未公開のまま残っています。そのまま公開すると、この埋め込みは表示されません。"
+        f"note_update_article(article_id={article_key!r}) で本文の URL を直してから"
+        f"（リンクにするときは <URL> と書く）、"
+        f"note_publish_article(article_id={article_key!r}) で公開するか、削除してください。"
     )
 
 

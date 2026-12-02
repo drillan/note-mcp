@@ -3,22 +3,26 @@
 Uses markdown-it-py for CommonMark-compliant conversion.
 """
 
+import html as html_entities
 import re
 import uuid
 from collections.abc import Callable
 
 from markdown_it import MarkdownIt
-from markdown_it.common.utils import isStrSpace
+from markdown_it.common.utils import isStrSpace, unescapeAll
 from markdown_it.renderer import RendererHTML
 from markdown_it.rules_block import StateBlock, heading, lheading, paragraph
+from markdown_it.rules_core import StateCore
 from markdown_it.token import Token
 from markdown_it.utils import EnvType, OptionsDict
 
 from note_mcp.api.embeds import (
     generate_embed_html,
     get_embed_service,
+    has_dedicated_pattern,
 )
 from note_mcp.utils.cjk_emphasis import tokenize_emphasis, tokenize_strikethrough
+from note_mcp.utils.inline_markdown import escape_all
 from note_mcp.utils.whitespace import DROPPED_CLASS, trim
 
 # Block notations: a whole source line starting at column 0, matched by the
@@ -44,8 +48,9 @@ _STOCK_JP_URL = "https://money.note.com/companies/{}"
 # US stocks: $GOOG (uppercase ticker)
 _STOCK_US_LINE_PATTERN = re.compile(r"\$([A-Z]+)")
 _STOCK_US_URL = "https://money.note.com/us-companies/{}"
-# A URL alone on a source line; embedded when get_embed_service knows it
-_URL_LINE_PATTERN = re.compile(r"https?://\S+")
+# A line starting as a URL; "https\://" is text (html_to_markdown writes it so)
+_URL_LINE_START_PATTERN = re.compile(r"https?://")
+_EMBED_TOKEN_TYPE = "embed"
 # Block rules whose content a block notation line ends, as an hr line does
 _BLOCK_NOTATION_TERMINATES = ["paragraph", "reference", "blockquote", "list"]
 # The same for a heading line, as markdown-it-py registers its heading rule
@@ -137,7 +142,7 @@ def html_transformer(
 # Matches: <p name="..." id="...">https://youtube.com/watch?v=xxx</p>
 # Uses negative lookbehind to exclude paragraphs inside list items
 _STANDALONE_EMBED_URL_IN_HTML_PATTERN = re.compile(
-    r'(?<!<li>)<p\s+name="[^"]+"\s+id="[^"]+">(\s*)(https?://\S+?)(\s*)</p>',
+    r'(?<!<li>)<p\s+name="[^"]+"\s+id="[^"]+">(\s*)(https?://[^\s<]+)(\s*)</p>',
     re.IGNORECASE,
 )
 # Splits HTML at blockquote tags, keeping the tags, to tell the depth of each part
@@ -145,11 +150,11 @@ _BLOCKQUOTE_TAG_SPLIT_PATTERN = re.compile(r"(</?blockquote\b[^>]*>)", re.IGNORE
 
 
 def _convert_standalone_embed_urls(html: str) -> str:
-    """Convert standalone embed URLs to figure elements.
+    """Convert the embed URLs left in paragraphs of list items and HTML blocks to figure elements.
 
-    Detects standalone URLs (URLs that are alone in a paragraph) and converts
-    supported embed URLs (YouTube, Twitter, note.com, GitHub Gist, GitHub Repository,
-    noteマネー, Zenn.dev, Google Slides, SpeakerDeck) to figure elements.
+    The URLs of top-level paragraphs are embeds already (_embed_paragraphs).
+    Of the paragraphs left, only URLs of EMBED_PATTERNS are converted, as
+    before Issue #262; any other URL there stays text.
 
     Paragraphs inside a blockquote, at any depth, are left as text (Issue #336).
     A lookbehind like the one for <li> is not enough there, because other
@@ -166,16 +171,9 @@ def _convert_standalone_embed_urls(html: str) -> str:
     """
 
     def replace_embed_url(match: re.Match[str]) -> str:
-        url = match.group(2).strip()
-
-        # Check if this URL is a supported embed URL
-        service = get_embed_service(url)
-        if service is None:
-            # Not an embed URL, keep original paragraph
-            return match.group(0)
-
-        # Generate embed HTML
-        return generate_embed_html(url, service)
+        # The HTML text of the URL; generate_embed_html escapes it again
+        url = html_entities.unescape(match.group(2))
+        return generate_embed_html(url) if has_dedicated_pattern(url) else match.group(0)
 
     # Not embedded inside a blockquote: note.com's editor keeps a URL pasted
     # in a quote as text, and an embed sent inside a quote is saved in the
@@ -531,9 +529,11 @@ def _embed_url_of_line(line: str) -> str | None:
         return _STOCK_JP_URL.format(match.group(1))
     if match := _STOCK_US_LINE_PATTERN.fullmatch(line):
         return _STOCK_US_URL.format(match.group(1))
-    if _URL_LINE_PATTERN.fullmatch(line) and get_embed_service(line) is not None:
-        return line
-    return None
+    if _URL_LINE_START_PATTERN.match(line) is None:
+        return None
+    # Backslash escapes and character references are read as in any Markdown text
+    url = unescapeAll(line)
+    return url if get_embed_service(url) is not None else None
 
 
 def is_notation_line(line: str) -> bool:
@@ -553,8 +553,8 @@ def _block_embed(state: StateBlock, start_line: int, end_line: int, silent: bool
 
     Matches a line starting at column 0 (_column_zero_line) that is a stock
     notation (^5243, $GOOG) or a URL get_embed_service knows, and makes it a
-    paragraph of the URL alone, which _convert_standalone_embed_urls turns
-    into the embed. Registered with _BLOCK_NOTATION_TERMINATES like
+    paragraph of the URL alone, which _embed_paragraphs turns into the embed.
+    The URL is escaped there, so "__init__" in it is not read as bold. Registered with _BLOCK_NOTATION_TERMINATES like
     _block_notation, so the line ends a paragraph, list or blockquote right
     before it (Issue #333). Code and HTML blocks never reach it, so stock
     notation inside them stays text.
@@ -566,8 +566,50 @@ def _block_embed(state: StateBlock, start_line: int, end_line: int, silent: bool
     if url is None:
         return False
     if not silent:
-        _push_paragraph(state, start_line, url)
+        _push_paragraph(state, start_line, escape_all(url))
     return True
+
+
+def _embed_url_of_paragraph(inline: Token) -> str | None:
+    """The URL when the paragraph's content is the text of an embed URL and nothing else, else None."""
+    children = inline.children or []
+    if any(child.type != "text" for child in children):
+        # A link (<URL>), formatting, a line break, ...
+        return None
+    text = "".join(child.content for child in children).strip()
+    return text if get_embed_service(text) is not None else None
+
+
+def _embed_paragraphs(state: StateCore) -> None:
+    """markdown-it core rule replacing a top-level paragraph of a URL alone by an embed token.
+
+    Decided on the tokens, not on the HTML, because list items and HTML
+    blocks cannot be told apart there (Issue #262). A paragraph between raw
+    <blockquote> tags stays text like one in a quote (Issue #336).
+    """
+    tokens: list[Token] = []
+    raw_quote_depth = 0
+    position = 0
+    while position < len(state.tokens):
+        token = state.tokens[position]
+        if token.type == "html_block":
+            for tag in _BLOCKQUOTE_TAG_SPLIT_PATTERN.findall(token.content):
+                raw_quote_depth += -1 if tag.startswith("</") else 1
+        if token.type == "paragraph_open" and token.level == 0 and raw_quote_depth == 0:
+            # paragraph_open, inline, paragraph_close
+            url = _embed_url_of_paragraph(state.tokens[position + 1])
+            if url is not None:
+                tokens.append(Token(_EMBED_TOKEN_TYPE, "figure", 0, attrs={"data-src": url}, map=token.map, block=True))
+                position += 3
+                continue
+        tokens.append(token)
+        position += 1
+    state.tokens = tokens
+
+
+def _render_embed(renderer: RendererHTML, tokens: list[Token], idx: int, options: OptionsDict, env: EnvType) -> str:
+    """Render an embed token as the figure with a placeholder key."""
+    return generate_embed_html(str(tokens[idx].attrs["data-src"]))
 
 
 def _render_table_of_contents(
@@ -643,6 +685,10 @@ def _create_markdown_parser() -> MarkdownIt:
     md.block.ruler.before("lheading", "block_notation", _block_notation, {"alt": _BLOCK_NOTATION_TERMINATES})
     md.block.ruler.before("lheading", "block_embed", _block_embed, {"alt": _BLOCK_NOTATION_TERMINATES})
     md.add_render_rule(_TOC_TOKEN_TYPE, _render_table_of_contents)
+    # After text_join, which joins escaped characters and references into the text.
+    # No render rule here: inline_markdown compares what this parser renders, so
+    # it must not hold the random key of _render_embed
+    md.core.ruler.after("text_join", "embed_paragraphs", _embed_paragraphs)
     return md
 
 
@@ -667,7 +713,9 @@ def markdown_to_html(content: str) -> str:
 
     # Markdown conversion, including [TOC] and text alignment (Issue #330)
     # and stock notation and embed URL lines (Issue #333)
-    result: str = _create_markdown_parser().render(content)
+    parser = _create_markdown_parser()
+    parser.add_render_rule(_EMBED_TOKEN_TYPE, _render_embed)
+    result: str = parser.render(content)
 
     # Convert images to note.com format
     result = _convert_images_to_note_format(result)
@@ -685,8 +733,7 @@ def markdown_to_html(content: str) -> str:
     # This is required for the API to preserve <br> tags inside blockquotes
     result = _convert_blockquotes_to_note_format(result)
 
-    # Convert standalone embed URLs to figure elements (Issue #116)
-    # YouTube, Twitter, note.com URLs alone in a paragraph become embeds
+    # Convert the dedicated services' URLs left in list items and HTML blocks (Issue #116)
     result = _convert_standalone_embed_urls(result)
 
     # Convert code blocks to note.com format and handle newlines
