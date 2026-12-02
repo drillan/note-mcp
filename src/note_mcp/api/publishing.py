@@ -22,6 +22,16 @@ from note_mcp.models import (
 _OP_PUBLISH = "記事の公開"
 
 
+def _publish_call(article_key: str, tags: list[str] | None) -> str:
+    """Write the call that publishes the article, for the advice in an error.
+
+    It carries the tags of the failed publish: note.com saves tags only when
+    publishing, so a call without them would publish the article untagged (Issue #470).
+    """
+    tags_argument = f", tags={tags!r}" if tags else ""
+    return f"note_publish_article(article_id={article_key!r}{tags_argument})"
+
+
 class _UnregisteredEmbedError(NoteAPIError):
     """The body has embeds that are not registered, so nothing was published (Issue #457).
 
@@ -29,13 +39,13 @@ class _UnregisteredEmbedError(NoteAPIError):
     does not add the note of other failures ("publish it again").
     """
 
-    def __init__(self, article_key: str, urls: list[str], article_state: str) -> None:
+    def __init__(self, article_key: str, urls: list[str], article_state: str, tags: list[str] | None) -> None:
         super().__init__(
             code=ErrorCode.API_ERROR,
             message=(
                 f"note.com に登録されていない埋め込みがあるため公開しませんでした: {', '.join(urls)}。"
                 f"{article_state}{FAILED_EMBED_ADVICE}"
-                f"直した後に note_publish_article(article_id={article_key!r}) で公開してください。"
+                f"直した後に {_publish_call(article_key, tags)} で公開してください。"
             ),
             details={"article_key": article_key, "failed_embed_urls": urls},
         )
@@ -48,8 +58,8 @@ class _UnknownPublishResultError(NoteAPIError):
     note of other failures ("left unpublished"). details["may_be_published"] is True.
     """
 
-    def __init__(self, error: Exception, article_key: str, *, was_published: bool) -> None:
-        noted = with_article_key(error, article_key, _unknown_result_note(article_key, was_published))
+    def __init__(self, error: Exception, article_key: str, tags: list[str] | None, *, was_published: bool) -> None:
+        noted = with_article_key(error, article_key, _unknown_result_note(article_key, tags, was_published))
         super().__init__(
             code=noted.code,
             message=noted.message,
@@ -116,7 +126,9 @@ async def publish_article(
     assert article_input is not None  # Type narrowing
     draft = await create_draft(session, article_input)
     if draft.failed_embed_urls:
-        raise _UnregisteredEmbedError(draft.key, draft.failed_embed_urls, _created_draft_state(draft.key))
+        raise _UnregisteredEmbedError(
+            draft.key, draft.failed_embed_urls, _created_draft_state(draft.key), article_input.tags
+        )
 
     try:
         await _publish_draft(session, draft.key, article_input.tags, _created_draft_state(draft.key))
@@ -125,7 +137,7 @@ async def publish_article(
     except Exception as e:
         # Any failure is reported with the draft key, so the caller always learns
         # that a draft was left behind (not only for NoteAPIError)
-        raise with_article_key(e, draft.key, _unpublished_draft_note(draft.key)) from e
+        raise with_article_key(e, draft.key, _unpublished_draft_note(draft.key, article_input.tags)) from e
 
     return await _read_published(session, draft.key)
 
@@ -148,12 +160,9 @@ def _created_draft_state(article_key: str) -> str:
     return f"下書き（{article_key}）は作成済みで、未公開のまま残っています。"
 
 
-def _unpublished_draft_note(article_key: str) -> str:
+def _unpublished_draft_note(article_key: str, tags: list[str] | None) -> str:
     """Tell the caller about the draft left unpublished by a failed new-article publish."""
-    return (
-        f"{_created_draft_state(article_key)}"
-        f"note_publish_article(article_id={article_key!r}) で公開し直すか、削除してください。"
-    )
+    return f"{_created_draft_state(article_key)}{_publish_call(article_key, tags)} で公開し直すか、削除してください。"
 
 
 def _published_note(article_key: str) -> str:
@@ -164,10 +173,10 @@ def _published_note(article_key: str) -> str:
     )
 
 
-def _unknown_result_note(article_key: str, was_published: bool) -> str:
+def _unknown_result_note(article_key: str, tags: list[str] | None, was_published: bool) -> str:
     """Tell the caller how to check an article whose publishing may have succeeded (Issue #470)."""
     unknown = f"記事（{article_key}）が公開されたか分かりません。"
-    publish_again = f"note_publish_article(article_id={article_key!r}) で公開し直してください。"
+    publish_again = f"{_publish_call(article_key, tags)} で公開し直してください。"
     if was_published:
         # note_get_article cannot tell: the status is published either way, and
         # it returns the unpublished edits, not the published content
@@ -221,7 +230,7 @@ async def _publish_draft(session: Session, article_id: str, tags: list[str] | No
     registered_keys = {embed.key for embed in detail.embedded_contents}
     unregistered_urls = find_unregistered_embed_urls(article_body, registered_keys)
     if unregistered_urls:
-        raise _UnregisteredEmbedError(article_id, unregistered_urls, article_state)
+        raise _UnregisteredEmbedError(article_id, unregistered_urls, article_state, tags)
 
     # Issue #252: PUT /v1/text_notes/{id} requires 'free_body' (not 'body')
     # and hashtags in ["#tag1", "#tag2"] format (not dict format)
@@ -252,7 +261,7 @@ async def _publish_draft(session: Session, article_id: str, tags: list[str] | No
         # 5xx is unknown: a 2xx that is not JSON may come after publishing too.
         if isinstance(e, NoteAPIError) and is_client_error(e):
             raise
-        raise _UnknownPublishResultError(e, article_id, was_published=was_published) from e
+        raise _UnknownPublishResultError(e, article_id, tags, was_published=was_published) from e
 
     # note.com answered that it failed, so the article is not published
     raise_for_note_error(response, _OP_PUBLISH)
@@ -260,7 +269,7 @@ async def _publish_draft(session: Session, article_id: str, tags: list[str] | No
     try:
         published = parse_response(PublishUpdateResponse, response, _OP_PUBLISH).data
     except NoteAPIError as e:
-        raise _UnknownPublishResultError(e, article_id, was_published=was_published) from e
+        raise _UnknownPublishResultError(e, article_id, tags, was_published=was_published) from e
     if published.status != ArticleStatus.PUBLISHED:
         raise NoteAPIError(
             code=ErrorCode.API_ERROR,

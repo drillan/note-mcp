@@ -311,6 +311,8 @@ note.com の応答の `result` が `true` でないときは、保存できた�
 エラー [api_error]: Server error. Please try again later. 記事（n1234567890ab）が公開されたか分かりません。note_get_article('n1234567890ab') で確かめてください。ステータスが published なら公開済みです。draft なら note_publish_article(article_id='n1234567890ab') で公開し直してください。
 ```
 
+タグを指定した公開が失敗したときは、エラーが案内する `note_publish_article` の呼び出しに `tags=['Python', '入門']` の形で同じタグが入ります。タグは公開のときにしか保存されないため、公開し直すときも指定してください。`file_path` から取得したタグも同じです。
+
 公開済みの記事の未公開の変更を公開するときは、変更が公開されたかを `note_get_article` では区別できません。ステータスはどちらでも `published` で、本文は未公開の変更を返すためです。公開中の記事のページで確かめてください（エラーにもそう書かれます）。
 
 ---

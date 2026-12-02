@@ -868,13 +868,91 @@ _NOT_PUBLISHED_FAILURES = [
 ]
 
 
-async def _publish_existing(client: AsyncMock, reread: AsyncMock | None = None) -> Article:
+async def _publish_existing(
+    client: AsyncMock, reread: AsyncMock | None = None, tags: list[str] | None = None
+) -> Article:
     with (
         patch_api_client() as mock_client_class,
         patch("note_mcp.api.publishing.get_article_via_api", reread or AsyncMock()),
     ):
         mock_client_class.return_value = client
-        return await publish_article(create_mock_session(), article_id=_RECORDED_KEY)
+        return await publish_article(create_mock_session(), article_id=_RECORDED_KEY, tags=tags)
+
+
+# The tags of a failed publish, and the arguments its advice to publish again must show.
+# Without tags the advice is as it was.
+_TAGS_IN_ADVICE = [
+    pytest.param(["python", "#入門"], ", tags=['python', '#入門'])", id="tags"),
+    pytest.param([], ")", id="no tags"),
+]
+
+
+class TestPublishAgainAdviceKeepsTags:
+    """Issue #470: tags are saved only by publishing, so the advised call must carry them."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("tags", "expected"), _TAGS_IN_ADVICE)
+    @pytest.mark.parametrize("cause", [httpx2.ConnectTimeout("timed out"), httpx2.ReadTimeout("")])
+    async def test_new_article_unpublished_or_unknown(self, cause: Exception, tags: list[str], expected: str) -> None:
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _publish_new(
+                _NewArticleClient(put_error=cause), ArticleInput(title="New", body="Content.", tags=tags)
+            )
+
+        assert f"note_publish_article(article_id={_NEW_KEY!r}{expected} で公開し直" in exc_info.value.message
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("tags", "expected"), _TAGS_IN_ADVICE)
+    @pytest.mark.parametrize("fixture", ["note_detail_draft_true_draft.json", "note_detail_draft_true_published.json"])
+    async def test_existing_article_unknown(self, fixture: str, tags: list[str], expected: str) -> None:
+        client = _mock_client(load_note_response(fixture))
+        client.put.side_effect = httpx2.ReadTimeout("")
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _publish_existing(client, tags=tags)
+
+        assert f"note_publish_article(article_id={_RECORDED_KEY!r}{expected} で公開し直" in exc_info.value.message
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("tags", "expected"), _TAGS_IN_ADVICE)
+    async def test_response_of_another_shape(self, tags: list[str], expected: str) -> None:
+        client = _mock_client(load_note_response("note_detail_draft_true_draft.json"))
+        client.put.return_value = {"data": {}}
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _publish_existing(client, tags=tags)
+
+        assert f"note_publish_article(article_id={_RECORDED_KEY!r}{expected} で公開し直" in exc_info.value.message
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("tags", "expected"), _TAGS_IN_ADVICE)
+    async def test_unregistered_embed_of_an_existing_draft(self, tags: list[str], expected: str) -> None:
+        detail = load_note_response("note_detail.json")
+        detail["data"]["note_draft"]["body"] += _UNREGISTERED_FIGURE
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _publish_existing(_mock_client(detail), tags=tags)
+
+        assert f"note_publish_article(article_id={_RECORDED_KEY!r}{expected} で公開して" in exc_info.value.message
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("tags", "expected"), _TAGS_IN_ADVICE)
+    @pytest.mark.parametrize(
+        "client_args",
+        [
+            pytest.param({"embed_error": NoteAPIError(code=ErrorCode.API_ERROR, message="failed")}, id="not resolved"),
+            pytest.param({"registered_listed": False}, id="not listed"),
+        ],
+    )
+    async def test_unregistered_embed_of_a_new_article(
+        self, client_args: dict[str, Any], tags: list[str], expected: str
+    ) -> None:
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _publish_new(
+                _NewArticleClient(**client_args), ArticleInput(title="New", body=f"{_YOUTUBE_URL}\n", tags=tags)
+            )
+
+        assert f"note_publish_article(article_id={_NEW_KEY!r}{expected} で公開して" in exc_info.value.message
 
 
 class TestPublishResultIsUnknown:
