@@ -24,6 +24,7 @@ src/note_mcp/
 │   ├── cleanup.py     # 複数のリソースを閉じる（1 つの失敗で残りを開いたままにしない）
 │   ├── file_parser.py # Markdownファイル解析（フロントマター・ローカル画像）
 │   ├── html_to_markdown.py # HTML→Markdown変換
+│   ├── inline_markdown.py # 段落などの中身のHTML→Markdown変換（記号のエスケープ）
 │   ├── markdown.py    # Markdown共通処理
 │   ├── markdown_to_html.py # Markdown→HTML変換
 │   └── private_file.py # 権限 600 のファイルへの置き換え（セッション・キャプチャ・export の JSON）

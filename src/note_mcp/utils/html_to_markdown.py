@@ -9,6 +9,18 @@ import re
 from collections.abc import Callable
 
 from note_mcp.models import ErrorCode, NoteAPIError
+from note_mcp.utils.inline_markdown import (
+    ALIGNED,
+    HEADING,
+    LIST_ITEM,
+    PARAGRAPH,
+    QUOTE,
+    THEMATIC_BREAK_PATTERN,
+    InlineContext,
+    cited_paragraph_to_markdown,
+    image_to_markdown,
+    inline_to_markdown,
+)
 
 # Pre-compiled regex patterns for basic elements
 # Match <pre><code>...</code></pre> with or without class="codeBlock"
@@ -37,11 +49,6 @@ _BLOCKQUOTE_FIGURE_PATTERN = re.compile(
     r"<figcaption>(.*?)</figcaption>\s*</figure>",
     re.DOTALL | re.IGNORECASE,
 )
-_BR_PATTERN = re.compile(r"<br\s*/?>", re.IGNORECASE)
-_FIGCAPTION_LINK_PATTERN = re.compile(
-    r'<a\s+href="([^"]+)"[^>]*>([^<]+)</a>',
-    re.IGNORECASE,
-)
 _IMAGE_FIGURE_PATTERN = re.compile(
     r'<figure[^>]*>\s*<img[^>]*src="([^"]+)"[^>]*alt="([^"]*)"[^>]*>\s*'
     r"<figcaption>(.*?)</figcaption>\s*</figure>",
@@ -53,8 +60,19 @@ _IMAGE_FIGURE_PATTERN_ALT = re.compile(
     r"<figcaption>(.*?)</figcaption>\s*</figure>",
     re.DOTALL | re.IGNORECASE,
 )
-# Boundaries of the paragraphs inside a list item
-_PARAGRAPH_SPLIT_PATTERN = re.compile(r"</?p\b[^>]*>", re.IGNORECASE)
+# Two of these on each side enclose the number of a converted block in its
+# placeholder. A Unicode noncharacter, because html.unescape never makes one
+# from an entity. One in the input itself is written as _ESCAPED_MARK during
+# the conversion: two in a row are then always followed by "x", never by a
+# number, so no text is read as a placeholder. The escaped form also starts and
+# ends with the mark, because the character beside a symbol decides how the
+# symbol is read.
+_MARK = chr(0xFDD0)
+_ESCAPED_MARK = f"{_MARK}x{_MARK}"
+_PLACEHOLDER = _MARK * 2 + "{}" + _MARK * 2
+# Boundaries of the paragraphs inside a list item or quote, and the
+# placeholders of converted blocks between them, which are kept
+_PIECE_SPLIT_PATTERN = re.compile(rf"</?p\b[^>]*>|({_MARK}{{2}}[0-9]+{_MARK}{{2}})", re.IGNORECASE)
 _UL_PATTERN = re.compile(r"<ul[^>]*>(.*?)</ul>", re.DOTALL | re.IGNORECASE)
 _OL_PATTERN = re.compile(r"<ol[^>]*>(.*?)</ol>", re.DOTALL | re.IGNORECASE)
 # Matches the opening tag of a list; used to check that list conversion makes progress
@@ -67,11 +85,11 @@ _LINK_PATTERN = re.compile(
     r'<a\s+href="([^"]+)"[^>]*>(.*?)</a>',
     re.DOTALL | re.IGNORECASE,
 )
-_STRONG_PATTERN = re.compile(r"<strong>(.*?)</strong>", re.DOTALL | re.IGNORECASE)
-_EM_PATTERN = re.compile(r"<em>(.*?)</em>", re.DOTALL | re.IGNORECASE)
-_INLINE_CODE_PATTERN = re.compile(r"<code>(.*?)</code>", re.DOTALL | re.IGNORECASE)
+_STRONG_PATTERN = re.compile(r"<strong(?:\s[^>]*)?>(.*?)</strong>", re.DOTALL | re.IGNORECASE)
+_EM_PATTERN = re.compile(r"<em(?:\s[^>]*)?>(.*?)</em>", re.DOTALL | re.IGNORECASE)
+_INLINE_CODE_PATTERN = re.compile(r"<code(?:\s[^>]*)?>(.*?)</code>", re.DOTALL | re.IGNORECASE)
 # note.com's editor uses <s>; <del> and <strike> also mean strikethrough (Issue #420)
-_STRIKETHROUGH_PATTERN = re.compile(r"<(s|del|strike)>(.*?)</\1>", re.DOTALL | re.IGNORECASE)
+_STRIKETHROUGH_PATTERN = re.compile(r"<(s|del|strike)(?:\s[^>]*)?>(.*?)</\1>", re.DOTALL | re.IGNORECASE)
 
 # TOC element pattern (note.com uses TableOfContents class)
 # Match elements with class containing "TableOfContents"
@@ -111,10 +129,11 @@ _TEXT_ALIGN_P_PATTERN = re.compile(
 # Only real tags: a "<" followed by a letter or "/". Text "<" is escaped by
 # note.com, and the alignment markers "<-" and "->" must survive (Issue #295).
 _TAG_PATTERN = re.compile(r"</?[a-zA-Z][^>]*>")
-# A code block placeholder at the start of a line, optionally after a list
-# marker; the code block is indented to sit inside the list item
-_CODE_PLACEHOLDER_LINE_PATTERN = re.compile(
-    r"^(?P<prefix>[ ]*(?:[-*] |\d+[.)] )?)__CODE_BLOCK_(?P<index>\d+)__$",
+_PLACEHOLDER_PATTERN = re.compile(rf"{_MARK}{{2}}([0-9]+){_MARK}{{2}}")
+# A block's placeholder with the indentation and list marker before it, if
+# any; the block is indented to sit inside the list item
+_PLACEHOLDER_IN_LINE_PATTERN = re.compile(
+    rf"(?:^(?P<prefix>[ ]*(?:[-*] |\d+[.)] )?))?{_MARK}{{2}}(?P<index>[0-9]+){_MARK}{{2}}",
     re.MULTILINE,
 )
 # Markers of a list: the usual one, and the one for a list right after a list
@@ -122,31 +141,6 @@ _CODE_PLACEHOLDER_LINE_PATTERN = re.compile(
 # bullet or its number's delimiter changes (Issue #331).
 _BULLETS = ("-", "*")
 _ORDERED_DELIMITERS = (".", ")")
-_THEMATIC_BREAK_PATTERN = re.compile(r"(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$")
-# Starts of a Markdown line that CommonMark reads as a block; a line of text
-# starting so gets a backslash before its first character (Issue #415)
-_BLOCK_START_PATTERNS = (
-    re.compile(r"[-+*](?:[ \t]|$)"),  # bullet list item
-    re.compile(r">"),  # blockquote
-    re.compile(r"#{1,6}(?:[ \t]|$)"),  # ATX heading
-    _THEMATIC_BREAK_PATTERN,
-    re.compile(r"(?:=+|-+)[ \t]*$"),  # setext heading underline
-    re.compile(r"`{3,}|~{3,}"),  # code fence
-    re.compile(r"<[/!?a-zA-Z]"),  # HTML block (not "<-", the left alignment notation)
-    re.compile(r"\[[^\]]+\]:"),  # link reference definition
-)
-# An ordered list marker; escaped by a backslash before its delimiter
-_ORDERED_MARKER_PATTERN = re.compile(r"\d{1,9}[.)](?:[ \t]|$)")
-_URL_PREFIXES = ("http://", "https://")
-# Where the backslash goes in a line that may still start with tags: before
-# the delimiter of an ordered marker, or before the colon of a URL ("\h" is
-# not an escape, so a URL cannot get it before its first character)
-_ORDERED_ESCAPE_POINT = re.compile(r"(?:<[^>]*>)*\d{1,9}(?=[.)])")
-_URL_ESCAPE_POINT = re.compile(r"(?:<[^>]*>)*https?(?=:)")
-# Joins the lines of an aligned paragraph: the notation is one line, so the
-# <br> stays HTML. An entity, because tags are stripped before entities are
-# decoded (Issue #415).
-_ALIGNED_LINE_BREAK = "&lt;br&gt;"
 _QUOTE_PREFIX = "> "
 _UUID_ATTR_PATTERN = re.compile(
     r'\s(?:name|id)="[a-f0-9-]{36}"',
@@ -183,28 +177,39 @@ def _strip_fence_markers(code: str) -> str:
     return code.strip()
 
 
-def _create_code_block_extractor(code_blocks: list[str]) -> Callable[[re.Match[str]], str]:
-    """Create a code block extractor closure with local storage.
+def _block_extractor(blocks: list[str], convert: Callable[[re.Match[str]], str]) -> Callable[[re.Match[str]], str]:
+    """A replacement function that keeps convert's Markdown in blocks and returns its placeholder.
 
-    Args:
-        code_blocks: List to store extracted code blocks (mutated in place)
-
-    Returns:
-        A function that extracts code blocks and returns placeholders
+    The Markdown is restored at the very end, after tags are stripped and
+    entities decoded, so "<" and ">" in code survive (Issue #295) and a
+    figure inside a list item is not escaped as the item's text (Issue #449).
     """
 
-    def extract_code_block(match: re.Match[str]) -> str:
-        """Extract code block and replace with placeholder."""
-        code = match.group(1)
-        code = html.unescape(code)
-        # Remove any remaining fence markers (``` at start/end)
-        code = _strip_fence_markers(code)
-        code_blocks.append(f"```\n{code}\n```")
-        # Restored at the very end, after tags are stripped and entities
-        # decoded, so "<" and ">" in code survive (Issue #295)
-        return f"__CODE_BLOCK_{len(code_blocks) - 1}__\n\n"
+    def extract(match: re.Match[str]) -> str:
+        blocks.append(convert(match))
+        return f"\n\n{_PLACEHOLDER.format(len(blocks) - 1)}\n\n"
 
-    return extract_code_block
+    return extract
+
+
+def _convert_code_block(match: re.Match[str]) -> str:
+    """Convert a code block to a fenced one."""
+    # Remove any remaining fence markers (``` at start/end)
+    code = _strip_fence_markers(html.unescape(match.group(1)))
+    return f"```\n{code}\n```"
+
+
+def _split_pieces(content: str) -> list[str]:
+    """The paragraphs and block placeholders of a list item or quote, in order."""
+    return [piece for piece in _PIECE_SPLIT_PATTERN.split(content) if piece and piece.strip()]
+
+
+def _to_markdown(content: str, context: InlineContext) -> str:
+    """Inline HTML as Markdown with "&", "<" and ">" encoded.
+
+    Tags are stripped from the whole text later, and entities decoded last.
+    """
+    return html.escape(inline_to_markdown(content, context), quote=False)
 
 
 def _convert_text_align_paragraph(match: re.Match[str]) -> str:
@@ -220,9 +225,10 @@ def _convert_text_align_paragraph(match: re.Match[str]) -> str:
         - left: <-text
     """
     alignment = match.group(2).lower()
-    # markdown_to_html reads the notation's content as inline only, so its
-    # lines need no escaping
-    content = _ALIGNED_LINE_BREAK.join(_split_line_breaks(match.group(3)))
+    content = _to_markdown(match.group(3), ALIGNED[alignment])
+    if not content:
+        # An empty paragraph is dropped; "-><-" would be read as the text "<-"
+        return "\n\n"
 
     alignment_formats = {
         "center": f"->{content}<-\n\n",
@@ -236,145 +242,108 @@ def _convert_embed_figure(match: re.Match[str]) -> str:
     """Convert an embed figure to its URL line, or a stock embed to stock notation."""
     url = html.unescape(match.group(1))
     if jp := _STOCK_JP_URL_PATTERN.fullmatch(url):
-        return f"^{jp.group(1)}\n\n"
+        return f"^{jp.group(1)}"
     if us := _STOCK_US_URL_PATTERN.fullmatch(url):
-        return f"${us.group(1)}\n\n"
-    return f"{url}\n\n"
+        return f"${us.group(1)}"
+    return url
 
 
-def _restore_code_blocks(markdown: str, code_blocks: list[str]) -> str:
-    """Put code blocks back in place of their placeholders.
+def _restore_blocks(markdown: str, blocks: list[str]) -> str:
+    """Put blocks back in place of their placeholders.
 
-    A code block that starts a list item is indented under the item's marker,
-    so the fence stays inside the item.
+    A block that starts a list item is indented under the item's marker, so
+    it stays inside the item. A block inside a heading or aligned paragraph
+    stands in the middle of its line.
     """
 
     def restore(match: re.Match[str]) -> str:
-        prefix = match.group("prefix")
-        block = code_blocks[int(match.group("index"))]
+        prefix = match.group("prefix") or ""
+        block = blocks[int(match.group("index"))]
         indent = " " * len(prefix)
         return prefix + block.replace("\n", "\n" + indent)
 
-    return _CODE_PLACEHOLDER_LINE_PATTERN.sub(restore, markdown)
+    return _PLACEHOLDER_IN_LINE_PATTERN.sub(restore, markdown)
 
 
 def _convert_heading(match: re.Match[str]) -> str:
     """Convert heading to Markdown format."""
     level = int(match.group(1)[1])  # h1 -> 1, h2 -> 2, etc.
-    text = match.group(2).strip()
+    text = _to_markdown(match.group(2), HEADING)
     return f"{'#' * level} {text}\n\n"
-
-
-def _insert_backslash(line: str, escape_point: re.Pattern[str]) -> str:
-    """Put a backslash at the end of escape_point's match at the start of line.
-
-    Raises:
-        NoteAPIError: CONVERSION_FAILED if escape_point does not match, which
-            means the line's markup hides the character to escape.
-    """
-    match = escape_point.match(line)
-    if match is None:
-        raise NoteAPIError(
-            code=ErrorCode.CONVERSION_FAILED,
-            message=f"行の先頭の記号をエスケープする位置が見つかりません: {line[:_ERROR_FRAGMENT_LENGTH]}",
-            details={"line": line[:_ERROR_FRAGMENT_LENGTH]},
-        )
-    return line[: match.end()] + "\\" + line[match.end() :]
-
-
-def _escape_block_start(line: str, at_column_zero: bool) -> str:
-    """Escape a line of text whose Markdown would be read as a block (Issue #415).
-
-    The line may still hold inline tags and entities; it is judged by the text
-    it becomes in the Markdown. A backslash before an ASCII punctuation
-    character is dropped by markdown_to_html, so the HTML keeps the text.
-
-    CommonMark's block markers are escaped wherever the line is. The line
-    notations of markdown_to_html ([TOC], alignment, stock notation, embed
-    URLs) are escaped only when at_column_zero: in a list item or quote they
-    are not read as notations, and a backslash there would only make the
-    Markdown harder to read and edit.
-    """
-    # Not imported at module level: markdown_to_html imports note_mcp.api,
-    # whose articles module imports this module, so a module-level import
-    # fails when this module is imported first
-    from note_mcp.utils.markdown_to_html import is_notation_line
-
-    text = html.unescape(_TAG_PATTERN.sub("", _convert_inline_elements(line)))
-    if _ORDERED_MARKER_PATTERN.match(text):
-        return _insert_backslash(line, _ORDERED_ESCAPE_POINT)
-    is_notation = at_column_zero and is_notation_line(text)
-    if is_notation and text.startswith(_URL_PREFIXES):
-        return _insert_backslash(line, _URL_ESCAPE_POINT)
-    if is_notation or any(pattern.match(text) for pattern in _BLOCK_START_PATTERNS):
-        return "\\" + line
-    return line
-
-
-def _split_line_breaks(content: str, strip_tags: bool = False) -> list[str]:
-    """The lines between <br>, each stripped (after removing its tags when strip_tags), empty ones dropped."""
-    lines = [(_TAG_PATTERN.sub("", line) if strip_tags else line).strip() for line in _BR_PATTERN.split(content)]
-    return [line for line in lines if line]
-
-
-def _line_breaks_to_newlines(content: str, continuation_indent: str, strip_tags: bool = False) -> str:
-    """Turn each <br> into a line break, the Markdown markdown_to_html turns back into <br> (Issue #335).
-
-    continuation_indent goes before every line after the first, so a list
-    item's or quote's lines stay inside it; an empty one means the lines
-    start at column 0, a top-level paragraph. Every line is escaped by
-    _escape_block_start, the first one too.
-    """
-    lines = _split_line_breaks(content, strip_tags)
-    at_column_zero = not continuation_indent
-    return ("\n" + continuation_indent).join(_escape_block_start(line, at_column_zero) for line in lines)
 
 
 def _convert_paragraph(match: re.Match[str]) -> str:
     """Convert paragraph to Markdown format."""
-    content = _line_breaks_to_newlines(match.group(1), continuation_indent="")
-    return f"{content}\n\n"
-
-
-def _convert_blockquote_figure(match: re.Match[str]) -> str:
-    """Convert blockquote figure to Markdown format."""
-    figcaption = match.group(2).strip()
-
-    # An empty quote line separates the paragraphs (Issue #409)
-    paragraphs = [
-        _line_breaks_to_newlines(piece, _QUOTE_PREFIX) for piece in _PARAGRAPH_SPLIT_PATTERN.split(match.group(1))
+    pieces = [
+        piece if _PLACEHOLDER_PATTERN.fullmatch(piece) else _to_markdown(piece, PARAGRAPH)
+        for piece in _split_pieces(match.group(1))
     ]
-    body = ("\n" + _QUOTE_PREFIX.rstrip() + "\n" + _QUOTE_PREFIX).join(piece for piece in paragraphs if piece)
-    quote_lines = [_QUOTE_PREFIX + body] if body else []
+    return "\n\n".join(pieces) + "\n\n"
 
-    # Add citation if present
-    if figcaption:
-        # Check for link in figcaption
-        link_match = _FIGCAPTION_LINK_PATTERN.search(figcaption)
-        if link_match:
-            url = link_match.group(1)
-            text = link_match.group(2)
-            quote_lines.append(f"{_QUOTE_PREFIX}— {text} ({url})")
-        else:
-            quote_lines.append(f"{_QUOTE_PREFIX}— {figcaption}")
 
-    return "\n".join(quote_lines) + "\n\n"
+def _has_content(content: str) -> bool:
+    """Whether anything but tags and whitespace is in the HTML."""
+    return bool(_TAG_PATTERN.sub("", content).strip())
+
+
+def _quote_lines(markdown: str) -> str:
+    """Put the quote marker before each line; "" stays empty."""
+    if not markdown:
+        return ""
+    return "\n".join((_QUOTE_PREFIX + line).rstrip() for line in markdown.split("\n"))
+
+
+def _blockquote_converter(blocks: list[str]) -> Callable[[re.Match[str]], str]:
+    """A function that converts a blockquote figure, its code blocks taken from blocks."""
+
+    def convert_piece(piece: str, figcaption: str) -> str:
+        """Convert a paragraph or placeholder, followed by the citation line if figcaption is not empty."""
+        if placeholder := _PLACEHOLDER_PATTERN.fullmatch(piece):
+            block = blocks[int(placeholder.group(1))]
+            return f"{block}\n{cited_paragraph_to_markdown('', figcaption)}" if figcaption else block
+        return cited_paragraph_to_markdown(piece, figcaption) if figcaption else inline_to_markdown(piece, QUOTE)
+
+    def convert_body(content: str, figcaption: str) -> str:
+        # (HTML, whether it is the inside of a nested quote)
+        pieces: list[tuple[str, bool]] = []
+        position = 0
+        for nested, start, end in _find_matching_tags(content, "blockquote"):
+            pieces += [(piece, False) for piece in _split_pieces(content[position:start])]
+            pieces.append((nested, True))
+            position = end
+        pieces += [(piece, False) for piece in _split_pieces(content[position:])]
+        # Pieces without content are left out, so the citation follows the last one with content
+        pieces = [piece for piece in pieces if _has_content(piece[0])]
+        if not pieces:
+            return cited_paragraph_to_markdown("", figcaption) if figcaption else ""
+
+        converted: list[str] = []
+        for number, (piece, is_nested) in enumerate(pieces, start=1):
+            citation = figcaption if number == len(pieces) else ""
+            converted.append(
+                _quote_lines(convert_body(piece, citation)) if is_nested else convert_piece(piece, citation)
+            )
+        # An empty quote line separates the paragraphs (Issue #409)
+        return "\n\n".join(converted)
+
+    def convert(match: re.Match[str]) -> str:
+        return _quote_lines(convert_body(match.group(1), match.group(2).strip()))
+
+    return convert
 
 
 def _convert_image_figure(match: re.Match[str], alt_first: bool = False) -> str:
-    """Convert image figure to Markdown format."""
-    if alt_first:
-        alt = match.group(1)
-        src = match.group(2)
-        caption = match.group(3).strip()
-    else:
-        src = match.group(1)
-        alt = match.group(2)
-        caption = match.group(3).strip()
+    """Convert image figure to Markdown format.
 
-    if caption:
-        return f'![{alt}]({src} "{caption}")\n\n'
-    return f"![{alt}]({src})\n\n"
+    The caption becomes the image's title, which is text only: formatting in
+    it is written with its Markdown delimiters and stays as text.
+    """
+    if alt_first:
+        alt, src, caption = match.groups()
+    else:
+        src, alt, caption = match.groups()
+    caption_text = _TAG_PATTERN.sub("", _convert_inline_elements(caption)).strip()
+    return image_to_markdown(html.unescape(alt), html.unescape(src), html.unescape(caption_text))
 
 
 def _find_matching_tags(
@@ -485,17 +454,13 @@ def _convert_list(html_content: str, symbol: str, indent: str = "") -> str:
             own_content = own_content[:start] + own_content[end:]
         marker = f"{counter}{symbol} " if ordered else f"{symbol} "
         content_indent = indent + " " * len(marker)
-        # Inline elements are converted before the item's other tags are
-        # stripped; stripped first, they lost their Markdown and a link its
-        # URL (Issue #422). Converted before splitting at <br>, so an element
-        # spanning a <br> is converted as in a paragraph.
         pieces = [
-            _line_breaks_to_newlines(_convert_inline_elements(piece), content_indent, strip_tags=True)
-            for piece in _PARAGRAPH_SPLIT_PATTERN.split(own_content)
+            piece if _PLACEHOLDER_PATTERN.fullmatch(piece) else _to_markdown(piece, LIST_ITEM)
+            for piece in _split_pieces(own_content)
         ]
-        text = ("\n\n" + content_indent).join(piece for piece in pieces if piece)
+        text = ("\n\n" + content_indent).join(piece.replace("\n", "\n" + content_indent) for piece in pieces if piece)
         # "**" is no block on its own, but "* **" is a thematic break (Issue #331)
-        if _THEMATIC_BREAK_PATTERN.match(marker + html.unescape(text.partition("\n")[0])):
+        if THEMATIC_BREAK_PATTERN.match(marker + html.unescape(text.partition("\n")[0])):
             text = "\\" + text
 
         # Add list item
@@ -618,14 +583,14 @@ def _convert_outside_lists(html_content: str) -> str:
     # 水平線
     result = _HR_PATTERN.sub("\n---\n\n", html_content)
 
-    # インライン要素（リンク、太字、斜体、インラインコード）
-    result = _convert_inline_elements(result)
-
     # テキスト配置を持つ段落（通常の段落変換より先に処理）
     result = _TEXT_ALIGN_P_PATTERN.sub(_convert_text_align_paragraph, result)
 
-    # 段落（他の要素処理後に適用）
+    # 段落（中のインライン要素もここで変換する）
     result = _PARAGRAPH_PATTERN.sub(_convert_paragraph, result)
+
+    # 段落の外に残ったインライン要素（リンク、太字、斜体、インラインコード）
+    result = _convert_inline_elements(result)
 
     # UUID属性削除（残存する場合のクリーンアップ）
     result = _UUID_ATTR_PATTERN.sub("", result)
@@ -646,27 +611,30 @@ def html_to_markdown(html_content: str) -> str:
     if not html_content or not html_content.strip():
         return ""
 
-    # Use local storage for code blocks (thread-safe)
-    code_blocks: list[str] = []
-    extract_code_block = _create_code_block_extractor(code_blocks)
+    # Markdown of the code blocks and figures (local, so thread-safe)
+    blocks: list[str] = []
 
-    result = html_content
+    # 入力にある目印の文字を、プレースホルダーと読まれない形にする（最後に戻す）
+    result = html_content.replace(_MARK, _ESCAPED_MARK)
 
     # 1. コードブロック（プレースホルダーで保護）
-    result = _CODE_BLOCK_PATTERN.sub(extract_code_block, result)
+    result = _CODE_BLOCK_PATTERN.sub(_block_extractor(blocks, _convert_code_block), result)
     # Also handle <pre> without <code> tag (some note.com formats)
-    result = _PRE_ONLY_PATTERN.sub(extract_code_block, result)
+    result = _PRE_ONLY_PATTERN.sub(_block_extractor(blocks, _convert_code_block), result)
 
     # 2. TOC要素を[TOC]マーカーに変換
     result = _TOC_ELEMENT_PATTERN.sub("[TOC]\n\n", result)
     result = _TOC_ELEMENT_SIMPLE_PATTERN.sub("[TOC]\n\n", result)
     result = _TOC_CUSTOM_ELEMENT_PATTERN.sub("[TOC]\n\n", result)
 
-    # 3. figure要素（埋め込み、blockquote、image）
-    result = _EMBED_FIGURE_PATTERN.sub(_convert_embed_figure, result)
-    result = _BLOCKQUOTE_FIGURE_PATTERN.sub(_convert_blockquote_figure, result)
-    result = _IMAGE_FIGURE_PATTERN.sub(lambda m: _convert_image_figure(m, alt_first=False), result)
-    result = _IMAGE_FIGURE_PATTERN_ALT.sub(lambda m: _convert_image_figure(m, alt_first=True), result)
+    # 3. figure要素（埋め込み、image、blockquote。プレースホルダーで保護）
+    # 引用の中の画像を引用の変換で落とさないため、blockquote は最後
+    result = _EMBED_FIGURE_PATTERN.sub(_block_extractor(blocks, _convert_embed_figure), result)
+    result = _IMAGE_FIGURE_PATTERN.sub(_block_extractor(blocks, _convert_image_figure), result)
+    result = _IMAGE_FIGURE_PATTERN_ALT.sub(
+        _block_extractor(blocks, lambda m: _convert_image_figure(m, alt_first=True)), result
+    )
+    result = _BLOCKQUOTE_FIGURE_PATTERN.sub(_block_extractor(blocks, _blockquote_converter(blocks)), result)
 
     # 4. 見出し
     result = _HEADING_PATTERN.sub(_convert_heading, result)
@@ -685,5 +653,6 @@ def html_to_markdown(html_content: str) -> str:
     # 連続する空行を正規化（コードブロックの中の空行は保つため、復元より前に行う）
     result = re.sub(r"\n{3,}", "\n\n", result).strip()
 
-    # プレースホルダー復元（コードブロック）
-    return _restore_code_blocks(result, code_blocks)
+    # プレースホルダー復元（コードブロックとfigure）
+    result = _restore_blocks(result, blocks)
+    return result.replace(_ESCAPED_MARK, _MARK)
