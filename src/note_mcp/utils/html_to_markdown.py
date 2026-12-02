@@ -77,6 +77,15 @@ _LINKED_IMAGE_FIGURE_PATTERN = re.compile(
 )
 # What markdown_to_html wrote before, and still writes in a quote
 _LINKED_IMAGE_PARAGRAPH_PATTERN = re.compile(rf"<p(?:\s[^>]*)?>\s*{_LINKED_IMAGE}\s*</p>", re.IGNORECASE)
+# An attached file (Issue #462), the attributes in any order
+_ATTACHMENT_FIGURE_PATTERN = re.compile(
+    rf'<figure(?={_ATTRIBUTES}\sembedded-service="attachment")'
+    rf'(?={_ATTRIBUTES}\sembedded-content-key="(?P<key>[^"]+)"){_ATTRIBUTES}>(?P<content>.*?)</figure>',
+    re.DOTALL | re.IGNORECASE,
+)
+_ATTACHMENT_LINK_PATTERN = re.compile(
+    rf'<a(?={_ATTRIBUTES}\shref="(?P<href>[^"]+)"){_ATTRIBUTES}>(?P<content>.*?)</a>', re.DOTALL | re.IGNORECASE
+)
 # Two of these on each side enclose the number of a converted block in its
 # placeholder. A Unicode noncharacter, because html.unescape never makes one
 # from an entity. One in the input itself is written as _ESCAPED_MARK during
@@ -265,6 +274,25 @@ def _convert_embed_figure(match: re.Match[str]) -> str:
     # markdown_to_html decodes a character reference in the line (Issue #262).
     # Not html.unescape, which also decodes "&copy=" without a semicolon
     return url if unescapeAll(url) == url else url.replace("&", "&amp;")
+
+
+def _convert_attachment_figure(match: re.Match[str]) -> str:
+    """Convert the figure of an attached file to one line of HTML, which markdown_to_html keeps as it is.
+
+    Markdown has no notation for an attachment. note.com shows the card for
+    the key alone (dev account, 2026-12-02, Issue #462); the link tells the
+    reader of the Markdown which file it is.
+    """
+    link = _ATTACHMENT_LINK_PATTERN.search(match["content"])
+    line = ""
+    if link is not None:
+        # note.com's own HTML has the name in <strong>, followed by the size and other text
+        name = _STRONG_PATTERN.search(link["content"])
+        text = html.unescape(_TAG_PATTERN.sub("", name.group(1) if name else link["content"]))
+        # A blank line would end the HTML block
+        text = html.escape(" ".join(trim(text).splitlines()), quote=False)
+        line = f'<a href="{link["href"]}">{text}</a>'
+    return f'<figure embedded-service="attachment" embedded-content-key="{match["key"]}">{line}</figure>'
 
 
 def _restore_blocks(markdown: str, blocks: list[str]) -> str:
@@ -677,8 +705,9 @@ def html_to_markdown(html_content: str) -> str:
     result = _TOC_ELEMENT_SIMPLE_PATTERN.sub("[TOC]\n\n", result)
     result = _TOC_CUSTOM_ELEMENT_PATTERN.sub("[TOC]\n\n", result)
 
-    # 3. figure要素（埋め込み、image、blockquote。プレースホルダーで保護）
+    # 3. figure要素（添付、埋め込み、image、blockquote。プレースホルダーで保護）
     # 引用の中の画像を引用の変換で落とさないため、blockquote は最後
+    result = _ATTACHMENT_FIGURE_PATTERN.sub(_block_extractor(blocks, _convert_attachment_figure), result)
     result = _EMBED_FIGURE_PATTERN.sub(_block_extractor(blocks, _convert_embed_figure), result)
     result = _IMAGE_FIGURE_PATTERN.sub(_block_extractor(blocks, _convert_image_figure), result)
     result = _IMAGE_FIGURE_PATTERN_ALT.sub(

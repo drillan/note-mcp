@@ -416,6 +416,13 @@ class TestToolSchemas:
             f"missing={expected_required - actual_required}"
         )
 
+    def test_note_insert_attachment_schema(self) -> None:
+        """Test note_insert_attachment tool schema matches exactly (Issue #462)."""
+        schema = get_tools()["note_insert_attachment"].parameters
+
+        assert set(schema["properties"]) == {"file_path", "article_id"}
+        assert set(schema["required"]) == {"file_path", "article_id"}
+
     def test_note_create_from_file_tool_exists(self) -> None:
         """Test that note_create_from_file tool is registered."""
         tools = get_tools()

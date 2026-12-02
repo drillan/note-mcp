@@ -728,6 +728,7 @@ _SESSION_TOOLS_WITH_API: list[tuple[str, str, dict[str, object]]] = [
     ("note_upload_eyecatch", "upload_eyecatch_image", {"file_path": "/tmp/x.png", "note_id": "1"}),
     ("note_upload_body_image", "upload_body_image", {"file_path": "/tmp/x.png"}),
     ("note_insert_body_image", "insert_image_via_api", {"file_path": "/tmp/x.png", "article_id": "1"}),
+    ("note_insert_attachment", "insert_attachment", {"file_path": "/tmp/x.pdf", "article_id": "n1234567890ab"}),
     ("note_show_preview", "show_preview", {"article_key": "n1234567890ab"}),
     ("note_get_preview_html", "get_preview_html", {"article_key": "n1234567890ab"}),
     ("note_publish_article", "publish_article", {"article_id": "n1234567890ab"}),
@@ -766,7 +767,7 @@ def _valid_session() -> MagicMock:
 
 
 class TestUniformSessionHandling:
-    """セッションを使う 14 ツールが、同じ仕組みでセッションを確認する."""
+    """セッションを使う 15 ツールが、同じ仕組みでセッションを確認する."""
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("name", _SESSION_TOOL_NAMES)

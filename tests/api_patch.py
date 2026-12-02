@@ -13,6 +13,7 @@ from unittest.mock import MagicMock, patch
 
 _MODULES_USING_CLIENT = (
     "note_mcp.api.articles",
+    "note_mcp.api.attachments",
     "note_mcp.api.deletion",
     "note_mcp.api.embeds",
     "note_mcp.api.images",

@@ -20,6 +20,10 @@ note_detail_draft_true_*.json are GET /v3/notes/{key}?draft=true of one article,
 recorded from the dev account on 2026-12-02 (Issue #457) and cut down to the
 same fields and embedded_contents: as a draft, right after publishing, with
 unpublished edits (one embed registered, one not), and deleted.
+
+attachment_upload.json is POST /v2/attachments/upload of a PDF, recorded from
+the dev account on 2026-12-02 (Issue #462), with attachment_key and
+embedded_content_key replaced by made-up values.
 """
 
 from __future__ import annotations
@@ -32,6 +36,7 @@ from pydantic import BaseModel
 
 from note_mcp.api.responses import (
     AccessTokenResponse,
+    AttachmentUploadResponse,
     CreateNoteResponse,
     CurrentUserResponse,
     DraftDetailResponse,
@@ -188,6 +193,12 @@ _REQUIRED_ITEMS: list[tuple[type[BaseModel], str, tuple[str | int, ...]]] = [
     (NoteListResponse, "note_list.json", ("data", "notes", 0, "status")),
     (AccessTokenResponse, "access_token.json", ("data", "preview_access_token")),
     (EyecatchUploadResponse, "eyecatch_upload.json", ("data", "url")),
+    (AttachmentUploadResponse, "attachment_upload.json", ("data", "attachment_key")),
+    (AttachmentUploadResponse, "attachment_upload.json", ("data", "size")),
+    (AttachmentUploadResponse, "attachment_upload.json", ("data", "filename")),
+    (AttachmentUploadResponse, "attachment_upload.json", ("data", "embedded_content_key")),
+    (AttachmentUploadResponse, "attachment_upload.json", ("data", "html_for_embed")),
+    (AttachmentUploadResponse, "attachment_upload.json", ("data", "type")),
     (PresignedPostResponse, "presigned_post.json", ("data", "action")),
     (PresignedPostResponse, "presigned_post.json", ("data", "url")),
     (PresignedPostResponse, "presigned_post.json", ("data", "post")),

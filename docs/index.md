@@ -24,6 +24,7 @@ quickstart
 guide/authentication
 guide/articles
 guide/images
+guide/attachments
 guide/browser
 guide/http
 ```

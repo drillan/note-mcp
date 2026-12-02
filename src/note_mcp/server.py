@@ -14,6 +14,7 @@ from fastmcp import FastMCP
 from fastmcp.server.lifespan import lifespan
 
 from note_mcp.api.articles import create_draft, get_article, update_article
+from note_mcp.api.attachments import insert_attachment
 from note_mcp.api.deletion import delete_all_drafts, delete_draft
 from note_mcp.api.embeds import FAILED_EMBED_ADVICE
 from note_mcp.api.images import insert_image_via_api, upload_body_image, upload_eyecatch_image
@@ -415,6 +416,39 @@ async def note_insert_body_image(
         "画像を挿入しました。\n"
         f"記事ID: {result['article_id']}、キー: {result['article_key']}{caption_info}\n"
         f"画像URL: {result['image_url']}"
+    )
+
+
+@mcp.tool()
+@handle_api_error
+@require_session
+async def note_insert_attachment(
+    session: Session,
+    file_path: Annotated[str, "添付するファイルのパス"],
+    article_id: Annotated[str, "ファイルを添付する記事のキー（例: n1234567890ab）"],
+) -> str:
+    """記事本文の末尾に、読者がダウンロードできるファイル（PDF、ZIPなど）を添付します。
+
+    ファイルをアップロードし、記事の本文の末尾に添付を足して下書きとして保存します。
+    公開中の記事は変わりません。公開するには note_publish_article を使用してください。
+    空のファイルと、50MBを超えるファイルは添付できません。
+    1日にアップロードできる回数には、note.comの上限があります（無料会員は10回）。
+
+    note_get_article の本文では、添付は <figure embedded-service="attachment" ...> の1行になります。
+    その行を残して note_update_article で保存すると添付が残り、行を消すと添付が外れます。
+
+    Args:
+        file_path: 添付するファイルのパス
+        article_id: ファイルを添付する記事のキー
+
+    Returns:
+        添付結果のメッセージ
+    """
+    attachment = await insert_attachment(session, article_id, file_path)
+    return (
+        "ファイルを添付しました。\n"
+        f"記事ID: {attachment.article_id}、キー: {attachment.article_key}\n"
+        f"ファイル: {attachment.filename}（{attachment.size}）"
     )
 
 

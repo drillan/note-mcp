@@ -15,6 +15,7 @@ note.com記事管理用MCPサーバー。AIアシスタント（Claude Code, Cla
 - 🖼️ **画像アップロード**: アイキャッチ画像・記事内埋め込み画像のアップロード
   - アイキャッチ画像: 記事のサムネイル用
   - 本文用画像: S3直接アップロードでアイキャッチに影響なし
+- 📎 **ファイルの添付**: 読者がダウンロードできるファイルを記事に添付
 - 📋 **記事一覧**: 自分の記事一覧の取得
 - 👁️ **プレビュー**: API経由で高速な記事プレビュー表示・HTML取得
 - 🔄 **Markdown→HTML変換**: 自動的にnote.com互換のHTML形式に変換
@@ -303,6 +304,7 @@ https://www.python.org/
 | `note_upload_eyecatch` | アイキャッチ（見出し）画像をアップロード |
 | `note_upload_body_image` | 記事本文用の埋め込み画像をアップロード |
 | `note_insert_body_image` | 記事本文に画像を直接挿入 |
+| `note_insert_attachment` | 記事本文の末尾にファイル（PDF、ZIPなど）を[添付](docs/guide/attachments.md) |
 | `note_show_preview` | ブラウザで記事プレビューを表示（API経由で高速） |
 | `note_get_preview_html` | 記事プレビューのHTMLを取得 |
 

@@ -324,10 +324,11 @@ MCPツールテスト（`tests/e2e/test_mcp_tools.py`）は、MCP ツールの�
 
 ### 対象外のツール
 
-note-mcp の 17 個の MCP ツールのうち、次のツールは `test_mcp_tools.py` では呼びません。
+note-mcp の 18 個の MCP ツールのうち、次のツールは `test_mcp_tools.py` では呼びません。
 
 | ツール | e2e での扱い |
 |---|---|
+| `note_insert_attachment` | `tests/e2e/test_attachments.py` が呼ぶ（[添付テスト](#attachment-tests)） |
 | `note_create_from_file` | `tests/e2e/test_create_from_file.py` が呼ぶ（[ファイルベース記事作成テスト](#file-based-article-tests)） |
 | `note_login` | e2e では呼ばない。ブラウザでのログインが要る |
 | `note_get_preview_html` | e2e では呼ばない。中で使う `get_preview_html`（`note_mcp.api.preview`）は fixture `preview_html` と `tests/e2e/test_markdown_conversion.py` が呼ぶ |
@@ -561,6 +562,18 @@ scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v -k test_embe
 
 # 株価記法のテストのみ
 scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v -k 'test_embed_api and TestStockNotationEmbedApiConversion'
+```
+
+(attachment-tests)=
+
+## 添付テスト
+
+`tests/e2e/test_attachments.py` は、小さいテキストファイルを `note_insert_attachment` で下書きに添付し、`note_get_article` の Markdown を `note_update_article` で保存し直しても添付の `figure` とそのキーが残ることを確かめる E2E テストです（1 件）。作った下書きは記事キーで削除します。
+
+1 回の実行で、ファイルのアップロードを 1 回使います。note.com のヘルプによると、無料会員がアップロードできるのは 1 日 10 回までです。e2e をすべて走らせたときも 1 回使うので、同じ日に何度も走らせるときは、`-k 'not test_insert_attachment'` で外せます。
+
+```bash
+scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v -k test_insert_attachment
 ```
 
 ## カバレッジ
