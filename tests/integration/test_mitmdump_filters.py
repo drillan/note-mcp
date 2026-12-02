@@ -1,8 +1,8 @@
-"""The filters api-investigator gives mitmdump are options the installed mitmproxy knows and applies (Issue #301).
+"""The options api-investigator gives mitmdump are known to the installed mitmproxy, and analyze filters a capture file.
 
-mitmdump is run only with `--options` and with `-r` on a capture file the test
-writes from mitmproxy's test helpers. No proxy is started, nothing is written
-with `-w` and no traffic is recorded.
+mitmdump is run only with `--options`; analyze reads a capture file the test
+writes from mitmproxy's test helpers in-process (Issue #301, #401). No proxy is
+started, nothing is written with `-w` and no traffic is recorded.
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ from tests.mitmdump import (
     REQUEST_BODY_FORMAT,
     RESPONSE_BODY_FORMAT,
     SET_FLAG,
-    analyze_command,
     mitmdump_option_names,
     proxy_start_command,
     run_analyze,
@@ -25,7 +24,7 @@ from tests.mitmdump import (
     write_flows,
 )
 
-# A request line of `mitmdump -r ... --set flow_detail=1` for a flow written by write_flows
+# A request line analyze shows for a flow written by write_flows
 REQUEST_LINE_MARK = "http://"
 NO_MATCH_MESSAGE = "No matching requests found."
 
@@ -58,13 +57,6 @@ class TestOptionNamesAreKnown:
         names = set_option_names(proxy_start_command("note.com"))
 
         assert "listen_host" in names
-        assert set(names) <= known_options
-
-    def test_analyze_command(self, capture_file: Path, known_options: set[str]) -> None:
-        cmd, _ = analyze_command([str(capture_file), "--domain", "note.com", "--method", "POST", "--body"])
-        names = set_option_names(cmd)
-
-        assert set(names) == {"dumper_filter", "flow_detail"}
         assert set(names) <= known_options
 
 
@@ -122,12 +114,6 @@ class TestAnalyzeReadsCaptureFile:
 
         assert result.exit_code == 0, result.output
         assert len(_request_lines(result.stdout)) == len(FLOWS)
-
-    def test_invalid_filter_is_an_error(self, capture_file: Path) -> None:
-        result = run_analyze([str(capture_file), "--method", "(("])
-
-        assert result.exit_code == 1
-        assert "Invalid filter expression" in result.stderr
 
 
 class TestAnalyzeBody:

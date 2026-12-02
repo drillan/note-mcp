@@ -186,7 +186,7 @@ uv run python -m note_mcp.investigator capture --no-session -o auth.flow
 # ブラウザでログイン操作を実行
 
 # 認証関連のリクエストを分析
-uv run python -m note_mcp.investigator analyze auth.flow --pattern "login\|session\|auth"
+uv run python -m note_mcp.investigator analyze auth.flow --pattern "login|session|auth"
 ```
 
 ## CLIオプション一覧
@@ -205,16 +205,20 @@ uv run python -m note_mcp.investigator analyze auth.flow --pattern "login\|sessi
 
 | オプション | 短縮形 | 説明 |
 |-----------|--------|------|
-| `--pattern` | `-p` | 正規表現パターンで検索 |
+| `--pattern` | `-p` | 表示する文字列が Python の正規表現に一致するフローだけを表示（大文字・小文字は区別しない） |
 | `--domain` | `-d` | ホスト名に文字列がそのまま含まれるフローだけを表示 |
-| `--method` | `-m` | メソッドが `~m <METHOD>` に一致するフローだけを表示 |
-| `--body` | `-b` | リクエスト/レスポンスのヘッダーとボディを、切らずに表示（mitmdump の `flow_detail=4`） |
+| `--method` | `-m` | メソッドが値と同じフローだけを表示（大文字・小文字は区別しない） |
+| `--body` | `-b` | リクエスト/レスポンスのヘッダーとボディを、切らずに表示（mitmproxy の `flow_detail=4`） |
 
-`--domain` と `--method` は ` & ` でつないで mitmdump の `dumper_filter` に渡します（両方を指定すると、両方に一致するフローだけを表示）。`--domain` は capture・analyze・export で同じ規則です。ホスト名（または `Host` ヘッダー）に文字列がそのまま含まれるフローに一致し、大文字・小文字は区別しません。`.` などの記号はその文字として扱います（`api.note.com` は `apixnotexcom` に一致しません）。値は正規表現の記号を逃がしてから mitmproxy のフィルター式 `~d "<逃がした値>"` にします。`--method` の値は逃がさずに `~m` に入れます。
+`--domain`・`--method`・`--pattern` を併用すると、すべてに一致するフローだけを表示します。`--domain` は capture・analyze・export で同じ規則です。ホスト名（または `Host` ヘッダー）に文字列がそのまま含まれるフローに一致し、大文字・小文字は区別しません。`.` などの記号はその文字として扱います（`api.note.com` は `apixnotexcom` に一致しません）。値は正規表現の記号を逃がしてから mitmproxy のフィルター式 `~d "<逃がした値>"` にします。
 
-mitmdump は capture と同じく `uv run mitmdump` で起動します。mitmdump が 0 以外の終了コードで終わったとき（不正なフィルター式、仮想環境に mitmdump が無いときの `uv run` の `error: Failed to spawn: mitmdump` など）は、`❌ mitmdump failed reading <ファイル> (exit code <終了コード>): <stderr>` を表示して終了コード 1 で終わります。`uv` 自体が無いときは `❌ uv not found. Install uv first.` を表示して終了コード 1 で終わります。
+`--method` は MCP ツールの `investigator_analyze` の `method` と同じ規則です。値は正規表現ではないので、`GET|POST` のように複数のメソッドは指定できません。
 
-`Found N matching request(s)` の N はフローの数ではなく、mitmdump の出力の行数です。`--pattern` は出力を 1 行ずつ照らすので、`--body` と併用すると、パターンに一致しないヘッダーやボディの行は表示されません。
+`--pattern` はフローごとに照らします。一致したフローは全部の行を表示し、一致しないフローは 1 行も表示しません。照らす対象はそのフローで表示する文字列です。`--body` が無ければリクエストの行と応答の行、あればヘッダーとボディも含みます。`^` と `$` は各行の先頭と末尾に一致します。複数の語のどれかに一致させるには `login|session|auth` と書きます（`\|` は `|` という文字に一致します）。正規表現が不正なときは `❌ Invalid --pattern ...` を表示して終了コード 1 で終わります。
+
+`Found N matching request(s)` の N は、表示したフローの数です。URL は切らずに全部表示し、端末の幅によって結果は変わりません。応答もエラーも記録されていない HTTP のフローは、mitmdump と同じく表示せず、数えません。
+
+analyze は mitmdump を起動せず、mitmproxy の Python API でファイルを読みます（mitmdump の設定ファイル `~/.mitmproxy/config.yaml` は読みません）。ファイルを読めないときや途中で壊れているときは、フローを表示せずに `❌ Failed reading <ファイル>: <理由>` を表示して終了コード 1 で終わります。mitmproxy が無いときは `❌ mitmproxy not installed. Run: uv sync --group dev` を表示して終了コード 1 で終わります。
 
 ### export コマンド
 
