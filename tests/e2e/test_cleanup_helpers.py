@@ -12,6 +12,7 @@ import pytest
 import pytest_asyncio
 
 from note_mcp.api.articles import create_draft, get_article
+from note_mcp.api.deletion import delete_draft
 from note_mcp.models import Article, ArticleInput, NoteAPIError, Session
 from tests.e2e.helpers import preview_page_context
 from tests.e2e.helpers.cleanup import delete_draft_with_retry
@@ -44,12 +45,18 @@ class TestDeleteDraftWithRetry:
         test_article: str,
     ) -> None:
         """delete_draft_with_retry successfully deletes an article."""
-        # Act
-        await delete_draft_with_retry(real_session, test_article)
+        try:
+            # Act
+            await delete_draft_with_retry(real_session, test_article)
 
-        # Assert: Article should no longer exist
-        with pytest.raises(NoteAPIError):
-            await get_article(real_session, test_article)
+            # Assert: Article should no longer exist
+            with pytest.raises(NoteAPIError):
+                await get_article(real_session, test_article)
+        except BaseException:
+            # Not Exception: pytest.raises fails with a BaseException (Issue #435).
+            # Not delete_draft_with_retry: it is what failed
+            await delete_draft(real_session, test_article, confirm=True)
+            raise
 
     async def test_delete_draft_with_retry_nonexistent(
         self,
@@ -77,18 +84,24 @@ class TestPreviewPageContextWithCleanup:
         article = await create_draft(real_session, article_input)
         article_key = article.key
 
-        # Act: Use preview_page_context with cleanup
-        async with preview_page_context(
-            real_session,
-            article_key,
-            cleanup_article=True,
-        ) as preview_page:
-            # Verify preview page loaded
-            assert preview_page is not None
+        try:
+            # Act: Use preview_page_context with cleanup
+            async with preview_page_context(
+                real_session,
+                article_key,
+                cleanup_article=True,
+            ) as preview_page:
+                # Verify preview page loaded
+                assert preview_page is not None
 
-        # Assert: Article should be deleted after context exit
-        with pytest.raises(NoteAPIError):
-            await get_article(real_session, article_key)
+            # Assert: Article should be deleted after context exit
+            with pytest.raises(NoteAPIError):
+                await get_article(real_session, article_key)
+        except BaseException:
+            # Not Exception: pytest.raises fails with a BaseException (Issue #435).
+            # Not finally: on success the context has already deleted the draft
+            await delete_draft_with_retry(real_session, article_key)
+            raise
 
     async def test_preview_page_context_no_cleanup_by_default(
         self,

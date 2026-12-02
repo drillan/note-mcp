@@ -71,13 +71,14 @@ The video should appear above."""
             body=body,
         )
 
-        # Assert - API response
-        assert "下書きを作成しました" in result
-        assert "ID:" in result
-
-        # Issue #165: Use get_article_html() for raw HTML embed attribute validation
+        # Extract key before assertions for cleanup
         article_key = extract_article_key(result)
         try:
+            # Assert - API response
+            assert "下書きを作成しました" in result
+            assert "ID:" in result
+
+            # Issue #165: Use get_article_html() for raw HTML embed attribute validation
             article_html = await get_article_html(article_key)
 
             # Verify embed figure is present (in raw HTML)
@@ -111,12 +112,13 @@ The tweet should appear above."""
             body=body,
         )
 
-        # Assert - API response
-        assert "下書きを作成しました" in result
-
-        # Issue #165: Use get_article_html() for raw HTML embed attribute validation
+        # Extract key before assertions for cleanup
         article_key = extract_article_key(result)
         try:
+            # Assert - API response
+            assert "下書きを作成しました" in result
+
+            # Issue #165: Use get_article_html() for raw HTML embed attribute validation
             article_html = await get_article_html(article_key)
 
             # Verify embed figure is present (in raw HTML)
@@ -149,12 +151,13 @@ The post should appear above."""
             body=body,
         )
 
-        # Assert - API response
-        assert "下書きを作成しました" in result
-
-        # Issue #165: Use get_article_html() for raw HTML embed attribute validation
+        # Extract key before assertions for cleanup
         article_key = extract_article_key(result)
         try:
+            # Assert - API response
+            assert "下書きを作成しました" in result
+
+            # Issue #165: Use get_article_html() for raw HTML embed attribute validation
             article_html = await get_article_html(article_key)
 
             # Verify embed figure is present (X URLs use twitter service, in raw HTML)
@@ -187,12 +190,13 @@ The article card should appear above."""
             body=body,
         )
 
-        # Assert - API response
-        assert "下書きを作成しました" in result
-
-        # Issue #165: Use get_article_html() for raw HTML embed attribute validation
+        # Extract key before assertions for cleanup
         article_key = extract_article_key(result)
         try:
+            # Assert - API response
+            assert "下書きを作成しました" in result
+
+            # Issue #165: Use get_article_html() for raw HTML embed attribute validation
             article_html = await get_article_html(article_key)
 
             # Verify embed figure is present (in raw HTML)
@@ -229,12 +233,13 @@ Both should appear as embed cards."""
             body=body,
         )
 
-        # Assert - API response
-        assert "下書きを作成しました" in result
-
-        # Issue #165: Use get_article_html() for raw HTML embed attribute validation
+        # Extract key before assertions for cleanup
         article_key = extract_article_key(result)
         try:
+            # Assert - API response
+            assert "下書きを作成しました" in result
+
+            # Issue #165: Use get_article_html() for raw HTML embed attribute validation
             article_html = await get_article_html(article_key)
 
             # Verify both embeds are present (in raw HTML)
@@ -264,12 +269,13 @@ Both should appear as embed cards."""
             body=body,
         )
 
-        # Assert - API response
-        assert "下書きを作成しました" in result
-
-        # Issue #165: Use get_article_html() for raw HTML embed attribute validation
+        # Extract key before assertions for cleanup
         article_key = extract_article_key(result)
         try:
+            # Assert - API response
+            assert "下書きを作成しました" in result
+
+            # Issue #165: Use get_article_html() for raw HTML embed attribute validation
             article_html = await get_article_html(article_key)
 
             # Issue #171: URL in paragraph should remain as plain text (not converted)
@@ -302,12 +308,13 @@ Both should appear as embed cards."""
             body=body,
         )
 
-        # Assert - API response
-        assert "下書きを作成しました" in result
-
-        # Issue #165: Use get_article_html() for raw HTML embed attribute validation
+        # Extract key before assertions for cleanup
         article_key = extract_article_key(result)
         try:
+            # Assert - API response
+            assert "下書きを作成しました" in result
+
+            # Issue #165: Use get_article_html() for raw HTML embed attribute validation
             article_html = await get_article_html(article_key)
 
             # URL should be in anchor tag, not figure (in raw HTML)
@@ -343,22 +350,26 @@ class TestEmbedPreviewRendering:
             body=body,
         )
 
-        # Assert - API response
-        assert "下書きを作成しました" in result
+        # Extract key before assertions for cleanup
         article_key = extract_article_key(result)
+        try:
+            # Assert - API response
+            assert "下書きを作成しました" in result
 
-        # Verify preview rendering
-        # Issue #210: Use cleanup_article=True to delete draft after test
-        async with preview_page_context(real_session, article_key, cleanup_article=True) as page:
-            # Wait for embed to render (note.com renders iframes client-side)
-            embed_figure = page.locator('figure[embedded-service="youtube"]')
-            await embed_figure.wait_for(timeout=10000)
+            # Verify preview rendering
+            async with preview_page_context(real_session, article_key) as page:
+                # Wait for embed to render (note.com renders iframes client-side)
+                embed_figure = page.locator('figure[embedded-service="youtube"]')
+                await embed_figure.wait_for(timeout=10000)
 
-            # Verify figure has correct attributes
-            assert await embed_figure.count() >= 1
+                # Verify figure has correct attributes
+                assert await embed_figure.count() >= 1
 
-            # Note: iframe may or may not be present depending on client-side JS
-            # The figure element presence is sufficient to verify API conversion worked
+                # Note: iframe may or may not be present depending on client-side JS
+                # The figure element presence is sufficient to verify API conversion worked
+        finally:
+            # Not cleanup_article=True: it misses a failure before the preview opens (Issue #435)
+            await delete_draft_with_retry(real_session, article_key)
 
 
 class TestMoneyEmbedApiConversion:
@@ -388,13 +399,14 @@ class TestMoneyEmbedApiConversion:
             body=body,
         )
 
-        # Assert - API response
-        assert "下書きを作成しました" in result
-        assert "ID:" in result
-
-        # Verify embed figure is present in raw HTML
+        # Extract key before assertions for cleanup
         article_key = extract_article_key(result)
         try:
+            # Assert - API response
+            assert "下書きを作成しました" in result
+            assert "ID:" in result
+
+            # Verify embed figure is present in raw HTML
             article_html = await get_article_html(article_key)
 
             # Verify embed figure is present (in raw HTML)
@@ -428,12 +440,13 @@ class TestMoneyEmbedApiConversion:
             body=body,
         )
 
-        # Assert - API response
-        assert "下書きを作成しました" in result
-
-        # Verify embed figure is present in raw HTML
+        # Extract key before assertions for cleanup
         article_key = extract_article_key(result)
         try:
+            # Assert - API response
+            assert "下書きを作成しました" in result
+
+            # Verify embed figure is present in raw HTML
             article_html = await get_article_html(article_key)
 
             # Verify embed figure is present
@@ -466,12 +479,13 @@ class TestMoneyEmbedApiConversion:
             body=body,
         )
 
-        # Assert - API response
-        assert "下書きを作成しました" in result
-
-        # Verify embed figure is present in raw HTML
+        # Extract key before assertions for cleanup
         article_key = extract_article_key(result)
         try:
+            # Assert - API response
+            assert "下書きを作成しました" in result
+
+            # Verify embed figure is present in raw HTML
             article_html = await get_article_html(article_key)
 
             # Verify embed figure is present
@@ -508,13 +522,14 @@ class TestStockNotationEmbedApiConversion:
             body=body,
         )
 
-        # Assert - API response
-        assert "下書きを作成しました" in result
-        assert "ID:" in result
-
-        # Verify embed figure is present in raw HTML
+        # Extract key before assertions for cleanup
         article_key = extract_article_key(result)
         try:
+            # Assert - API response
+            assert "下書きを作成しました" in result
+            assert "ID:" in result
+
+            # Verify embed figure is present in raw HTML
             article_html = await get_article_html(article_key)
 
             # Verify embed figure is present (notation converted to URL then embedded)
@@ -548,12 +563,13 @@ $GOOG
             body=body,
         )
 
-        # Assert - API response
-        assert "下書きを作成しました" in result
-
-        # Verify embed figure is present in raw HTML
+        # Extract key before assertions for cleanup
         article_key = extract_article_key(result)
         try:
+            # Assert - API response
+            assert "下書きを作成しました" in result
+
+            # Verify embed figure is present in raw HTML
             article_html = await get_article_html(article_key)
 
             # Verify embed figure is present
@@ -591,12 +607,13 @@ $GOOG
             body=body,
         )
 
-        # Assert - API response
-        assert "下書きを作成しました" in result
-
-        # Verify both embed figures are present
+        # Extract key before assertions for cleanup
         article_key = extract_article_key(result)
         try:
+            # Assert - API response
+            assert "下書きを作成しました" in result
+
+            # Verify both embed figures are present
             article_html = await get_article_html(article_key)
 
             # Both should be converted
@@ -632,12 +649,13 @@ $GOOG
             body=body,
         )
 
-        # Assert - API response
-        assert "下書きを作成しました" in result
-
-        # Verify no embed figures are present
+        # Extract key before assertions for cleanup
         article_key = extract_article_key(result)
         try:
+            # Assert - API response
+            assert "下書きを作成しました" in result
+
+            # Verify no embed figures are present
             article_html = await get_article_html(article_key)
 
             # Code block content should NOT be converted to embeds
@@ -677,12 +695,13 @@ class TestConnpassEmbedApiConversion:
             body=body,
         )
 
-        # Assert - API response
-        assert "下書きを作成しました" in result
-
-        # Verify embed figure is present in raw HTML
+        # Extract key before assertions for cleanup
         article_key = extract_article_key(result)
         try:
+            # Assert - API response
+            assert "下書きを作成しました" in result
+
+            # Verify embed figure is present in raw HTML
             article_html = await get_article_html(article_key)
 
             # Verify embed figure is present
