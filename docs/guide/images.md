@@ -9,9 +9,10 @@ note-mcpでは、記事の画像を3つの方法で操作できます。
 | JPEG | image/jpeg |
 | PNG | image/png |
 | GIF | image/gif |
-| WebP | image/webp |
 
 **最大ファイルサイズ**: 10MB
+
+note.com は、本文用の画像でもアイキャッチでも WebP を受け付けません。`.webp` のファイルは送信前にエラーになるので、JPEG か PNG に変換してください。自動では変換しません。形式は拡張子で判断し、ファイルの中身は調べません。
 
 ## アイキャッチ画像
 
@@ -120,10 +121,18 @@ File not found: /path/to/image.jpg
 ### ファイル形式が無効
 
 ```
-Invalid file format: .bmp. Allowed formats: .gif, .jpeg, .jpg, .png, .webp
+Invalid file format: .bmp. Allowed formats: .gif, .jpeg, .jpg, .png
 ```
 
 → サポートされる形式に変換してください
+
+WebP のときは、変換先の案内が付きます。
+
+```
+Invalid file format: .webp. note.com does not accept WebP images. Convert the file to JPEG or PNG. Allowed formats: .gif, .jpeg, .jpg, .png
+```
+
+→ JPEG か PNG に変換してください
 
 ### ファイルサイズ超過
 

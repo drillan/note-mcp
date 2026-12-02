@@ -75,12 +75,31 @@ class TestValidateImageFile:
 
         validate_image_file(str(file_path))  # Should not raise
 
-    def test_validate_webp_file(self, tmp_path: Path) -> None:
-        """Test validation of WebP file."""
-        file_path = tmp_path / "test.webp"
+    @pytest.mark.parametrize("extension", [".webp", ".WEBP"])
+    def test_webp_is_rejected_with_conversion_advice(self, tmp_path: Path, extension: str) -> None:
+        """A WebP file fails with the advice to convert it, because note.com refuses WebP (Issue #264)."""
+        file_path = tmp_path / f"test{extension}"
         file_path.write_bytes(b"RIFF\x00\x00\x00\x00WEBP" + b"x" * 100)  # WebP magic
 
-        validate_image_file(str(file_path))  # Should not raise
+        with pytest.raises(NoteAPIError) as exc_info:
+            validate_image_file(str(file_path))
+
+        assert exc_info.value.code == ErrorCode.INVALID_INPUT
+        assert exc_info.value.message == (
+            f"Invalid file format: {extension}. note.com does not accept WebP images. "
+            "Convert the file to JPEG or PNG. Allowed formats: .gif, .jpeg, .jpg, .png"
+        )
+        assert exc_info.value.details == {"file_path": str(file_path), "extension": extension}
+
+    def test_other_invalid_extension_lists_allowed_formats(self, tmp_path: Path) -> None:
+        """An unsupported format other than WebP gets only the list of allowed formats."""
+        file_path = tmp_path / "test.bmp"
+        file_path.write_bytes(b"BM")
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            validate_image_file(str(file_path))
+
+        assert exc_info.value.message == "Invalid file format: .bmp. Allowed formats: .gif, .jpeg, .jpg, .png"
 
     def test_validate_file_not_found(self) -> None:
         """Test validation raises error for non-existent file."""
@@ -113,10 +132,9 @@ class TestValidateImageFile:
         assert exc_info.value.code == ErrorCode.INVALID_INPUT
         assert "size" in exc_info.value.message.lower()
 
-    def test_allowed_extensions_contains_expected(self) -> None:
-        """Test that allowed extensions include expected formats."""
-        expected = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
-        assert expected.issubset(ALLOWED_EXTENSIONS)
+    def test_allowed_extensions_are_the_expected_formats(self) -> None:
+        """Only JPEG, PNG and GIF are allowed."""
+        assert {".jpg", ".jpeg", ".png", ".gif"} == ALLOWED_EXTENSIONS
 
 
 class TestUploadEyecatchImage:
@@ -1573,7 +1591,6 @@ CONTENT_TYPE_CASES: list[tuple[str, str]] = [
     ("a.jpeg", "image/jpeg"),
     ("a.png", "image/png"),
     ("a.gif", "image/gif"),
-    ("a.webp", "image/webp"),
     ("a.PNG", "image/png"),
 ]
 
@@ -1689,6 +1706,54 @@ class TestUploadReadsFileBeforeRequest:
         mock_client_class.assert_not_called()
 
 
+class TestWebpSendsNoRequest:
+    """Every image path rejects a WebP file before any request to note.com (Issue #264)."""
+
+    @pytest.fixture
+    def webp_path(self, tmp_path: Path) -> str:
+        """Path of a WebP file."""
+        file_path = tmp_path / "a.webp"
+        file_path.write_bytes(b"RIFF\x00\x00\x00\x00WEBP")
+        return str(file_path)
+
+    @pytest.mark.asyncio
+    async def test_eyecatch(self, webp_path: str) -> None:
+        """The eyecatch upload fails before resolving the ID."""
+        with (
+            patch_api_client() as mock_client_class,
+            patch("note_mcp.api.images.resolve_numeric_id", new_callable=AsyncMock) as mock_resolve,
+            pytest.raises(NoteAPIError, match="does not accept WebP"),
+        ):
+            await upload_eyecatch_image(create_mock_session(), webp_path, note_id="n1234567890ab")
+
+        mock_resolve.assert_not_called()
+        mock_client_class.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_body(self, webp_path: str) -> None:
+        """The body upload fails before the presigned POST."""
+        with (
+            patch_api_client() as mock_client_class,
+            pytest.raises(NoteAPIError, match="does not accept WebP"),
+        ):
+            await upload_body_image(create_mock_session(), webp_path)
+
+        mock_client_class.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_insert(self, webp_path: str) -> None:
+        """The insertion fails before reading the article."""
+        with (
+            patch_api_client() as mock_client_class,
+            patch("note_mcp.api.images.get_article_raw_html", new_callable=AsyncMock) as mock_get,
+            pytest.raises(NoteAPIError, match="does not accept WebP"),
+        ):
+            await insert_image_via_api(create_mock_session(), "n1234567890ab", webp_path)
+
+        mock_get.assert_not_called()
+        mock_client_class.assert_not_called()
+
+
 class TestContentTypeMapDefinesAllowedExtensions:
     """CONTENT_TYPE_MAP is the only list of allowed extensions (Issue #308)."""
 
@@ -1698,8 +1763,8 @@ class TestContentTypeMapDefinesAllowedExtensions:
 
     def test_extension_without_content_type_is_rejected(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """An extension missing from CONTENT_TYPE_MAP fails validation, so no file is sent without a Content-Type."""
-        monkeypatch.delitem(CONTENT_TYPE_MAP, ".webp")
-        file_path = tmp_path / "a.webp"
+        monkeypatch.delitem(CONTENT_TYPE_MAP, ".gif")
+        file_path = tmp_path / "a.gif"
         file_path.write_bytes(b"image-bytes")
 
         with pytest.raises(NoteAPIError) as exc_info:
