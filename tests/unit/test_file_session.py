@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import os
+import stat
 import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import TextIO
 from unittest.mock import patch
 
 import pytest
@@ -157,6 +161,177 @@ class TestFileBasedSessionManager:
         assert loaded is not None
         assert loaded.expires_at == expires_at
         assert not loaded.is_expired()
+
+
+def _session(cookie: str = "new-cookie") -> Session:
+    return Session(
+        cookies={"_note_session_v5": cookie},
+        user_id="test_user",
+        username="test_username",
+        created_at=int(time.time()),
+    )
+
+
+def _mode(path: Path) -> int:
+    return stat.S_IMODE(path.stat().st_mode)
+
+
+@pytest.fixture
+def set_umask() -> Iterator[Callable[[int], None]]:
+    """Change the process umask for one test and restore it afterwards."""
+    original = os.umask(0o022)
+
+    def change(mask: int) -> None:
+        os.umask(mask)
+
+    try:
+        yield change
+    finally:
+        os.umask(original)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX の権限を確かめるテスト")
+class TestSavePermissions:
+    """保存したセッションは自分だけが読み書きできる（Issue #429）."""
+
+    # 0o277 は所有者の書き込みも落とす umask。作るときの mode だけでは 600 にならない
+    @pytest.mark.parametrize("umask", [0o000, 0o022, 0o277], ids=oct)
+    def test_new_file_is_600(self, tmp_path: Path, set_umask: Callable[[int], None], umask: int) -> None:
+        set_umask(umask)
+
+        FileBasedSessionManager(data_dir=tmp_path).save(_session())
+
+        assert _mode(tmp_path / "session.json") == 0o600
+
+    @pytest.mark.parametrize("umask", [0o000, 0o022], ids=oct)
+    def test_overwritten_644_file_becomes_600(
+        self, tmp_path: Path, set_umask: Callable[[int], None], umask: int
+    ) -> None:
+        set_umask(umask)
+        session_file = tmp_path / "session.json"
+        session_file.write_text("{}", encoding="utf-8")
+        session_file.chmod(0o644)
+        manager = FileBasedSessionManager(data_dir=tmp_path)
+        session = _session()
+
+        manager.save(session)
+
+        assert _mode(session_file) == 0o600
+        assert manager.load() == session
+
+    @pytest.mark.parametrize("existing", [False, True], ids=["new", "existing-644"])
+    def test_file_is_600_before_content_is_written(
+        self, tmp_path: Path, set_umask: Callable[[int], None], monkeypatch: pytest.MonkeyPatch, existing: bool
+    ) -> None:
+        """書いた後の chmod では、書いている間に読まれる."""
+        set_umask(0o000)
+        if existing:
+            session_file = tmp_path / "session.json"
+            session_file.write_text("{}", encoding="utf-8")
+            session_file.chmod(0o644)
+        modes: list[int] = []
+        real_dump = json.dump
+
+        def dump(obj: object, fp: TextIO, *, ensure_ascii: bool, indent: int) -> None:
+            modes.append(stat.S_IMODE(os.fstat(fp.fileno()).st_mode))
+            real_dump(obj, fp, ensure_ascii=ensure_ascii, indent=indent)
+
+        monkeypatch.setattr(json, "dump", dump)
+
+        FileBasedSessionManager(data_dir=tmp_path).save(_session())
+
+        assert modes == [0o600]
+
+    def test_reader_of_the_old_file_does_not_see_the_new_cookie(self, tmp_path: Path) -> None:
+        """644 のときに開かれたファイルは、権限を狭めても読み続けられる."""
+        session_file = tmp_path / "session.json"
+        session_file.write_text("{}", encoding="utf-8")
+        session_file.chmod(0o644)
+
+        with open(session_file, encoding="utf-8") as reader:
+            FileBasedSessionManager(data_dir=tmp_path).save(_session("new-cookie"))
+
+            assert "new-cookie" not in reader.read()
+
+    @pytest.mark.parametrize("umask", [0o000, 0o022], ids=oct)
+    def test_new_data_dir_is_700(self, tmp_path: Path, set_umask: Callable[[int], None], umask: int) -> None:
+        set_umask(umask)
+        data_dir = tmp_path / "parent" / "data"
+
+        FileBasedSessionManager(data_dir=data_dir).save(_session())
+
+        assert _mode(data_dir) == 0o700
+
+    def test_existing_data_dir_keeps_its_mode(self, tmp_path: Path) -> None:
+        data_dir = tmp_path / "data"
+        data_dir.mkdir()
+        data_dir.chmod(0o755)
+
+        FileBasedSessionManager(data_dir=data_dir).save(_session())
+
+        assert _mode(data_dir) == 0o755
+
+
+class TestSaveFailure:
+    """保存に失敗したら例外を送出し、cookie の入った一時ファイルを残さない（Issue #429）."""
+
+    def test_mode_cannot_be_set(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        session_file = tmp_path / "session.json"
+        session_file.write_text("old", encoding="utf-8")
+
+        def fchmod(fd: int, mode: int) -> None:
+            raise PermissionError("denied")
+
+        monkeypatch.setattr(os, "fchmod", fchmod)
+
+        with pytest.raises(PermissionError, match="denied"):
+            FileBasedSessionManager(data_dir=tmp_path).save(_session())
+
+        assert list(tmp_path.iterdir()) == [session_file]
+        assert session_file.read_text(encoding="utf-8") == "old"
+
+    def test_write_fails_midway(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        session_file = tmp_path / "session.json"
+        session_file.write_text("old", encoding="utf-8")
+
+        def dump(obj: object, fp: TextIO, *, ensure_ascii: bool, indent: int) -> None:
+            fp.write("new-cookie")
+            raise OSError("disk full")
+
+        monkeypatch.setattr(json, "dump", dump)
+
+        with pytest.raises(OSError, match="disk full"):
+            FileBasedSessionManager(data_dir=tmp_path).save(_session())
+
+        assert list(tmp_path.iterdir()) == [session_file]
+        assert session_file.read_text(encoding="utf-8") == "old"
+
+    def test_session_file_cannot_be_replaced(self, tmp_path: Path) -> None:
+        session_file = tmp_path / "session.json"
+        session_file.mkdir()
+
+        with pytest.raises(OSError):
+            FileBasedSessionManager(data_dir=tmp_path).save(_session())
+
+        assert list(tmp_path.iterdir()) == [session_file]
+
+    def test_failed_removal_is_noted_on_the_original_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """一時ファイルを消せないときは、元の例外にそのことを残す."""
+        (tmp_path / "session.json").mkdir()
+
+        def unlink(self: Path, missing_ok: bool = False) -> None:
+            raise PermissionError("cannot remove")
+
+        monkeypatch.setattr(Path, "unlink", unlink)
+
+        with pytest.raises(OSError) as exc_info:
+            FileBasedSessionManager(data_dir=tmp_path).save(_session())
+
+        (note,) = exc_info.value.__notes__
+        assert str(tmp_path) in note
+        assert "cannot remove" in note
 
 
 DOCKER_DATA_DIR = Path("/app/data")
