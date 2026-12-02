@@ -1117,10 +1117,18 @@ class TestAlignedLineBreak:
         assert html_to_markdown(html) == markdown
         assert _structure(markdown_to_html(markdown)) == _structure(html)
 
-    def test_empty_lines_are_dropped(self) -> None:
+    def test_empty_lines_are_kept(self) -> None:
+        # Issue #450: they used to be dropped
         html = f'<p style="text-align: center" {_attrs(1)}><br>a<br><br>b<br></p>'
 
-        assert html_to_markdown(html) == "->a<br>b<-"
+        markdown = html_to_markdown(html)
+
+        assert markdown == "-><br>a<br><br>b<br><-"
+        assert _structure(markdown_to_html(markdown)) == _structure(html)
+
+    def test_empty_paragraph_is_dropped(self) -> None:
+        # "-><-" came back as a paragraph holding the text "<-"
+        assert html_to_markdown('<p>a</p><p style="text-align: center"><br></p><p>b</p>') == "a\n\nb"
 
 
 def _quote_figure(paragraphs: str, caption: str = "") -> str:
@@ -1353,3 +1361,81 @@ class TestTextSymbolsAreEscaped:
         html = f"<ul><li><p>a</p>{_image_figure('b*c*', '')}</li></ul>"
 
         assert html_to_markdown(html) == "- a\n\n  ![b\\*c*](https://example.com/a.png)"
+
+
+class TestStructureIsKept:
+    """Issue #450: repeated line breaks, line breaks in headings, nested quotes and tags with attributes are kept."""
+
+    @pytest.mark.parametrize(
+        ("html", "markdown"),
+        [
+            pytest.param("<p>a<br><br>b</p>", "a<br>\nb", id="two"),
+            pytest.param("<p>a<br><br><br>b</p>", "a\n<br>\nb", id="three"),
+            pytest.param("<p><br>a<br></p>", "<br>a<br>", id="start-and-end"),
+            pytest.param("<p><strong>a<br><br>b</strong></p>", "**a<br>\nb**", id="in-bold"),
+            pytest.param("<p>a<br><br>- b</p>", "a<br>\n\\- b", id="before-block-marker"),
+            pytest.param("<ul><li><p>a<br><br>b</p></li></ul>", "- a<br>\n  b", id="bullet"),
+            pytest.param("<ol><li><p>a<br><br>b</p></li></ol>", "1. a<br>\n   b", id="ordered"),
+            pytest.param(_quote_figure("<p>a<br><br>b</p>"), "> a<br>\n> b", id="quote"),
+            pytest.param(_quote_figure("<p>a<br><br>— b</p>"), "> a\n> <br />— b", id="quote-dash-line"),
+            pytest.param("<h2>a<br>b</h2>", "## a<br>b", id="heading"),
+            pytest.param("<h3>a<br><br>b</h3>", "### a<br><br>b", id="heading-two"),
+        ],
+    )
+    def test_line_breaks(self, html: str, markdown: str) -> None:
+        result = html_to_markdown(html)
+
+        assert result == markdown
+        assert _structure(markdown_to_html(result)) == _structure(html)
+
+    @pytest.mark.parametrize("html", ["<p><br></p>", "<p><br><br></p>", "<p> <br class='x'> </p>"])
+    def test_paragraph_of_line_breaks_only_is_dropped(self, html: str) -> None:
+        assert html_to_markdown(f"<p>a</p>{html}<p>b</p>") == "a\n\nb"
+
+    @pytest.mark.parametrize(
+        ("body", "caption", "markdown"),
+        [
+            pytest.param("<p>a</p><blockquote><p>b</p></blockquote>", "", "> a\n>\n> > b", id="nested"),
+            pytest.param(
+                "<p>a</p><blockquote><p>b<br>c</p></blockquote><p>d</p>",
+                "",
+                "> a\n>\n> > b\n> > c\n>\n> d",
+                id="paragraph-after",
+            ),
+            pytest.param(
+                "<p>a</p><blockquote><p>b</p><blockquote><p>c</p></blockquote></blockquote>",
+                "",
+                "> a\n>\n> > b\n> >\n> > > c",
+                id="three-levels",
+            ),
+            pytest.param(
+                "<blockquote><p>a</p></blockquote><blockquote><p>b</p></blockquote>",
+                "",
+                "> > a\n>\n> > b",
+                id="adjacent",
+            ),
+            pytest.param("<p>a</p><blockquote><p>b</p></blockquote>", "出典", "> a\n>\n> > b\n> — 出典", id="citation"),
+            pytest.param(
+                "<p>a</p><blockquote><p>b*c*<br>— d</p></blockquote>", "", "> a\n>\n> > b\\*c*<br />— d", id="dash-line"
+            ),
+        ],
+    )
+    def test_nested_quotes(self, body: str, caption: str, markdown: str) -> None:
+        html = _quote_figure(body, caption)
+
+        result = html_to_markdown(html)
+
+        assert result == markdown
+        assert _structure(markdown_to_html(result)) == _structure(html)
+
+    @pytest.mark.parametrize("tag", ["strong", "em", "s", "del", "strike", "code"])
+    @pytest.mark.parametrize(
+        "template",
+        ["<p>{}</p>", "<h2>{}</h2>", "<ul><li><p>{}</p></li></ul>", _image_figure("a", "{}"), "{}"],
+    )
+    def test_attributes_do_not_change_the_markdown(self, tag: str, template: str) -> None:
+        plain = template.replace("{}", f"あ<{tag}>b</{tag}>う")
+        with_attribute = template.replace("{}", f'あ<{tag} class="x">b</{tag}>う')
+
+        assert html_to_markdown(with_attribute) == html_to_markdown(plain)
+        assert html_to_markdown(plain) != html_to_markdown(template.replace("{}", "あbう"))

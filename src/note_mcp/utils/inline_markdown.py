@@ -23,7 +23,7 @@ from markdown_it import MarkdownIt
 
 _TAG_PATTERN = re.compile(r"<(?P<close>/?)(?P<name>[a-zA-Z][a-zA-Z0-9-]*)(?P<attributes>[^>]*)>")
 _HREF_PATTERN = re.compile(r'\shref="([^"]*)"', re.IGNORECASE)
-_LINE_BREAK_PATTERN = re.compile(r"\s*<br\s*/?>\s*", re.IGNORECASE)
+_LINE_BREAK_PATTERN = re.compile(r"\s*<br(?:\s[^>]*|/)?>\s*", re.IGNORECASE)
 _LINE_BREAK = "<br>"
 # The tag markdown_to_html writes for each formatting tag, and its delimiter.
 # note.com's editor uses <s>; <del> and <strike> also mean strikethrough (Issue #420)
@@ -202,10 +202,9 @@ def _parse(content: str) -> "list[str | _Element]":
         if name == "br":
             stack[-1].children.append(_Element("br"))
             continue
-        attributes = match.group("attributes")
-        href = _HREF_PATTERN.search(attributes)
+        href = _HREF_PATTERN.search(match.group("attributes"))
         is_link = name == "a" and href is not None
-        if is_link or ((name in _FORMATTING_TAGS or name == "code") and not attributes):
+        if is_link or name in _FORMATTING_TAGS or name == "code":
             element = _Element(tag, html.unescape(href.group(1)) if href else "")
             stack[-1].children.append(element)
             stack.append(element)
@@ -432,9 +431,13 @@ class _Block:
 
 
 def _normalize_line_breaks(content: str) -> str:
-    """Strip the whitespace around each line, and drop the empty lines."""
+    """Strip the whitespace around each line; "" when there is nothing but line breaks.
+
+    note.com's editor writes an empty paragraph as <p><br></p>, which has no
+    Markdown. Any other line break is kept (Issue #450).
+    """
     lines = [line.strip() for line in _LINE_BREAK_PATTERN.split(content)]
-    return _LINE_BREAK.join(line for line in lines if line)
+    return _LINE_BREAK.join(lines) if any(lines) else ""
 
 
 def inline_to_markdown(content: str, context: InlineContext) -> str:

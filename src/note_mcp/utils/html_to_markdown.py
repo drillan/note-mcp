@@ -50,7 +50,6 @@ _BLOCKQUOTE_FIGURE_PATTERN = re.compile(
     r"<figcaption>(.*?)</figcaption>\s*</figure>",
     re.DOTALL | re.IGNORECASE,
 )
-_BR_PATTERN = re.compile(r"<br\s*/?>", re.IGNORECASE)
 # A citation that is a link and nothing else
 _FIGCAPTION_LINK_PATTERN = re.compile(
     r'<a\s+href="([^"]+)"[^>]*>([^<]+)</a>',
@@ -82,11 +81,11 @@ _LINK_PATTERN = re.compile(
     r'<a\s+href="([^"]+)"[^>]*>(.*?)</a>',
     re.DOTALL | re.IGNORECASE,
 )
-_STRONG_PATTERN = re.compile(r"<strong>(.*?)</strong>", re.DOTALL | re.IGNORECASE)
-_EM_PATTERN = re.compile(r"<em>(.*?)</em>", re.DOTALL | re.IGNORECASE)
-_INLINE_CODE_PATTERN = re.compile(r"<code>(.*?)</code>", re.DOTALL | re.IGNORECASE)
+_STRONG_PATTERN = re.compile(r"<strong(?:\s[^>]*)?>(.*?)</strong>", re.DOTALL | re.IGNORECASE)
+_EM_PATTERN = re.compile(r"<em(?:\s[^>]*)?>(.*?)</em>", re.DOTALL | re.IGNORECASE)
+_INLINE_CODE_PATTERN = re.compile(r"<code(?:\s[^>]*)?>(.*?)</code>", re.DOTALL | re.IGNORECASE)
 # note.com's editor uses <s>; <del> and <strike> also mean strikethrough (Issue #420)
-_STRIKETHROUGH_PATTERN = re.compile(r"<(s|del|strike)>(.*?)</\1>", re.DOTALL | re.IGNORECASE)
+_STRIKETHROUGH_PATTERN = re.compile(r"<(s|del|strike)(?:\s[^>]*)?>(.*?)</\1>", re.DOTALL | re.IGNORECASE)
 
 # TOC element pattern (note.com uses TableOfContents class)
 # Match elements with class containing "TableOfContents"
@@ -223,6 +222,9 @@ def _convert_text_align_paragraph(match: re.Match[str]) -> str:
     """
     alignment = match.group(2).lower()
     content = _to_markdown(match.group(3), ALIGNED[alignment])
+    if not content:
+        # An empty paragraph is dropped; "-><-" would be read as the text "<-"
+        return "\n\n"
 
     alignment_formats = {
         "center": f"->{content}<-\n\n",
@@ -261,7 +263,7 @@ def _restore_blocks(markdown: str, blocks: list[str]) -> str:
 def _convert_heading(match: re.Match[str]) -> str:
     """Convert heading to Markdown format."""
     level = int(match.group(1)[1])  # h1 -> 1, h2 -> 2, etc.
-    text = _to_markdown(_BR_PATTERN.sub("", match.group(2)), HEADING)
+    text = _to_markdown(match.group(2), HEADING)
     return f"{'#' * level} {text}\n\n"
 
 
@@ -281,21 +283,39 @@ def _convert_citation(figcaption: str) -> str:
     return inline_to_markdown(figcaption, CITATION)
 
 
+def _quote_lines(markdown: str) -> str:
+    """Put the quote marker before each line; "" stays empty."""
+    if not markdown:
+        return ""
+    return "\n".join((_QUOTE_PREFIX + line).rstrip() for line in markdown.split("\n"))
+
+
 def _blockquote_converter(blocks: list[str]) -> Callable[[re.Match[str]], str]:
     """A function that converts a blockquote figure, its code blocks taken from blocks."""
 
-    def convert(match: re.Match[str]) -> str:
+    def convert_pieces(content: str) -> list[str]:
         pieces: list[str] = []
-        for piece in _split_pieces(match.group(1)):
+        for piece in _split_pieces(content):
             placeholder = _PLACEHOLDER_PATTERN.fullmatch(piece)
             pieces.append(blocks[int(placeholder.group(1))] if placeholder else inline_to_markdown(piece, QUOTE))
+        return pieces
+
+    def convert_body(content: str) -> str:
+        pieces: list[str] = []
+        position = 0
+        for nested, start, end in _find_matching_tags(content, "blockquote"):
+            pieces += convert_pieces(content[position:start])
+            pieces.append(_quote_lines(convert_body(nested)))
+            position = end
+        pieces += convert_pieces(content[position:])
         # An empty quote line separates the paragraphs (Issue #409)
-        body = "\n\n".join(piece for piece in pieces if piece)
-        quote_lines = body.split("\n") if body else []
+        return "\n\n".join(piece for piece in pieces if piece)
+
+    def convert(match: re.Match[str]) -> str:
+        body = convert_body(match.group(1))
         figcaption = match.group(2).strip()
-        if figcaption:
-            quote_lines.append(f"— {_convert_citation(figcaption)}")
-        return "\n".join((_QUOTE_PREFIX + line).rstrip() for line in quote_lines)
+        citation = f"— {_convert_citation(figcaption)}" if figcaption else ""
+        return _quote_lines("\n".join(part for part in (body, citation) if part))
 
     return convert
 
