@@ -24,6 +24,9 @@ from note_mcp.models import Session
 if TYPE_CHECKING:
     pass
 
+# Environment variable selecting the file backend when its value is "1"
+USE_FILE_SESSION_ENV = "USE_FILE_SESSION"
+
 
 class KeyringError(Exception):
     """Exception raised when keyring operations fail.
@@ -145,7 +148,7 @@ class SessionManager:
         self.service_name = service_name or self.DEFAULT_SERVICE_NAME
 
         # Use file-based backend when USE_FILE_SESSION=1
-        if os.environ.get("USE_FILE_SESSION") == "1":
+        if os.environ.get(USE_FILE_SESSION_ENV) == "1":
             self._backend: FileBasedSessionManager | None = FileBasedSessionManager()
         else:
             self._backend = None  # Use keyring directly

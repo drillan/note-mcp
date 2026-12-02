@@ -30,6 +30,26 @@ def capture_file(tmp_path: Path) -> Path:
     return path
 
 
+class TestCaptureRequiresFileSession:
+    """capture restores no keyring session: without the file session's location it starts nothing (Issue #405)."""
+
+    def test_without_file_session_exits_before_proxy_and_browser(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.delenv("USE_FILE_SESSION", raising=False)
+
+        with (
+            patch("note_mcp.investigator.core.ProxyManager.start") as proxy_start,
+            patch("playwright.async_api.async_playwright") as async_playwright,
+        ):
+            result = CliRunner().invoke(app, ["capture", "--output", str(tmp_path / "traffic.flow")])
+
+        assert result.exit_code == 1
+        assert "USE_FILE_SESSION=1 NOTE_MCP_DATA_DIR=<開発用のデータディレクトリ>" in result.output
+        proxy_start.assert_not_called()
+        async_playwright.assert_not_called()
+
+
 class TestAnalyzeFilter:
     """--domain and --method become mitmdump's display filter, joined with ' & '."""
 

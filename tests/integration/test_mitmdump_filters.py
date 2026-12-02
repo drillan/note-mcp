@@ -11,10 +11,12 @@ from pathlib import Path
 
 import pytest
 
+from note_mcp.investigator.core import PROXY_HOST
 from tests.mitmdump import (
     FLOWS,
     REQUEST_BODY_FORMAT,
     RESPONSE_BODY_FORMAT,
+    SET_FLAG,
     analyze_command,
     mitmdump_option_names,
     proxy_start_command,
@@ -55,7 +57,7 @@ class TestOptionNamesAreKnown:
     def test_capture_command(self, known_options: set[str]) -> None:
         names = set_option_names(proxy_start_command("note.com"))
 
-        assert names
+        assert "listen_host" in names
         assert set(names) <= known_options
 
     def test_analyze_command(self, capture_file: Path, known_options: set[str]) -> None:
@@ -64,6 +66,25 @@ class TestOptionNamesAreKnown:
 
         assert set(names) == {"dumper_filter", "flow_detail"}
         assert set(names) <= known_options
+
+
+class TestCaptureListensOnLoopback:
+    """The capture's proxy listens only on 127.0.0.1, not on every interface (Issue #405).
+
+    `mitmdump --options` prints the defaults, not the values given with `--set`, so
+    the address is read the way mitmproxy reads it: the `--mode` spec has no host,
+    and mitmproxy's servers take `mode.listen_host(options.listen_host)`.
+    """
+
+    def test_mode_takes_listen_host(self) -> None:
+        from mitmproxy.proxy.mode_specs import ProxyMode
+
+        cmd = proxy_start_command(None)
+        mode = ProxyMode.parse(cmd[cmd.index("--mode") + 1])
+        values = dict(cmd[index + 1].split("=", 1) for index, element in enumerate(cmd) if element == SET_FLAG)
+
+        assert mode.custom_listen_host is None
+        assert mode.listen_host(values["listen_host"]) == PROXY_HOST
 
 
 class TestAnalyzeReadsCaptureFile:

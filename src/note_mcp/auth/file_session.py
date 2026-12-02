@@ -19,6 +19,9 @@ logger = logging.getLogger(__name__)
 # Default session filename
 SESSION_FILENAME = "session.json"
 
+# Environment variable naming the directory of the session file
+DATA_DIR_ENV = "NOTE_MCP_DATA_DIR"
+
 
 def corrupted_session_error(location: str, cause: Exception) -> NoteAPIError:
     """Build the error for a stored session that exists but cannot be used.
@@ -51,7 +54,7 @@ def _get_default_data_dir() -> Path:
         Whether ``/app/data`` exists does not matter: Docker services pass
         ``NOTE_MCP_DATA_DIR`` (Issue #354).
     """
-    env_dir = os.environ.get("NOTE_MCP_DATA_DIR")
+    env_dir = os.environ.get(DATA_DIR_ENV)
     if env_dir:
         return Path(env_dir)
     return Path.home() / ".note-mcp"

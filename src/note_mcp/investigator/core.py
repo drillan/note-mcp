@@ -19,6 +19,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, ClassVar
 
+from note_mcp.auth.file_session import DATA_DIR_ENV
+from note_mcp.auth.session import USE_FILE_SESSION_ENV
 from note_mcp.investigator.filters import domain_filter_expression
 from note_mcp.utils.cleanup import CloseStep, close_all, close_noting_failure
 
@@ -39,9 +41,45 @@ PROXY_CONNECT_TIMEOUT_SEC: float = 1.0  # Timeout for one connection attempt to 
 # Environment variable naming the directory where capture files are saved
 APP_DATA_DIR_ENV: str = "APP_DATA_DIR"
 
+# The address mitmdump listens on, the port check connects to and the browser uses as its proxy.
+# Loopback only: on every interface, other machines on the LAN could use the proxy (Issue #405)
+PROXY_HOST: str = "127.0.0.1"
+
+
+def require_file_session() -> None:
+    """Raise unless the session is read from a file whose directory is given.
+
+    investigator runs on the developer's machine, whose keyring may hold the
+    production account's session; restoring it would start the capture
+    logged in to production (Issue #405). The condition matches the one
+    SessionManager uses to choose the file backend, plus a non-empty
+    NOTE_MCP_DATA_DIR, so ~/.note-mcp is not used either. Whether the
+    directory exists is not checked: a wrong directory starts logged out,
+    which is visible, and reads no keyring.
+
+    Raises:
+        RuntimeError: If USE_FILE_SESSION is not "1" or NOTE_MCP_DATA_DIR is
+            unset or empty. The message names the missing variables.
+    """
+    missing = [
+        name
+        for name, given in (
+            (USE_FILE_SESSION_ENV, os.environ.get(USE_FILE_SESSION_ENV) == "1"),
+            (DATA_DIR_ENV, bool(os.environ.get(DATA_DIR_ENV))),
+        )
+        if not given
+    ]
+    if missing:
+        msg = (
+            "investigator はキーリングのセッションを読みません（本番のアカウントのセッションとの取り違えを防ぐため）。"
+            f"ファイルのセッションの置き場所を指定してください。未設定: {', '.join(missing)}。"
+            f"例: {USE_FILE_SESSION_ENV}=1 {DATA_DIR_ENV}=<開発用のデータディレクトリ>"
+        )
+        raise RuntimeError(msg)
+
 
 def _port_accepts_connections(port: int) -> bool:
-    """Return whether something accepts TCP connections on 127.0.0.1:port.
+    """Return whether something accepts TCP connections on PROXY_HOST:port.
 
     Args:
         port: Port number to try.
@@ -51,7 +89,7 @@ def _port_accepts_connections(port: int) -> bool:
     """
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.settimeout(PROXY_CONNECT_TIMEOUT_SEC)
-        return sock.connect_ex(("127.0.0.1", port)) == 0
+        return sock.connect_ex((PROXY_HOST, port)) == 0
 
 
 @dataclass
@@ -118,6 +156,9 @@ class ProxyManager:
             "mitmdump",
             "--mode",
             f"regular@{self.port}",
+            # The mode spec names no host, so mitmproxy listens on listen_host (its default '' is every interface)
+            "--set",
+            f"listen_host={PROXY_HOST}",
             "--set",
             "flow_detail=3",
             "-w",
@@ -244,11 +285,20 @@ class CaptureSession:
         Args:
             output: Path to save captured traffic
             domain_filter: Optional domain to filter
-            restore_session: Whether to restore saved session cookies
+            restore_session: Whether to restore saved session cookies. When
+                true, the file session's location must be given.
 
         Returns:
             Playwright Page instance for interaction
+
+        Raises:
+            RuntimeError: If restore_session is true and the file session's
+                location is not given (require_file_session); nothing is
+                started then.
         """
+        if restore_session:
+            require_file_session()
+
         # Start proxy first; it returns once the proxy accepts connections
         self.proxy.start(output, domain_filter)
 
@@ -260,7 +310,7 @@ class CaptureSession:
         # This avoids certificate trust issues with mitmproxy
         self._browser = await self._playwright.chromium.launch(
             headless=False,
-            proxy={"server": f"http://127.0.0.1:{self.proxy_port}"},
+            proxy={"server": f"http://{PROXY_HOST}:{self.proxy_port}"},
             args=[
                 "--no-sandbox",  # Required for some WSL2 configurations
                 "--ignore-certificate-errors",  # Bypass all certificate validation

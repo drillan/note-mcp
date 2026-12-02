@@ -25,6 +25,7 @@ from note_mcp.browser.manager import BrowserManager
 from note_mcp.browser.preview import show_preview
 from note_mcp.decorators import handle_api_error, require_session
 from note_mcp.investigator import CaptureSessionManager, register_investigator_tools
+from note_mcp.investigator.core import require_file_session
 from note_mcp.models import Article, ArticleInput, ArticleStatus, ErrorCode, NoteAPIError, Session, with_article_key
 from note_mcp.utils.cleanup import CloseStep, close_all
 from note_mcp.utils.file_parser import parse_markdown_file, replace_local_image_path
@@ -861,6 +862,24 @@ async def note_delete_all_drafts(
     return str(result)
 
 
-# Register investigator tools if in investigator mode
+def _enable_investigator_mode(server: FastMCP) -> None:
+    """Register the investigator tools once the file session's location is checked.
+
+    Checked here, at the server's entry, rather than in each tool: every
+    note_* tool, note_login and the capture read the session through
+    SessionManager, and the check makes all of them use the file session
+    (Issue #405).
+
+    Args:
+        server: The FastMCP server to register the tools with.
+
+    Raises:
+        RuntimeError: If the file session's location is not given
+            (require_file_session); no tool is registered then.
+    """
+    require_file_session()
+    register_investigator_tools(server)
+
+
 if os.environ.get("INVESTIGATOR_MODE") == "1":
-    register_investigator_tools(mcp)
+    _enable_investigator_mode(mcp)
