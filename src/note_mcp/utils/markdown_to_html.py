@@ -85,12 +85,10 @@ _CITATION_PATTERN = re.compile(
 # Pattern to extract URL from citation: "Text (URL)"
 _CITATION_URL_PATTERN = re.compile(r"^(.+?)\s+\((\S+)\)\s*$")
 
-
-# Pattern to match <p> content inside blockquotes (for html_transformer)
-_P_IN_BLOCKQUOTE_PATTERN = re.compile(
-    r"(<blockquote[^>]*>.*?)(<p[^>]*>)(.*?)(</p>)(.*?</blockquote>)",
-    re.DOTALL | re.IGNORECASE,
-)
+# A line break inside a paragraph, as note.com's editor sends it for Enter and
+# Shift+Enter alike (Issue #335). No newline after it: the citation pattern
+# looks for "<br>— " before newlines are removed.
+_LINE_BREAK = "<br>"
 
 # Pattern to match blockquote elements for figure wrapping (for html_transformer)
 _BLOCKQUOTE_FIGURE_PATTERN = re.compile(
@@ -276,62 +274,6 @@ def _wrap_li_content_in_p(html: str) -> str:
 def _map_headings_to_note_levels(html: str) -> str:
     """Change h1 to h2 and h4-h6 to h3, the heading levels note.com keeps."""
     return _HEADING_TAG_PATTERN.sub(lambda m: f"<{m.group(1)}h{_NOTE_HEADING_LEVEL[m.group(2)]}", html)
-
-
-def _convert_p_newlines(match: re.Match[str]) -> str:
-    """Transform paragraph newlines to <br> tags inside blockquotes.
-
-    Args:
-        match: Regex match with groups:
-            - group(1): Content before <p> tag (including <blockquote>)
-            - group(2): Opening <p> tag (e.g., '<p name="..." id="...">')
-            - group(3): Paragraph content (text inside <p>)
-            - group(4): Closing </p> tag
-            - group(5): Content after </p> tag (including </blockquote>)
-
-    Returns:
-        Blockquote HTML with newlines converted to <br> tags.
-    """
-    before_p = match.group(1)  # <blockquote...> and anything before <p>
-    p_open = match.group(2)  # <p ...>
-    p_content = match.group(3)  # content inside <p>
-    p_close = match.group(4)  # </p>
-    after_p = match.group(5)  # anything after </p> including </blockquote>
-
-    # Convert newlines to <br> tags (note.com uses <br> without slash)
-    p_content = p_content.replace("\n", "<br>")
-
-    return f"{before_p}{p_open}{p_content}{p_close}{after_p}"
-
-
-_convert_blockquote_newlines_to_br = html_transformer(_P_IN_BLOCKQUOTE_PATTERN, _convert_p_newlines)
-"""Convert newlines inside blockquote paragraphs to <br> tags.
-
-note.com's browser editor uses <br> tags for line breaks inside blockquotes.
-This function converts newlines to <br> tags to match that format.
-
-Converts:
-    <blockquote><p>Line 1
-    Line 2</p></blockquote>
-To:
-    <blockquote><p>Line 1<br>Line 2</p></blockquote>
-
-Note: While this generates correct HTML with <br> tags, note.com's API
-sanitizes <br> tags from blockquote content. This is a server-side
-limitation. Content created via browser editor preserves <br> tags,
-but API-submitted content has them stripped.
-
-Workaround for users: Use separate blockquotes for each line:
-    > Line 1
-
-    > Line 2
-
-Args:
-    html: HTML string with blockquotes
-
-Returns:
-    HTML with blockquote paragraph newlines converted to <br> tags
-"""
 
 
 def _wrap_in_figure(match: re.Match[str]) -> str:
@@ -594,9 +536,22 @@ def _render_table_of_contents(
     return _TOC_ELEMENT
 
 
+def _render_line_break(
+    renderer: RendererHTML, tokens: list[Token], idx: int, options: OptionsDict, env: EnvType
+) -> str:
+    """Render a soft or hard break as the <br> note.com's editor sends (Issue #335).
+
+    Not the "breaks" option: it renders "<br />\\n" under the commonmark
+    preset, and turning off xhtmlOut would also change <hr /> and <img />.
+    """
+    return _LINE_BREAK
+
+
 def _create_markdown_parser() -> MarkdownIt:
-    """CommonMark parser with strikethrough, the [TOC] and alignment notations and embed lines."""
+    """CommonMark parser with strikethrough, line breaks as <br>, the [TOC] and alignment notations and embed lines."""
     md = MarkdownIt().enable("strikethrough")
+    md.add_render_rule("softbreak", _render_line_break)
+    md.add_render_rule("hardbreak", _render_line_break)
     # Before lheading, so a notation or embed line followed by "===" is not a setext heading
     md.block.ruler.before("lheading", "block_notation", _block_notation, {"alt": _BLOCK_NOTATION_TERMINATES})
     md.block.ruler.before("lheading", "block_embed", _block_embed, {"alt": _BLOCK_NOTATION_TERMINATES})
@@ -635,9 +590,6 @@ def markdown_to_html(content: str) -> str:
 
     # Use only the heading levels note.com keeps
     result = _map_headings_to_note_levels(result)
-
-    # Convert blockquote newlines to <br> tags (note.com browser editor format)
-    result = _convert_blockquote_newlines_to_br(result)
 
     # Add UUID to all elements (note.com requirement)
     result = _add_uuid_to_elements(result)

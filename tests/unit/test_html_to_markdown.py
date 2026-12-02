@@ -625,3 +625,45 @@ class TestBlockAfterListIsKept:
 
         assert markdown == "- a\n  - b\n\n段落"
         assert _structure(markdown_to_html(markdown)) == _structure(html)
+
+
+class TestLineBreakIsKept:
+    """Issue #335: <br> inside a paragraph or list item comes back as a line break.
+
+    markdown_to_html turns a line break inside a paragraph into <br>, as
+    note.com's editor sends it, so the Markdown must keep the break to
+    convert back to the same HTML.
+    """
+
+    def test_paragraph_br_becomes_line_break(self) -> None:
+        # The body note.com's editor sent (Issue #335, dev account, 2026-12-02)
+        html = f"<p {_attrs(1)}>1行目<br>2行目</p><p {_attrs(2)}>A行<br>B行</p>"
+
+        markdown = html_to_markdown(html)
+
+        assert markdown == "1行目\n2行目\n\nA行\nB行"
+        assert _structure(markdown_to_html(markdown)) == _structure(html)
+
+    def test_list_item_br_becomes_indented_line_break(self) -> None:
+        html = (
+            f"<ul {_attrs(1)}><li><p {_attrs(2)}>a<br>b</p>"
+            f"<ul {_attrs(3)}><li><p {_attrs(4)}>c<br>d</p></li></ul></li></ul>"
+        )
+
+        markdown = html_to_markdown(html)
+
+        assert markdown == "- a\n  b\n  - c\n    d"
+        assert _structure(markdown_to_html(markdown)) == _structure(html)
+
+    def test_ordered_list_item_br_round_trips(self) -> None:
+        html = f"<ol {_attrs(1)}><li><p {_attrs(2)}>a<br>b</p></li></ol>"
+
+        markdown = html_to_markdown(html)
+
+        assert markdown == "1. a\n  b"
+        assert _structure(markdown_to_html(markdown)) == _structure(html)
+
+    def test_empty_editor_paragraph_is_dropped(self) -> None:
+        html = f"<p {_attrs(1)}>D1</p><p {_attrs(2)}><br></p><p {_attrs(3)}>D2</p>"
+
+        assert html_to_markdown(html) == "D1\n\nD2"
