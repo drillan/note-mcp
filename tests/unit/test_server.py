@@ -939,6 +939,8 @@ class TestFailedEmbedReporting:
         assert "<URL>" in lines[-1]
         assert "リンク" in lines[-1]
         assert "note_update_article" in lines[-1]
+        # Issue #457: registering can succeed the next time
+        assert "もう一度実行" in lines[-1]
 
     @pytest.mark.asyncio
     async def test_no_failed_urls_no_section(self) -> None:
@@ -968,6 +970,7 @@ class TestFailedEmbedReporting:
         assert any(_FAILED_EMBED_HEADER in line for line in lines)
         for url in self.URLS:
             assert any(line.strip() == f"- {url}" for line in lines)
+        assert any("もう一度実行" in line for line in lines)
 
     @pytest.mark.asyncio
     async def test_create_from_file_reports_failed_embeds_from_image_update(self, tmp_path: Path) -> None:

@@ -204,6 +204,29 @@ class NoteDetailResponse(_Contract):
     data: NoteDetail
 
 
+class RegisteredEmbed(_Contract):
+    """One element of `embedded_contents` in GET /v3/notes/{key}."""
+
+    key: str = Field(min_length=1)
+
+
+class DraftDetail(NoteDetail):
+    """GET /v3/notes/{key}?draft=true, read before publishing (Issue #457).
+
+    `embedded_contents` lists the registered embeds used in the draft edits
+    (without draft=true, in the published body). It is required here and not in
+    NoteDetail, because only publishing reads it: reading or deleting an article
+    must not fail on it. No default: a response without it would make every
+    embed look unregistered.
+    """
+
+    embedded_contents: list[RegisteredEmbed]
+
+
+class DraftDetailResponse(_Contract):
+    data: DraftDetail
+
+
 class CreateNote(_Contract):
     """POST /v1/text_notes.
 
@@ -395,6 +418,8 @@ __all__ = [
     "CreateNoteResponse",
     "CurrentUser",
     "CurrentUserResponse",
+    "DraftDetail",
+    "DraftDetailResponse",
     "DraftSaveResponse",
     "ExternalEmbedResponse",
     "EyecatchUploadResponse",

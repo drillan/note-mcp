@@ -15,6 +15,11 @@ e2etest321a and e2etest321b, the creation response and the draft list were
 recorded (cut down to that draft, without user), then the draft was deleted.
 Neither response has a field for tags. note_detail_deleted.json is
 GET /v3/notes/{key} of another draft right after it was deleted.
+
+note_detail_draft_true_*.json are GET /v3/notes/{key}?draft=true of one article,
+recorded from the dev account on 2026-12-02 (Issue #457) and cut down to the
+same fields and embedded_contents: as a draft, right after publishing, with
+unpublished edits (one embed registered, one not), and deleted.
 """
 
 from __future__ import annotations
@@ -29,6 +34,7 @@ from note_mcp.api.responses import (
     AccessTokenResponse,
     CreateNoteResponse,
     CurrentUserResponse,
+    DraftDetailResponse,
     DraftSaveResponse,
     ExternalEmbedResponse,
     EyecatchUploadResponse,
@@ -166,6 +172,11 @@ _REQUIRED_ITEMS: list[tuple[type[BaseModel], str, tuple[str | int, ...]]] = [
     (NoteDetailResponse, "note_detail.json", ("data", "key")),
     (NoteDetailResponse, "note_detail.json", ("data", "status")),
     (NoteDetailResponse, "note_detail.json", ("data", "hashtag_notes")),
+    (DraftDetailResponse, "note_detail_draft_true_draft.json", ("data", "embedded_contents")),
+    (DraftDetailResponse, "note_detail_draft_true_draft.json", ("data", "embedded_contents", 0, "key")),
+    (DraftDetailResponse, "note_detail_draft_true_published.json", ("data", "embedded_contents")),
+    (DraftDetailResponse, "note_detail_draft_true_published_edits.json", ("data", "embedded_contents")),
+    (DraftDetailResponse, "note_detail_draft_true_deleted.json", ("data", "embedded_contents")),
     (CreateNoteResponse, "create_note.json", ("data", "id")),
     (CreateNoteResponse, "create_note.json", ("data", "key")),
     (DraftSaveResponse, "draft_save.json", ("data", "result")),

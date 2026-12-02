@@ -15,6 +15,7 @@ from fastmcp.server.lifespan import lifespan
 
 from note_mcp.api.articles import create_draft, get_article, update_article
 from note_mcp.api.deletion import delete_all_drafts, delete_draft
+from note_mcp.api.embeds import FAILED_EMBED_ADVICE
 from note_mcp.api.images import insert_image_via_api, upload_body_image, upload_eyecatch_image
 from note_mcp.api.listing import list_articles
 from note_mcp.api.preview import get_preview_html
@@ -76,9 +77,6 @@ mcp = FastMCP("note-mcp", lifespan=close_resources_on_exit)
 _session_manager = SessionManager()
 
 _FAILED_EMBED_HEADER = "⚠️ 埋め込みのキー取得に失敗しました（埋め込みが表示されない可能性があります）:"
-_FAILED_EMBED_ADVICE = (
-    "note_update_article で本文の URL を直してください。埋め込みではなくリンクにするときは、<URL> と書きます。"
-)
 
 
 def _failed_embed_lines(failed_urls: list[str], indent: str = "") -> list[str]:
@@ -88,7 +86,7 @@ def _failed_embed_lines(failed_urls: list[str], indent: str = "") -> list[str]:
     return [
         f"{indent}{_FAILED_EMBED_HEADER}",
         *(f"{indent}  - {url}" for url in failed_urls),
-        f"{indent}{_FAILED_EMBED_ADVICE}",
+        f"{indent}{FAILED_EMBED_ADVICE}",
     ]
 
 
@@ -485,8 +483,10 @@ async def note_publish_article(
     未公開の下書きは残るので、article_id にそのキーを渡して公開し直すか、削除してください。
     ただし下書きの本文の保存までに失敗したときは、本文が保存されていない可能性があるので、
     公開し直さずに note_update_article で本文を保存し直すか、削除してください（エラーに書かれます）。
-    URLだけの行は埋め込みになります。埋め込みのキーを取得できなかった URL があるときは公開しません。
-    note_update_article で本文の URL を直すか、<URL> と書いてリンクにしてから公開してください。
+    URLだけの行は埋め込みになります。note.com に登録されていない埋め込みが本文にあるときは、
+    既存の下書きも新規記事も公開せず、その URL と記事キーをエラーで返します。
+    同じ本文で note_update_article をもう一度実行するか（登録できることがあります）、本文の URL を直すか、
+    <URL> と書いてリンクにしてから公開してください。
 
     既存の下書きを公開する際、tagsが未指定でfile_pathが指定されている場合、
     Markdownファイルのフロントマターからタグを取得します。

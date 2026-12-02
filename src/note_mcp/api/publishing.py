@@ -6,7 +6,8 @@ from typing import Any
 
 from note_mcp.api.articles import create_draft, get_article_via_api
 from note_mcp.api.client import NoteAPIClient
-from note_mcp.api.note_ids import fetch_note_detail
+from note_mcp.api.embeds import FAILED_EMBED_ADVICE, find_unregistered_embed_urls
+from note_mcp.api.note_ids import fetch_draft_detail
 from note_mcp.api.responses import PublishUpdateResponse, parse_response
 from note_mcp.models import (
     Article,
@@ -19,6 +20,25 @@ from note_mcp.models import (
 )
 
 _OP_PUBLISH = "記事の公開"
+
+
+class _UnregisteredEmbedError(NoteAPIError):
+    """The body has embeds that are not registered, so nothing was published (Issue #457).
+
+    Its message already has the article key and what to do, so publish_article
+    does not add the note of other failures ("publish it again").
+    """
+
+    def __init__(self, article_key: str, urls: list[str], article_state: str) -> None:
+        super().__init__(
+            code=ErrorCode.API_ERROR,
+            message=(
+                f"note.com に登録されていない埋め込みがあるため公開しませんでした: {', '.join(urls)}。"
+                f"{article_state}{FAILED_EMBED_ADVICE}"
+                f"直した後に note_publish_article(article_id={article_key!r}) で公開してください。"
+            ),
+            details={"article_key": article_key, "failed_embed_urls": urls},
+        )
 
 
 async def publish_article(
@@ -46,10 +66,13 @@ async def publish_article(
     Raises:
         ValueError: If neither or both article_id and article_input are provided
         NoteAPIError: INVALID_INPUT if the existing draft has no title (neither
-            in the draft edits nor in the article), API_ERROR if the publish
-            response's status is not published, or if API request fails.
+            in the draft edits nor in the article), API_ERROR if the body has an
+            embed that is not registered (nothing is published or changed; the
+            URLs are in details["failed_embed_urls"] and the key in
+            details["article_key"], Issue #457), if the publish response's status
+            is not published, or if API request fails.
             For a new article whose draft was created, any failure before it is
-            published, including an embed whose key could not be resolved, is
+            published, including an embed that is not registered, is
             raised as NoteAPIError with the draft key in details["article_key"]
             and in the message; the draft is left unpublished. A failure to read
             the article back after it was published is raised the same way, with
@@ -62,7 +85,7 @@ async def publish_article(
         raise ValueError("Cannot provide both article_id and article_input")
 
     if article_id is not None:
-        await _publish_draft(session, article_id, tags)
+        await _publish_draft(session, article_id, tags, f"記事（{article_id}）に保存した内容は変えていません。")
         return await get_article_via_api(session, article_id)
 
     # Issue #322: a new article is created as a draft and then published as one.
@@ -70,17 +93,12 @@ async def publish_article(
     assert article_input is not None  # Type narrowing
     draft = await create_draft(session, article_input)
     if draft.failed_embed_urls:
-        raise NoteAPIError(
-            code=ErrorCode.API_ERROR,
-            message=(
-                f"埋め込みのキーを取得できなかった URL があるため公開しませんでした: "
-                f"{', '.join(draft.failed_embed_urls)}。{_failed_embed_draft_note(draft.key)}"
-            ),
-            details={"article_key": draft.key, "failed_embed_urls": draft.failed_embed_urls},
-        )
+        raise _UnregisteredEmbedError(draft.key, draft.failed_embed_urls, _created_draft_state(draft.key))
 
     try:
-        await _publish_draft(session, draft.key, article_input.tags)
+        await _publish_draft(session, draft.key, article_input.tags, _created_draft_state(draft.key))
+    except _UnregisteredEmbedError:
+        raise
     except Exception as e:
         # Any failure is reported with the draft key, so the caller always learns
         # that a draft was left behind (not only for NoteAPIError)
@@ -93,21 +111,16 @@ async def publish_article(
         raise with_article_key(e, draft.key, _published_note(draft.key)) from e
 
 
+def _created_draft_state(article_key: str) -> str:
+    """Say that a new article's draft was created and is left unpublished."""
+    return f"下書き（{article_key}）は作成済みで、未公開のまま残っています。"
+
+
 def _unpublished_draft_note(article_key: str) -> str:
     """Tell the caller about the draft left unpublished by a failed new-article publish."""
     return (
-        f"下書き（{article_key}）は作成済みで、未公開のまま残っています。"
+        f"{_created_draft_state(article_key)}"
         f"note_publish_article(article_id={article_key!r}) で公開し直すか、削除してください。"
-    )
-
-
-def _failed_embed_draft_note(article_key: str) -> str:
-    """Tell the caller to correct the URLs first: published as it is, the draft shows no embed (Issue #262)."""
-    return (
-        f"下書き（{article_key}）は作成済みで、未公開のまま残っています。そのまま公開すると、この埋め込みは表示されません。"
-        f"note_update_article(article_id={article_key!r}) で本文の URL を直してから"
-        f"（リンクにするときは <URL> と書く）、"
-        f"note_publish_article(article_id={article_key!r}) で公開するか、削除してください。"
     )
 
 
@@ -119,25 +132,30 @@ def _published_note(article_key: str) -> str:
     )
 
 
-async def _publish_draft(session: Session, article_id: str, tags: list[str] | None) -> None:
+async def _publish_draft(session: Session, article_id: str, tags: list[str] | None, article_state: str) -> None:
     """Publish an existing draft with PUT /v1/text_notes/{id}.
 
     Args:
         session: Authenticated session
         article_id: Article key of the draft
         tags: Tags to set on the article (optional)
+        article_state: What the error says about the article when an embed
+            that is not registered stops the publishing
 
     Raises:
+        _UnregisteredEmbedError: If the body has an embed that is not
+            registered; no PUT is sent (Issue #457)
         NoteAPIError: INVALID_INPUT if the draft has no title (neither in the
             draft edits nor in the article), API_ERROR if the publish response's
             status is not published, or if the API request fails
     """
-    # Issue #250: the key is checked (in fetch_note_detail) before any request
+    # Issue #250: the key is checked (in fetch_draft_detail) before any request
     # that changes the article, so a wrong ID cannot publish and then fail
-    detail = await fetch_note_detail(session, article_id)
+    detail = await fetch_draft_detail(session, article_id)
     numeric_id = str(detail.id)
     # The title and the full HTML (with headings) of the draft edits are in
-    # note_draft; name and body hold the published ones (Issue #261)
+    # note_draft. Right after publishing there is no note_draft, and name and
+    # body are used (Issue #261; recorded with draft=true, Issue #457)
     article_title = detail.draft_title()
     article_body = detail.draft_body()
     if not article_title:
@@ -149,6 +167,11 @@ async def _publish_draft(session: Session, article_id: str, tags: list[str] | No
             ),
             details={"article_id": article_id},
         )
+
+    registered_keys = {embed.key for embed in detail.embedded_contents}
+    unregistered_urls = find_unregistered_embed_urls(article_body, registered_keys)
+    if unregistered_urls:
+        raise _UnregisteredEmbedError(article_id, unregistered_urls, article_state)
 
     # Issue #250: PUT /v1/text_notes/{numeric_id}; there is no
     # POST /v3/notes/{id}/publish endpoint

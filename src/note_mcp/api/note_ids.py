@@ -14,10 +14,19 @@ FR-016), so a change to either is fixed in one place.
 from __future__ import annotations
 
 import re
+from typing import Any
 
 from note_mcp.api.client import NoteAPIClient
-from note_mcp.api.responses import NoteDetail, NoteDetailResponse, parse_response
+from note_mcp.api.responses import (
+    DraftDetail,
+    DraftDetailResponse,
+    NoteDetail,
+    NoteDetailResponse,
+    parse_response,
+)
 from note_mcp.models import ArticleStatus, ErrorCode, NoteAPIError, Session
+
+_OP_GET_NOTE = "記事の取得"
 
 # note.com article keys: "n" followed by lowercase letters and digits
 _ARTICLE_KEY_PATTERN = re.compile(r"n[a-z0-9]+")
@@ -79,19 +88,52 @@ async def fetch_note_detail(session: Session, article_key: str) -> NoteDetail:
             instead of HTTP 404, Issue #209), API_ERROR if the response does
             not match NoteDetailResponse.
     """
+    response = await _get_note(session, article_key, draft=False)
+    detail = parse_response(NoteDetailResponse, response, _OP_GET_NOTE).data
+    _require_not_deleted(detail, article_key)
+    return detail
+
+
+async def fetch_draft_detail(session: Session, article_key: str) -> DraftDetail:
+    """Fetch what publishing would publish with GET /v3/notes/{key}?draft=true.
+
+    The title, body and embedded_contents come from one response, so the list
+    belongs to the body that is published (Issue #457).
+
+    Args:
+        session: Authenticated session
+        article_key: Article key
+
+    Returns:
+        The validated article detail with the registered embeds
+
+    Raises:
+        NoteAPIError: As fetch_note_detail, and API_ERROR if the response has
+            no embedded_contents.
+    """
+    response = await _get_note(session, article_key, draft=True)
+    detail = parse_response(DraftDetailResponse, response, _OP_GET_NOTE).data
+    _require_not_deleted(detail, article_key)
+    return detail
+
+
+async def _get_note(session: Session, article_key: str, *, draft: bool) -> dict[str, Any]:
+    """Send GET /v3/notes/{key}; the key is checked before the request."""
     require_article_key(article_key)
-
+    path = f"/v3/notes/{article_key}"
     async with NoteAPIClient(session) as client:
-        response = await client.get(f"/v3/notes/{article_key}")
+        if draft:
+            return await client.get(path, params={"draft": "true"})
+        return await client.get(path)
 
-    detail = parse_response(NoteDetailResponse, response, "記事の取得").data
+
+def _require_not_deleted(detail: NoteDetail, article_key: str) -> None:
     if detail.status == ArticleStatus.DELETED:
         raise NoteAPIError(
             code=ErrorCode.ARTICLE_NOT_FOUND,
             message="Article has been deleted (status='deleted')",
             details={"article_key": article_key},
         )
-    return detail
 
 
 async def resolve_numeric_id(session: Session, article_id: str) -> str:

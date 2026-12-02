@@ -43,6 +43,7 @@ class TestPublishArticle:
                 "body": "",
                 "status": "draft",
                 "hashtag_notes": [],
+                "embedded_contents": [],
             }
         }
 
@@ -148,6 +149,7 @@ class TestPublishArticle:
                 "body": "",
                 "status": "draft",
                 "hashtag_notes": [],
+                "embedded_contents": [],
             }
         }
 
@@ -188,6 +190,7 @@ class TestPublishArticle:
                 "body": "",
                 "status": "draft",
                 "hashtag_notes": [],
+                "embedded_contents": [],
             }
         }
 
@@ -229,6 +232,7 @@ class TestPublishArticle:
                 "body": "",
                 "status": "draft",
                 "hashtag_notes": [],
+                "embedded_contents": [],
                 "note_draft": {"body": "<p>Content</p>"},
             }
         }
@@ -313,6 +317,7 @@ class TestPublishArticle:
                 "body": "",
                 "status": "draft",
                 "hashtag_notes": [],
+                "embedded_contents": [],
             }
         }
 
@@ -403,6 +408,7 @@ class TestPublishTitle:
                     "key": "n1234567890ab",
                     "status": "published",
                     "hashtag_notes": [],
+                    "embedded_contents": [],
                     "name": "Old Published Title",
                     "body": "<p>old body</p>",
                     "note_draft": {"name": "New Draft Title", "body": "<p>new body</p>"},
@@ -434,6 +440,7 @@ class TestPublishTitle:
                     "key": "n1234567890ab",
                     "status": "draft",
                     "hashtag_notes": [],
+                    "embedded_contents": [],
                     "name": "",
                     "body": "",
                     "note_draft": {"name": None, "body": "<p>Content</p>"},
@@ -453,6 +460,149 @@ class TestPublishTitle:
         client.put.assert_not_called()
 
 
+# The embeds of note_detail.json: both are in its embedded_contents
+_RECORDED_KEY = "n65f7c5929080"
+_UNREGISTERED_URL = "https://example.com/a?x=1&y=2"
+_UNREGISTERED_FIGURE = (
+    '<figure name="u" id="u" data-src="https://example.com/a?x=1&amp;y=2" embedded-service="external-article" '
+    'embedded-content-key="embunregistered" contenteditable="false"></figure>'
+)
+
+
+async def _publish_recorded_draft(extra_body: str = "", **changes: object) -> AsyncMock:
+    """Publish the recorded draft with extra_body added to its body; return the client."""
+    detail = load_note_response("note_detail.json")
+    detail["data"]["note_draft"]["body"] += extra_body
+    detail["data"].update(changes)
+    return await _publish_detail(detail)
+
+
+async def _publish_detail(detail: dict[str, Any]) -> AsyncMock:
+    client = _mock_client(detail)
+    with (
+        patch_api_client() as mock_client_class,
+        patch("note_mcp.api.publishing.get_article_via_api", new_callable=AsyncMock),
+    ):
+        mock_client_class.return_value = client
+        try:
+            await publish_article(create_mock_session(), article_id=_RECORDED_KEY)
+        except NoteAPIError:
+            client.put.assert_not_awaited()
+            client.post.assert_not_awaited()
+            raise
+    return client
+
+
+class TestUnregisteredEmbeds:
+    """Issue #457: a draft whose body has an unregistered embed is not published."""
+
+    @pytest.mark.asyncio
+    async def test_registered_embeds_are_published(self) -> None:
+        client = await _publish_recorded_draft()
+
+        assert "embba330427bca0" in client.put.call_args[1]["json"]["free_body"]
+
+    @pytest.mark.asyncio
+    async def test_body_and_list_are_read_from_one_draft_response(self) -> None:
+        """Without draft=true the list belongs to the published body, not to the draft edits."""
+        client = await _publish_recorded_draft()
+
+        client.get.assert_awaited_once_with(f"/v3/notes/{_RECORDED_KEY}", params={"draft": "true"})
+
+    @pytest.mark.asyncio
+    async def test_unregistered_embed_is_reported_without_publishing(self) -> None:
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _publish_recorded_draft(_UNREGISTERED_FIGURE)
+
+        error = exc_info.value
+        assert error.code == ErrorCode.API_ERROR
+        assert error.details == {"article_key": _RECORDED_KEY, "failed_embed_urls": [_UNREGISTERED_URL]}
+        assert _UNREGISTERED_URL in error.message
+        assert "NMHcEDcympM" not in error.message
+        assert _RECORDED_KEY in error.message
+        assert "もう一度実行" in error.message
+        assert "URL を直" in error.message
+        assert "<URL>" in error.message
+        assert error.message.index("note_update_article") < error.message.index("note_publish_article")
+
+    @pytest.mark.asyncio
+    async def test_every_unregistered_embed_is_listed(self) -> None:
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _publish_recorded_draft(embedded_contents=[])
+
+        assert exc_info.value.details["failed_embed_urls"] == [
+            "https://www.youtube.com/watch?v=NMHcEDcympM",
+            "https://note.com/drillan/n/n7379c02632c9",
+        ]
+
+    @pytest.mark.asyncio
+    async def test_unpublished_edits_of_a_published_article(self) -> None:
+        """Recorded: the edited body has one registered embed and one that is not."""
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _publish_detail(load_note_response("note_detail_draft_true_published_edits.json"))
+
+        assert exc_info.value.details["failed_embed_urls"] == ["https://www.youtube.com/watch?v=NMHcEDcympM"]
+
+    @pytest.mark.asyncio
+    async def test_edited_title_and_body_are_published(self) -> None:
+        """Recorded: draft=true keeps the edits in note_draft; the missing embed is added to the list here."""
+        detail = load_note_response("note_detail_draft_true_published_edits.json")
+        detail["data"]["embedded_contents"].append({"key": "emb0123456789abc"})
+
+        client = await _publish_detail(detail)
+
+        payload = client.put.call_args[1]["json"]
+        assert payload["name"] == "[CHECK-457] 編集後のタイトル"
+        assert payload["free_body"] == detail["data"]["note_draft"]["body"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("fixture", ["note_detail_draft_true_draft.json", "note_detail_draft_true_published.json"])
+    async def test_recorded_article_without_unregistered_embeds_is_published(self, fixture: str) -> None:
+        """Right after publishing, the response has no note_draft and the article's own values are sent."""
+        detail = load_note_response(fixture)
+
+        client = await _publish_detail(detail)
+
+        payload = client.put.call_args[1]["json"]
+        assert payload["name"] == "[CHECK-457] 動作確認"
+        assert payload["free_body"] == detail["data"]["body"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "block",
+        [
+            '<figure name="a" id="a"><img src="https://assets.st-note.com/x.png"><figcaption></figcaption></figure>',
+            '<figure name="a" id="a"><blockquote><p>q</p></blockquote><figcaption>c</figcaption></figure>',
+            '<table-of-contents name="a" id="a"></table-of-contents>',
+            '<figure name="a" id="a" embedded-service="attachment" embedded-content-key="embfile"></figure>',
+            '<figure name="a" id="a" embedded-service="note-slide" embedded-content-key="embslide"></figure>',
+        ],
+        ids=["image", "quote", "toc", "attachment", "note-slide"],
+    )
+    async def test_other_blocks_are_not_embeds(self, block: str) -> None:
+        client = await _publish_recorded_draft(block)
+
+        client.put.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_missing_list_is_an_error(self) -> None:
+        """The list is never taken as empty when note.com does not send it."""
+        detail = load_note_response("note_detail.json")
+        del detail["data"]["embedded_contents"]
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _publish_detail(detail)
+
+        assert "data.embedded_contents" in exc_info.value.message
+
+    @pytest.mark.asyncio
+    async def test_deleted_article_is_not_found(self) -> None:
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _publish_detail(load_note_response("note_detail_draft_true_deleted.json"))
+
+        assert exc_info.value.code == ErrorCode.ARTICLE_NOT_FOUND
+
+
 # The recorded draft (create_note.json, note_detail.json) that the fake client serves
 _NEW_KEY = "n65f7c5929080"
 _NEW_ID = "194309928"
@@ -463,7 +613,9 @@ class _NewArticleClient:
     """Fake NoteAPIClient serving the recorded responses of creating and publishing a draft.
 
     GET /v3/notes/{key} returns note_detail.json with the draft edits that
-    draft_save received, as note.com does.
+    draft_save received, as note.com does. Its embedded_contents holds the
+    embed registered by GET /v2/embed_by_external_api, unless registered_listed
+    is False.
     """
 
     def __init__(
@@ -471,7 +623,10 @@ class _NewArticleClient:
         embed_error: Exception | None = None,
         put_error: Exception | None = None,
         reread_error: Exception | None = None,
+        registered_listed: bool = True,
     ) -> None:
+        self._registered_listed = registered_listed
+        self._registered: list[dict[str, Any]] = []
         self.calls: list[tuple[str, str]] = []
         self.saved: dict[str, Any] | None = None
         self.put_payload: dict[str, Any] | None = None
@@ -495,11 +650,13 @@ class _NewArticleClient:
         raise AssertionError(f"unexpected POST {endpoint}")
 
     async def get(self, endpoint: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
-        self.calls.append(("GET", endpoint))
+        self.calls.append(("GET", f"{endpoint}?draft=true" if params == {"draft": "true"} else endpoint))
         if endpoint == "/v2/embed_by_external_api":
             if self._embed_error is not None:
                 raise self._embed_error
-            return load_note_response("external_embed.json")
+            registered = load_note_response("external_embed.json")
+            self._registered.append(registered["data"])
+            return registered
         if endpoint == f"/v3/notes/{_NEW_KEY}":
             if self._reread_error is not None and self.put_payload is not None:
                 raise self._reread_error
@@ -507,6 +664,7 @@ class _NewArticleClient:
             detail = load_note_response("note_detail.json")
             detail["data"]["note_draft"]["name"] = self.saved["name"]
             detail["data"]["note_draft"]["body"] = self.saved["body"]
+            detail["data"]["embedded_contents"] = self._registered if self._registered_listed else []
             return detail
         raise AssertionError(f"unexpected GET {endpoint}")
 
@@ -536,7 +694,7 @@ class TestPublishNewArticle:
         assert client.calls == [
             ("POST", "/v1/text_notes"),
             ("POST", f"/v1/text_notes/draft_save?id={_NEW_ID}&is_temp_saved=true"),
-            ("GET", f"/v3/notes/{_NEW_KEY}"),
+            ("GET", f"/v3/notes/{_NEW_KEY}?draft=true"),
             ("PUT", f"/v1/text_notes/{_NEW_ID}"),
             ("GET", f"/v3/notes/{_NEW_KEY}"),
         ]
@@ -581,6 +739,24 @@ class TestPublishNewArticle:
         assert "公開し直す" not in error.message
         assert error.message.index("note_update_article") < error.message.index("note_publish_article")
         assert "<URL>" in error.message
+        # Registering can succeed the next time (Issue #457)
+        assert "もう一度実行" in error.message
+
+    @pytest.mark.asyncio
+    async def test_created_draft_with_unlisted_embed_is_reported_once(self) -> None:
+        """The check before publishing reports the draft itself; publish_article adds nothing (Issue #457)."""
+        client = _NewArticleClient(registered_listed=False)
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _publish_new(client, ArticleInput(title="New", body=f"Intro\n\n{_YOUTUBE_URL}\n"))
+
+        assert ("PUT", f"/v1/text_notes/{_NEW_ID}") not in client.calls
+        error = exc_info.value
+        assert error.details == {"article_key": _NEW_KEY, "failed_embed_urls": [_YOUTUBE_URL]}
+        assert error.message.count("作成済み") == 1
+        assert error.message.count("note_update_article") == 1
+        assert error.message.count("note_publish_article") == 1
+        assert "公開し直す" not in error.message
 
     @pytest.mark.asyncio
     async def test_failure_inside_create_draft_is_reported_once(self) -> None:

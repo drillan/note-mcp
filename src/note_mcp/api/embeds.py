@@ -413,6 +413,36 @@ EMBED_FIGURE_PATTERN = re.compile(
 )
 _EMBEDDED_SERVICE_PATTERN = re.compile(r'\sembedded-service="([^"]*)"', re.IGNORECASE)
 
+# What to do about an embed that is not registered, in the tools' results and in
+# the errors of publishing. No cause is given: why registering sometimes
+# succeeds the next time is not known (Issue #457)
+FAILED_EMBED_ADVICE = (
+    "同じ本文で note_update_article をもう一度実行すると、登録できることがあります。"
+    "登録できないときは、本文の URL を直してください。"
+    "埋め込みではなくリンクにするときは、<URL> と書きます。"
+)
+
+
+def find_unregistered_embed_urls(html_body: str, registered_keys: set[str]) -> list[str]:
+    """Return the URLs of the embeds in html_body whose key is not in registered_keys.
+
+    Only figures with both data-src and a key are embeds here. Attachments and
+    slides of note.com's editor have a key but no data-src, and whether
+    note.com lists their keys is not known, so they are not checked (Issue #457).
+
+    Args:
+        html_body: HTML body of the article
+        registered_keys: Keys in the article's embedded_contents
+
+    Returns:
+        URLs in body order
+    """
+    return [
+        html.unescape(match.group(1))
+        for match in EMBED_FIGURE_PATTERN.finditer(html_body)
+        if match.group(2) not in registered_keys
+    ]
+
 
 @dataclass(frozen=True)
 class EmbedResolution:
