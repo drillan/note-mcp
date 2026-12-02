@@ -23,6 +23,8 @@ note-mcp の利用者に影響する変更を記録します。書き方とバ�
 - セッションがないときと期限切れのときの文言を、セッションを使うツールで「セッションが無効です。note_loginでログインしてください。」にそろえました。`note_set_username` と `note_create_from_file` は、期限切れのセッションでは動かなくなりました。(#281)
 - 保存済みのセッションが壊れていると、未ログインとして扱わずにエラー（`session_corrupted`）を返します。`note_logout` で削除してから `note_login` を実行してください。(#282)
 - `note_create_draft` と `note_update_article` の結果にタグを表示しなくなり、`note_insert_body_image` の結果から「（フォールバック使用）」の表示をなくしました。(#321, #324, #325)
+- `note_list_articles` は、`page` が 1 未満のときと、`limit` が 1 から 10 の範囲外のときに、エラー（`invalid_input`）を返します。(#465)
+- `note_list_articles` の `page` は、`status` で絞り込んだ記事を `limit` 件ずつに分けたページの番号になりました。以前は note.com の一覧のページの番号でした。一覧を最後のページまで読めないときはエラーを返します。(#465)
 
 #### 記事の本文（Markdown）
 
@@ -54,6 +56,7 @@ note-mcp の利用者に影響する変更を記録します。書き方とバ�
 - `from note_mcp import mcp` はできなくなりました。`from note_mcp.server import mcp` を使ってください。(#416)
 - `note_mcp.utils` から関数 `markdown_to_html` と `html_to_markdown` を読み込めなくなりました。`from note_mcp.utils.markdown_to_html import markdown_to_html` のように、サブモジュールから読み込んでください。(#451)
 - `note_mcp.api.articles` の関数を分けました。`list_articles` は `api.listing`、`publish_article` は `api.publishing`、`delete_draft` と `delete_all_drafts` は `api.deletion`、`get_preview_access_token` と `build_preview_url` は `api.preview` にあります。(#284)
+- `list_articles` は、`page` が 1 未満のとき、`limit` が 1 から 10 の範囲外のとき、一覧を最後のページまで読めないときに `NoteAPIError` を送出します。戻り値の `total` と `has_more` は、`status` で絞り込んだ後の値です。(#465)
 - `login_with_browser` はセッションを保存しません。戻り値を `SessionManager().save(session)` で保存してください。(#311)
 - `upload_body_image` の引数は `(session, file_path)` になり、`update_article_raw_html` の引数 `tags` はなくなりました。(#384, #324)
 - `create_draft` と `update_article` は、`ArticleInput.tags` を送りません。(#324)
@@ -80,6 +83,7 @@ note-mcp の利用者に影響する変更を記録します。書き方とバ�
 - 削除済みの記事の更新・公開と画像のアップロードは `article_not_found`、形式の誤った記事キーは送信前に `invalid_input` のエラーになります。(#284)
 - 見出しの `#` は大見出し（h2）、`####` から `######` は小見出し（h3）として保存します。以前は note.com で見出しの文字ごと消えていました。(#296)
 - `note_get_article` の本文では、記法として読まれる記号に `\` を付けます。保存し直しても同じ記事になるようにするためです。(#415, #449)
+- `note_delete_draft` は、公開済みの記事だけでなく、下書き以外の記事をすべて拒否します。(#465)
 - ログインが終わると、成功しても失敗してもブラウザを閉じます。(#343)
 - Investigator の CLI の `analyze` は URL を省略せずに表示し、`--body` でヘッダーと本文も表示します。(#394, #401)
 
@@ -87,12 +91,15 @@ note-mcp の利用者に影響する変更を記録します。書き方とバ�
 
 #### 記事の操作
 
+- `note_delete_all_drafts` を `confirm=true` で実行すると、下書きだけでなく公開中の記事まで削除する問題を直しました。対象は下書きだけです。過去に `confirm=true` で実行したことがある場合は、公開した記事が残っているか確認してください。(#465)
+- `note_list_articles` で `status` を指定しても、ほかの状態の記事が混ざる問題を直しました。ページを進めても表示されない記事がある問題も直し、件数と続きの有無は絞り込んだ後の値になりました。(#465)
+- `note_delete_all_drafts` の確認の表示に、未公開の変更のタイトルではなく古いタイトルが出る問題を直しました。(#465)
 - 本文の画像のアップロードが S3 の 403 で失敗する問題を直しました。(#267)
 - キャプション付きのローカル画像を、`note_create_from_file` でアップロードできるようにしました。(#273)
 - `note_publish_article` に `title` と `body` を渡す新規記事の公開が 404 で失敗する問題を直しました。下書きを作ってから公開します。(#322)
 - 公開済みの記事に未公開の変更があるとき、公開で古いタイトルに戻る問題を直しました。記事の取得・一覧・画像の挿入も、未公開の変更を使います。(#261, #318, #319)
 - `note_get_article` がタグを返さない問題を直しました。(#321)
-- `note_delete_all_drafts` は下書きの一覧を最後のページまで読み、読み切れないときは何も削除せずにエラーを返します。通信の失敗で中断したときは、削除した下書きと残りの件数を返します。(#307, #374)
+- `note_delete_all_drafts` は、下書きと公開済みの記事が混ざった記事の一覧を最後のページまで読み、読み切れないときは何も削除せずにエラーを返します。通信の失敗で中断したときは、削除した下書きと残りの件数を返します。(#307, #374)
 - `note_login` が空の `user_id` を保存することがある問題を直しました。(#283)
 - `python -m note_mcp` で起動したサーバーで、`note_create_draft` が `'module' object is not callable` で失敗する問題を直しました。(#451)
 
@@ -139,4 +146,4 @@ note-mcp の利用者に影響する変更を記録します。書き方とバ�
 
 - Docker の構成（`Dockerfile`、`docker-compose.yml` など）を削除しました。Investigator は手元の PC で直接動かします。(#403)
 - `note_mcp.utils.logging`（`setup_logging`、`get_logger`、`CookieMaskingFilter`）を削除しました。(#348)
-- 次の関数と定数を削除しました: `models.from_api_response`、`auth.browser.get_user_from_browser`、`utils.markdown_to_html` の `has_embed_url` と `protected_content_transformer`、`api.images.IMAGE_UPLOAD_ENDPOINTS`。(#283, #325, #333, #284)
+- 次の関数と定数を削除しました: `models.from_api_response`、`auth.browser.get_user_from_browser`、`utils.markdown_to_html` の `has_embed_url` と `protected_content_transformer`、`api.images.IMAGE_UPLOAD_ENDPOINTS`、`api.articles.DELETE_ALL_DRAFTS_MAX_PAGES`（`api.listing.NOTE_LIST_MAX_PAGES` に置き換え）。(#283, #325, #333, #284, #465)

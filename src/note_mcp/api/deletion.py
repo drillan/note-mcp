@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from note_mcp.api.client import NoteAPIClient
-from note_mcp.api.listing import fetch_note_list
+from note_mcp.api.listing import fetch_all_notes
 from note_mcp.api.note_ids import fetch_note_detail
 from note_mcp.api.responses import raise_for_note_error
 from note_mcp.models import (
+    DELETE_ERROR_NOT_DRAFT,
     DELETE_ERROR_PUBLISHED_ARTICLE,
     ArticleStatus,
     ArticleSummary,
@@ -20,9 +21,6 @@ from note_mcp.models import (
     Session,
 )
 
-# Pages read before the draft list is given up as unfinished (stops a list that
-# never reports its last page). The number of drafts per page is not recorded.
-DELETE_ALL_DRAFTS_MAX_PAGES: int = 100
 # Number of articles to show in preview when confirm=False
 DELETE_ALL_DRAFTS_PREVIEW_LIMIT: int = 10
 
@@ -36,7 +34,7 @@ async def delete_draft(
     """Delete a draft article.
 
     Deletes a draft article from note.com. Only draft articles can be deleted;
-    published articles will raise an error.
+    an article with any other status raises an error.
 
     This function implements a two-step confirmation flow:
     1. When confirm=False: Returns a DeletePreview with article info
@@ -52,7 +50,7 @@ async def delete_draft(
         DeleteResult when confirm=True (deletion result)
 
     Raises:
-        NoteAPIError: If article is published, not found, or API fails
+        NoteAPIError: If article is not a draft, not found, or API fails
 
     Example:
         # Step 1: Preview what will be deleted
@@ -66,11 +64,15 @@ async def delete_draft(
     # Step 1: Fetch article info to validate and get details
     article = (await fetch_note_detail(session, article_key)).to_article()
 
-    # Check if article is published (cannot delete published articles)
-    if article.status == ArticleStatus.PUBLISHED:
+    # Only drafts: note.com's DELETE does not refuse other articles (Issue #465)
+    if article.status != ArticleStatus.DRAFT:
         raise NoteAPIError(
             code=ErrorCode.API_ERROR,
-            message=DELETE_ERROR_PUBLISHED_ARTICLE,
+            message=(
+                DELETE_ERROR_PUBLISHED_ARTICLE
+                if article.status == ArticleStatus.PUBLISHED
+                else DELETE_ERROR_NOT_DRAFT.format(status=article.status.value)
+            ),
             details={"article_key": article_key, "status": article.status.value},
         )
 
@@ -111,7 +113,7 @@ async def delete_all_drafts(
     Implements a two-step confirmation flow for safety.
 
     This function:
-    1. Fetches every page of the draft list, up to the page marked last
+    1. Reads the whole article list and keeps only the articles with the status draft
     2. When confirm=False: Returns a BulkDeletePreview listing all drafts
     3. When confirm=True: Sequentially deletes each draft
 
@@ -124,8 +126,8 @@ async def delete_all_drafts(
         BulkDeleteResult when confirm=True (deletion results with success/failure counts)
 
     Raises:
-        NoteAPIError: If the draft list cannot be read to its last page (an
-            empty page not marked last, or DELETE_ALL_DRAFTS_MAX_PAGES pages
+        NoteAPIError: If the article list cannot be read to its last page (an
+            empty page not marked last, or NOTE_LIST_MAX_PAGES pages
             without the last one), in both modes and before anything is
             deleted, or if a list request fails. Also API_ERROR when deleting one
             draft fails with an exception other than NoteAPIError (a timeout, for
@@ -173,7 +175,10 @@ async def delete_all_drafts(
         return BulkDeletePreview(
             total_count=total_count,
             articles=article_summaries[:DELETE_ALL_DRAFTS_PREVIEW_LIMIT],
-            message=f"{total_count}件の下書き記事を削除しますか？confirm=True を指定して再度呼び出してください。",
+            message=(
+                f"{total_count}件の下書き記事を削除しますか？公開済みの記事は対象外です。"
+                "confirm=True を指定して再度呼び出してください。"
+            ),
         )
 
     # Step 2: Execute deletion (confirm=True)
@@ -268,44 +273,22 @@ def _interrupted_error(
 
 
 async def _list_all_drafts(client: NoteAPIClient) -> list[ArticleSummary]:
-    """Read the draft list page by page until the page marked last (Issue #307).
+    """Return the drafts of the whole article list.
 
     Raises:
-        NoteAPIError: If a page is empty but not marked last, or the last page
-            is not reached within DELETE_ALL_DRAFTS_MAX_PAGES pages
+        NoteAPIError: The errors of fetch_all_notes
     """
-    summaries: list[ArticleSummary] = []
-    for page in range(1, DELETE_ALL_DRAFTS_MAX_PAGES + 1):
-        # FR-010: an item without id or key stops everything instead of being skipped
-        data = await fetch_note_list(client, {"publish_status": "draft", "page": page})
-        summaries.extend(
-            ArticleSummary(
-                article_id=str(note.id),
-                article_key=note.key,
-                # title is display-only, empty string is valid
-                title=note.name or "",
-            )
-            for note in data.notes
-        )
-        if data.is_last_page:
-            return summaries
-        if not data.notes:
-            raise NoteAPIError(
-                code=ErrorCode.API_ERROR,
-                message=(
-                    f"下書きの一覧の{page}ページ目が空なのに最後のページではないため、"
-                    "すべての下書きを対象にできません。削除は行っていません。"
-                ),
-                details={"page": page, "listed_count": len(summaries)},
-            )
-    raise NoteAPIError(
-        code=ErrorCode.API_ERROR,
-        message=(
-            f"下書きの一覧が{DELETE_ALL_DRAFTS_MAX_PAGES}ページを超えたため、すべての下書きを対象にできません。"
-            "削除は行っていません。note_delete_draft で個別に削除してください。"
-        ),
-        details={"max_pages": DELETE_ALL_DRAFTS_MAX_PAGES, "listed_count": len(summaries)},
+    notes = await fetch_all_notes(
+        client, unfinished_note="削除は行っていません。note_delete_draft で個別に削除してください。"
     )
+    return [
+        # title is display-only, empty string is valid
+        ArticleSummary(article_id=str(note.id), article_key=note.key, title=note.title())
+        for note in notes
+        # Issue #465: the list also has published articles, and note.com deletes those too.
+        # Skipped instead of raising: any account with a published article has them.
+        if note.status == ArticleStatus.DRAFT
+    ]
 
 
 async def _delete_note(client: NoteAPIClient, article_key: str) -> None:
