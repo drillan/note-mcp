@@ -467,8 +467,12 @@ def _convert_list(html_content: str, ordered: bool = False, indent: str = "") ->
             own_content = own_content[:start] + own_content[end:]
         marker = f"{counter}. " if ordered else "- "
         content_indent = indent + " " * len(marker)
+        # Inline elements are converted before the item's other tags are
+        # stripped; stripped first, they lost their Markdown and a link its
+        # URL (Issue #422). Converted before splitting at <br>, so an element
+        # spanning a <br> is converted as in a paragraph.
         pieces = [
-            _line_breaks_to_newlines(piece, content_indent, strip_tags=True)
+            _line_breaks_to_newlines(_convert_inline_elements(piece), content_indent, strip_tags=True)
             for piece in _PARAGRAPH_SPLIT_PATTERN.split(own_content)
         ]
         text = ("\n\n" + content_indent).join(piece for piece in pieces if piece)
