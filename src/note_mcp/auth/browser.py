@@ -18,7 +18,7 @@ from playwright.async_api import TimeoutError as PlaywrightTimeout
 from note_mcp.api.responses import CurrentUser, CurrentUserResponse, extract_note_error, parse_response
 from note_mcp.auth.session import SessionManager
 from note_mcp.browser.manager import BrowserManager
-from note_mcp.models import ErrorCode, LoginError, NoteAPIError, Session
+from note_mcp.models import XSRF_COOKIE, ErrorCode, LoginError, NoteAPIError, Session
 from note_mcp.utils.cleanup import close_all
 
 if TYPE_CHECKING:
@@ -35,7 +35,6 @@ _OP_CURRENT_USER = "ユーザー情報の取得"
 
 # Required cookie names (note_gql_auth_token is optional, set on-demand by note.com)
 REQUIRED_COOKIES = ["_note_session_v5"]
-XSRF_COOKIE = "XSRF-TOKEN"
 OPTIONAL_COOKIES = ["note_gql_auth_token", XSRF_COOKIE]
 
 # Default timeout for login (5 minutes)
