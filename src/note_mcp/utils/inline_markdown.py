@@ -25,6 +25,7 @@ from note_mcp.utils.whitespace import DROPPED_CLASS, trim
 
 _TAG_PATTERN = re.compile(r"<(?P<close>/?)(?P<name>[a-zA-Z][a-zA-Z0-9-]*)(?P<attributes>[^>]*)>")
 _HREF_PATTERN = re.compile(r'\shref="([^"]*)"', re.IGNORECASE)
+_ATTRIBUTE_PATTERN = re.compile(r'\s([a-z-]+)="([^"]*)"', re.IGNORECASE)
 _LINE_BREAK_PATTERN = re.compile(rf"{DROPPED_CLASS}*<br(?:\s[^>]*|/)?>{DROPPED_CLASS}*", re.IGNORECASE)
 _LINE_BREAK = "<br>"
 # A line of one tag and whitespace, the full-width space too, is read as an HTML
@@ -142,11 +143,13 @@ class _Choice:
 
 @dataclass
 class _Element:
-    """An inline element; href only for a link."""
+    """An inline element; url only for a link or image, alt and title only for an image."""
 
     tag: str
-    href: str = ""
+    url: str = ""
     children: "list[str | _Element]" = field(default_factory=list)
+    alt: str = ""
+    title: str = ""
 
 
 @cache
@@ -184,8 +187,20 @@ def _escape_block_start(line: str, at_column_zero: bool) -> str:
     return line
 
 
+def _parse_image(attributes: str) -> _Element | None:
+    """The image of an <img> tag, None without a src: Markdown has nothing to write for it."""
+    values = {name.lower(): html.unescape(value) for name, value in _ATTRIBUTE_PATTERN.findall(attributes)}
+    if "src" not in values:
+        return None
+    # An image without the attribute and one with an empty one have the same Markdown
+    return _Element("img", values["src"], alt=values.get("alt", ""), title=values.get("title", ""))
+
+
 def _parse(content: str) -> "list[str | _Element]":
-    """The text and inline elements of an HTML fragment; other tags are dropped, their text kept."""
+    """The text and inline elements of an HTML fragment; other tags are dropped, their text kept.
+
+    "<" and ">" in an attribute have to be entities.
+    """
     root = _Element("")
     stack = [root]
     position = 0
@@ -211,6 +226,10 @@ def _parse(content: str) -> "list[str | _Element]":
             continue
         if name == "br":
             stack[-1].children.append(_Element("br"))
+            continue
+        if name == "img":
+            if image := _parse_image(match.group("attributes")):
+                stack[-1].children.append(image)
             continue
         href = _HREF_PATTERN.search(match.group("attributes"))
         is_link = name == "a" and href is not None
@@ -273,6 +292,18 @@ class _Block:
         safe = "<" + _DESTINATION_SPECIAL_PATTERN.sub(r"\\\g<0>", url) + ">"
         self._add(url, safe, self._new_choice(_Kind.ELEMENT))
 
+    def add_image(self, alt: str, url: str, title: str) -> None:
+        """Add an image; the arguments are plain text."""
+        self.add_fixed("![")
+        self.add_text(alt)
+        self.add_fixed("](")
+        self.add_destination(url)
+        if title:
+            self.add_fixed(' "')
+            self.add_text(title)
+            self.add_fixed('"')
+        self.add_fixed(")")
+
     def add_citation(self, figcaption: str) -> None:
         """Add the citation line, after what the block already holds.
 
@@ -311,11 +342,14 @@ class _Block:
 
     def _add_element(self, element: _Element, parent: _Element | None) -> None:
         tag = element.tag
+        if tag == "img":
+            self.add_image(element.alt, element.url, element.title)
+            return
         if tag == "a":
             self.add_fixed("[")
             self.add_nodes(element.children, element)
             self.add_fixed("](")
-            self.add_destination(element.href)
+            self.add_destination(element.url)
             self.add_fixed(")")
             return
         if tag == "code":
@@ -509,15 +543,7 @@ def image_to_markdown(alt: str, url: str, caption: str, link: str | None = None)
     block = _Block(InlineContext(is_single_line=True))
     if link is not None:
         block.add_fixed("[")
-    block.add_fixed("![")
-    block.add_text(alt)
-    block.add_fixed("](")
-    block.add_destination(url)
-    if caption:
-        block.add_fixed(' "')
-        block.add_text(caption)
-        block.add_fixed('"')
-    block.add_fixed(")")
+    block.add_image(alt, url, caption)
     if link is not None:
         block.add_fixed("](")
         block.add_destination(link)

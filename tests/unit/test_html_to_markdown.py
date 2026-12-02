@@ -272,32 +272,16 @@ code block
 def hello():
     print("Hello")
 ```</code></pre>"""
-        result = html_to_markdown(html)
-        assert "```" in result
-        assert "def hello():" in result
-        assert 'print("Hello")' in result
-        # Fence markers inside code should be removed
-        lines = result.strip().split("\n")
-        # Should have opening ```, code lines, closing ```
-        assert lines[0] == "```"
-        assert lines[-1] == "```"
-        # No extra ``` in the middle
-        middle_lines = lines[1:-1]
-        assert not any(line.strip() == "```" for line in middle_lines)
+        # The code is unchanged, its line of backticks too (Issue #467)
+        assert html_to_markdown(html) == '````\n\ndef hello():\n    print("Hello")\n```\n````'
 
-    def test_code_block_with_remaining_fence_markers(self) -> None:
-        """Test that remaining fence markers are properly cleaned."""
+    def test_code_block_with_fence_markers_in_the_code(self) -> None:
+        """Fence markers in the code are part of it: an article may show how to write Markdown (Issue #467)."""
         html = """<pre><code>```python
 x = 1
 y = 2
 ```</code></pre>"""
-        result = html_to_markdown(html)
-        # Should have clean code block
-        assert "x = 1" in result
-        assert "y = 2" in result
-        # Count fence markers - should be exactly 2 (opening and closing)
-        fence_count = result.count("```")
-        assert fence_count == 2, f"Expected 2 fence markers, got {fence_count}"
+        assert html_to_markdown(html) == "````\n```python\nx = 1\ny = 2\n```\n````"
 
     def test_code_block_pre_without_code_tag(self) -> None:
         """Test <pre> without <code> tag (some note.com ProseMirror formats)."""

@@ -106,7 +106,7 @@ class TestHtmlToMarkdown:
             ),
             (
                 f'<p style="text-align: center"><a href="{_LINK}"><img src="{_IMAGE}" alt="a"></a></p>',
-                f"[![a]({_IMAGE})]({_LINK})",
+                f"->[![a]({_IMAGE})]({_LINK})<-",
             ),
         ],
     )
@@ -127,10 +127,10 @@ class TestHtmlToMarkdown:
 
         assert linked == f"[{plain}]({_LINK})"
 
-    def test_linked_image_in_a_list_item_is_unchanged(self) -> None:
+    def test_linked_image_in_a_list_item_is_kept(self) -> None:
         html = f'<ul><li><p><a href="{_LINK}"><img src="{_IMAGE}" alt="a"></a></p></li></ul>'
 
-        assert html_to_markdown(html) == f"- []({_LINK})"
+        assert html_to_markdown(html) == f"- [![a]({_IMAGE})]({_LINK})"
 
 
 class TestRoundTrip:

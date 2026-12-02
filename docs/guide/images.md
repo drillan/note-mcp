@@ -100,7 +100,7 @@ API経由で画像を挿入します（ブラウザ不要）:
 [![代替テキスト](画像URL "キャプション")](https://www.python.org/)
 ```
 
-`note_create_from_file` に渡すファイルでは、画像 URL の代わりにローカルのパスを書けます。`note_insert_body_image` にはリンク先の引数がありません。規則と対象外の書き方は[記事操作](articles.md#linked-image)にあります。
+`note_create_from_file` に渡すファイルでは、画像 URL の代わりにローカルのパスを書けます。`note_insert_body_image` にはリンク先の引数がありません。規則は[記事操作](articles.md#linked-image)にあります。
 
 ## 画像操作の比較
 
