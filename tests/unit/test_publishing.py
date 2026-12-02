@@ -778,7 +778,7 @@ class TestPublishNewArticle:
 
     @pytest.mark.asyncio
     async def test_publish_api_error_reports_the_unpublished_draft(self) -> None:
-        cause = NoteAPIError(code=ErrorCode.RATE_LIMITED, message="Too many requests")
+        cause = NoteAPIError(code=ErrorCode.RATE_LIMITED, message="Too many requests", details={"status_code": 429})
         client = _NewArticleClient(put_error=cause)
 
         with pytest.raises(NoteAPIError) as exc_info:
@@ -843,4 +843,228 @@ class TestPublishNewArticle:
         assert "未公開" not in error.message
         assert error.details["article_key"] == _NEW_KEY
         assert error.details["cause_type"] == "ConnectTimeout"
+        assert error.__cause__ is cause
+
+
+def _http_error(status: int) -> NoteAPIError:
+    """Build the error NoteAPIClient raises for a response of this HTTP status."""
+    return NoteAPIError(code=ErrorCode.API_ERROR, message=f"HTTP {status}", details={"status_code": status})
+
+
+# Failures of the PUT that do not tell whether note.com published the article
+_UNKNOWN_FAILURES = [
+    pytest.param(httpx2.ReadTimeout(""), id="read timeout"),
+    pytest.param(httpx2.WriteError("broken pipe"), id="write error"),
+    pytest.param(httpx2.RemoteProtocolError("disconnected"), id="disconnected"),
+    pytest.param(_http_error(502), id="5xx"),
+    pytest.param(_http_error(200), id="2xx that is not JSON"),
+    pytest.param(_http_error(302), id="redirect"),
+]
+
+# Failures of the PUT after which the article is not published
+_NOT_PUBLISHED_FAILURES = [
+    pytest.param(httpx2.ConnectTimeout("timed out"), id="not sent"),
+    pytest.param(_http_error(403), id="4xx"),
+]
+
+
+async def _publish_existing(
+    client: AsyncMock, reread: AsyncMock | None = None, tags: list[str] | None = None
+) -> Article:
+    with (
+        patch_api_client() as mock_client_class,
+        patch("note_mcp.api.publishing.get_article_via_api", reread or AsyncMock()),
+    ):
+        mock_client_class.return_value = client
+        return await publish_article(create_mock_session(), article_id=_RECORDED_KEY, tags=tags)
+
+
+# The tags of a failed publish, and the arguments its advice to publish again must show.
+# Without tags the advice is as it was.
+_TAGS_IN_ADVICE = [
+    pytest.param(["python", "#入門"], ", tags=['python', '#入門'])", id="tags"),
+    pytest.param([], ")", id="no tags"),
+]
+
+
+class TestPublishAgainAdviceKeepsTags:
+    """Issue #470: tags are saved only by publishing, so the advised call must carry them."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("tags", "expected"), _TAGS_IN_ADVICE)
+    @pytest.mark.parametrize("cause", [httpx2.ConnectTimeout("timed out"), httpx2.ReadTimeout("")])
+    async def test_new_article_unpublished_or_unknown(self, cause: Exception, tags: list[str], expected: str) -> None:
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _publish_new(
+                _NewArticleClient(put_error=cause), ArticleInput(title="New", body="Content.", tags=tags)
+            )
+
+        assert f"note_publish_article(article_id={_NEW_KEY!r}{expected} で公開し直" in exc_info.value.message
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("tags", "expected"), _TAGS_IN_ADVICE)
+    @pytest.mark.parametrize("fixture", ["note_detail_draft_true_draft.json", "note_detail_draft_true_published.json"])
+    async def test_existing_article_unknown(self, fixture: str, tags: list[str], expected: str) -> None:
+        client = _mock_client(load_note_response(fixture))
+        client.put.side_effect = httpx2.ReadTimeout("")
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _publish_existing(client, tags=tags)
+
+        assert f"note_publish_article(article_id={_RECORDED_KEY!r}{expected} で公開し直" in exc_info.value.message
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("tags", "expected"), _TAGS_IN_ADVICE)
+    async def test_response_of_another_shape(self, tags: list[str], expected: str) -> None:
+        client = _mock_client(load_note_response("note_detail_draft_true_draft.json"))
+        client.put.return_value = {"data": {}}
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _publish_existing(client, tags=tags)
+
+        assert f"note_publish_article(article_id={_RECORDED_KEY!r}{expected} で公開し直" in exc_info.value.message
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("tags", "expected"), _TAGS_IN_ADVICE)
+    async def test_unregistered_embed_of_an_existing_draft(self, tags: list[str], expected: str) -> None:
+        detail = load_note_response("note_detail.json")
+        detail["data"]["note_draft"]["body"] += _UNREGISTERED_FIGURE
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _publish_existing(_mock_client(detail), tags=tags)
+
+        assert f"note_publish_article(article_id={_RECORDED_KEY!r}{expected} で公開して" in exc_info.value.message
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("tags", "expected"), _TAGS_IN_ADVICE)
+    @pytest.mark.parametrize(
+        "client_args",
+        [
+            pytest.param({"embed_error": NoteAPIError(code=ErrorCode.API_ERROR, message="failed")}, id="not resolved"),
+            pytest.param({"registered_listed": False}, id="not listed"),
+        ],
+    )
+    async def test_unregistered_embed_of_a_new_article(
+        self, client_args: dict[str, Any], tags: list[str], expected: str
+    ) -> None:
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _publish_new(
+                _NewArticleClient(**client_args), ArticleInput(title="New", body=f"{_YOUTUBE_URL}\n", tags=tags)
+            )
+
+        assert f"note_publish_article(article_id={_NEW_KEY!r}{expected} で公開して" in exc_info.value.message
+
+
+class TestPublishResultIsUnknown:
+    """Issue #470: after the PUT was sent, "unpublished" is said only when note.com said so."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("cause", _UNKNOWN_FAILURES)
+    async def test_new_article_is_not_called_unpublished(self, cause: Exception) -> None:
+        client = _NewArticleClient(put_error=cause)
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _publish_new(client, ArticleInput(title="New", body="Content."))
+
+        error = exc_info.value
+        assert f"記事（{_NEW_KEY}）が公開されたか分かりません" in error.message
+        assert f"note_get_article({_NEW_KEY!r})" in error.message
+        assert "未公開" not in error.message
+        assert "公開は済んでいます" not in error.message
+        assert error.details["article_key"] == _NEW_KEY
+        assert error.details["may_be_published"] is True
+        assert error.__cause__ is cause
+        # No automatic retry
+        assert [method for method, _ in client.calls].count("PUT") == 1
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("cause", _UNKNOWN_FAILURES)
+    async def test_existing_draft_reports_the_unknown_result(self, cause: Exception) -> None:
+        client = _mock_client(load_note_response("note_detail_draft_true_draft.json"))
+        client.put.side_effect = cause
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _publish_existing(client)
+
+        error = exc_info.value
+        assert f"記事（{_RECORDED_KEY}）が公開されたか分かりません" in error.message
+        assert f"note_get_article({_RECORDED_KEY!r})" in error.message
+        assert error.details["article_key"] == _RECORDED_KEY
+        assert error.details["may_be_published"] is True
+        assert error.__cause__ is cause
+        client.put.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_published_article_is_checked_on_its_page(self) -> None:
+        """Its status is published either way, and note_get_article returns unpublished edits."""
+        client = _mock_client(load_note_response("note_detail_draft_true_published.json"))
+        client.put.side_effect = httpx2.ReadTimeout("")
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _publish_existing(client)
+
+        message = exc_info.value.message
+        assert "公開されたか分かりません" in message
+        assert "公開中の記事のページ" in message
+        assert "ステータスが published なら" not in message
+
+    @pytest.mark.asyncio
+    async def test_response_of_another_shape_is_unknown(self) -> None:
+        """Made for this test, not recorded: the article without its status."""
+        client = _mock_client(load_note_response("note_detail_draft_true_draft.json"))
+        response = load_note_response("publish_text_note.json")
+        del response["data"]["status"]
+        client.put.return_value = response
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _publish_existing(client)
+
+        assert "data.status" in exc_info.value.message
+        assert "公開されたか分かりません" in exc_info.value.message
+        assert exc_info.value.details["may_be_published"] is True
+
+    @pytest.mark.asyncio
+    async def test_note_error_body_means_not_published(self) -> None:
+        """note.com answered that it failed. The body is made for this test, not recorded."""
+        client = _mock_client(load_note_response("note_detail_draft_true_draft.json"))
+        client.put.return_value = {"error": {"message": "公開できません"}}
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _publish_existing(client)
+
+        assert "公開できません" in exc_info.value.message
+        assert "分かりません" not in exc_info.value.message
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("cause", _NOT_PUBLISHED_FAILURES)
+    async def test_new_article_not_sent_or_refused_is_unpublished(self, cause: Exception) -> None:
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _publish_new(_NewArticleClient(put_error=cause), ArticleInput(title="New", body="Content."))
+
+        assert "未公開のまま残っています" in exc_info.value.message
+        assert "may_be_published" not in exc_info.value.details
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("cause", _NOT_PUBLISHED_FAILURES)
+    async def test_existing_draft_not_sent_or_refused_is_raised_as_is(self, cause: Exception) -> None:
+        client = _mock_client(load_note_response("note_detail_draft_true_draft.json"))
+        client.put.side_effect = cause
+
+        with pytest.raises(type(cause)) as exc_info:
+            await _publish_existing(client)
+
+        assert exc_info.value is cause
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("cause", [httpx2.ReadTimeout(""), _http_error(502)])
+    async def test_failed_reread_of_an_existing_draft_says_published(self, cause: Exception) -> None:
+        client = _mock_client(load_note_response("note_detail_draft_true_draft.json"))
+
+        with pytest.raises(NoteAPIError) as exc_info:
+            await _publish_existing(client, AsyncMock(side_effect=cause))
+
+        error = exc_info.value
+        assert f"記事（{_RECORDED_KEY}）の公開は済んでいます" in error.message
+        assert f"note_get_article({_RECORDED_KEY!r})" in error.message
+        assert error.details["article_key"] == _RECORDED_KEY
         assert error.__cause__ is cause

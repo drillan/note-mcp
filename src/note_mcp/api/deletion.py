@@ -5,7 +5,7 @@ from __future__ import annotations
 from note_mcp.api.client import NoteAPIClient
 from note_mcp.api.listing import fetch_all_notes
 from note_mcp.api.note_ids import fetch_note_detail
-from note_mcp.api.responses import raise_for_note_error
+from note_mcp.api.responses import require_result_true
 from note_mcp.models import (
     DELETE_ERROR_NOT_DRAFT,
     DELETE_ERROR_PUBLISHED_ARTICLE,
@@ -294,11 +294,10 @@ async def _list_all_drafts(client: NoteAPIClient) -> list[ArticleSummary]:
 async def _delete_note(client: NoteAPIClient, article_key: str) -> None:
     """Delete an article. The only caller of the endpoint (FR-015).
 
-    The delete endpoint needs "/n/" before the key. The success body is not
-    read; only a note.com error wrapper is checked.
+    The delete endpoint needs "/n/" before the key.
 
     Raises:
-        NoteAPIError: If the request fails or note.com returns an error
+        NoteAPIError: If the request fails or the response's result is not true
     """
     response = await client.delete(f"/v1/notes/n/{article_key}")
-    raise_for_note_error(response, "下書きの削除")
+    require_result_true(response, "下書きの削除")
