@@ -14,6 +14,7 @@ Run with NOTE_MCP_E2E_DEV_USER set:
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 import pytest
@@ -41,6 +42,16 @@ YOUTUBE_URL = "https://www.youtube.com/watch?v=NMHcEDcympM"
 X_URL = "https://x.com/patraqushe/status/1326880858007990275"
 NOTE_URL = "https://note.com/drillan/n/n7379c02632c9"
 PYTHON_URL = "https://www.python.org/"
+DEDICATED_SERVICE_URLS = {
+    "https://codepen.io/valhead/pen/nyQbLO": "codepen",
+    "https://www.docswell.com/s/praxi_S_pace/K4VVQL-python": "oembed",
+    "https://vimeo.com/76979871": "vimeo",
+    "https://www.nicovideo.jp/watch/sm9": "niconico",
+    "https://soundcloud.com/forss/flickermood": "soundcloud",
+    "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC": "oembed",
+    "https://podcasts.apple.com/us/podcast/talk-python-to-me/id979020229": "apple-podcast",
+    "https://bsky.app/profile/bsky.app/post/3kh5rarr3gn2n": "bluesky",
+}
 # The same post under the old host, which the table does not list
 TWITTER_URL = X_URL.replace("https://x.com/", "https://twitter.com/")
 
@@ -696,6 +707,39 @@ class TestExternalArticleEmbedApiConversion:
             assert 'embedded-service="external-article"' in article_html
             assert f'data-src="{PYTHON_URL}"' in article_html
             assert "embedded-content-key=" in article_html
+        finally:
+            await delete_draft_with_retry(real_session, article_key)
+
+
+class TestDedicatedServiceEmbedApiConversion:
+    """Test the embed conversion of the services added in Issue #218 via API."""
+
+    async def test_dedicated_service_embeds_via_api(
+        self,
+        real_session: Session,
+    ) -> None:
+        """8サービスのURLが1本の下書きでそれぞれの専用の埋め込みになる.
+
+        - 埋め込みのキーの取得に失敗していない
+        - 各URLのfigure要素に、そのサービスのembedded-serviceが設定される
+        """
+        result = await note_create_draft(
+            title=e2e_title("Dedicated Service Embeds via API"),
+            body="\n\n".join(["専用の埋め込みのテスト", *DEDICATED_SERVICE_URLS]),
+        )
+
+        # Extract key before assertions for cleanup
+        article_key = extract_article_key(result)
+        try:
+            assert "下書きを作成しました" in result
+            assert "埋め込みのキー取得に失敗しました" not in result
+
+            figures = re.findall(r"<figure\b[^>]*>", await get_article_html(article_key))
+
+            for url, service in DEDICATED_SERVICE_URLS.items():
+                [figure] = [tag for tag in figures if f'data-src="{url}"' in tag]
+                assert f'embedded-service="{service}"' in figure
+                assert "embedded-content-key=" in figure
         finally:
             await delete_draft_with_retry(real_session, article_key)
 

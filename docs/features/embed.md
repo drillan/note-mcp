@@ -17,15 +17,46 @@ URLだけの行は、note.comの埋め込みになります。専用の表示が
 | connpass | ✅ | イベントカードとして埋め込み |
 | Google Slides | ✅ | プレゼンテーションとして埋め込み |
 | SpeakerDeck | ✅ | プレゼンテーションとして埋め込み |
+| CodePen | ✅ | 専用の埋め込み（`codepen`） |
+| Docswell | ✅ | 専用の埋め込み（`oembed`） |
+| Vimeo | ✅ | 専用の埋め込み（`vimeo`） |
+| ニコニコ動画 | ✅ | 専用の埋め込み（`niconico`） |
+| SoundCloud | ✅ | 専用の埋め込み（`soundcloud`） |
+| Spotify | ✅ | 専用の埋め込み（`oembed`） |
+| Apple Podcasts | ✅ | 専用の埋め込み（`apple-podcast`） |
+| Bluesky | ✅ | 専用の埋め込み（`bluesky`） |
 | その他の `http://`・`https://` のURL | ✅ | 記事カード（`external-article`）として埋め込み |
 
-どのサービスとして埋め込むかは、GitHubの下位のページを除いて、note.comのエディタに合わせています。
+どのサービスとして埋め込むかは、GitHubの下位のページと、次の節で挙げるサービスの一部のURLを除いて、note.comのエディタに合わせています。
 
 - YouTubeの `live/`・`shorts/`・`m.youtube.com` のURLや、`&t=10s` などのクエリが付いたURLもYouTubeの埋め込みになります。X・GitHub Gist・Google Slides・SpeakerDeckのクエリ付きのURLも、それぞれのサービスの埋め込みになります
 - note.comの記事のURLは、クエリ（`?…`）とフラグメント（`#…`）を除いて埋め込みます
 - GitHubは、リポジトリの最上位のページだけがGitHub Repositoryの埋め込みになります。issueやファイルなどの下位のページは記事カードになります
 
-CodePenやSpotifyなど、表に無いサービスのURLは記事カードになります。
+SlideShareやStackBlitzなど、表に無いサービスのURLは記事カードになります。
+
+### CodePenからBlueskyまでの8サービスのURLの形
+
+次の形の `https://` のURLだけが専用の埋め込みになります。
+
+| サービス | URLの形 | クエリ（`?…`） |
+|---|---|---|
+| CodePen | `https://codepen.io/{ユーザー}/pen/{ID}`（`pen` は `full`・`details` も可）、`https://codepen.io/team/{チーム}/pen/{ID}` | 可 |
+| Docswell | `https://www.docswell.com/s/{ユーザー}/{ID}`（`www.` が必要） | 可 |
+| Vimeo | `https://vimeo.com/{数字}`、`https://player.vimeo.com/video/{数字}` | 可 |
+| ニコニコ動画 | `https://www.nicovideo.jp/watch/{ID}` | 可 |
+| SoundCloud | `https://soundcloud.com/{ユーザー}/{曲}`、`https://soundcloud.com/{ユーザー}/sets/{名前}` | 不可 |
+| Spotify | `https://open.spotify.com/{種類}/{ID}`（種類は `track`・`album`・`playlist`・`artist`・`episode`） | 可 |
+| Apple Podcasts | `https://podcasts.apple.com/{国}/podcast/{番組名}/id{数字}`（`{番組名}/` は省略可） | 可 |
+| Bluesky | `https://bsky.app/profile/{ハンドルまたはdid:plc:…}`、その後に `/post/{ID}` が付いた投稿 | 不可 |
+
+これ以外の形は記事カードになります。末尾に `/` やフラグメント（`#…`）が付いたURL、`http://` のURL、「不可」のサービスのクエリ付きのURLも同じです。note.comに専用の種類で登録できると確認した形に絞り、記事カードで登録できるページを登録の失敗に変えないためです。
+
+登録は開発用アカウントの下書きで確認しました（2026-12-02）。Spotifyのalbum・playlist・artistは、`oembed` での登録が未確認です。プレビューでの表示も未確認です。
+
+:::{note}
+以前に記事カードとして保存した記事も、`note_get_article` で取得した本文を `note_update_article` で保存し直すと、上の形のURLのカードが専用の埋め込みに変わります。記事カードのまま残す指定はありません。
+:::
 
 ## 基本的な使い方
 
@@ -43,7 +74,7 @@ https://www.youtube.com/watch?v=NMHcEDcympM
 動画の解説...
 ```
 
-行頭から書いた埋め込みのURLの行は、前後に空行が無くても独立した埋め込みになります。直前のリスト・段落・引用の続きにはならず、次の行も新しい段落になります。字下げした行と、行末に空白がある行は、前後に空行を入れてください。空行が無いと、前の行の続きとして文字が連結されます。リスト項目の中（`- ` の後）に書いたURLは埋め込みになりません。ただし、項目の間に空行があるリストと、項目の2つ目以降の段落では、YouTubeなど以前から対応しているURLが埋め込みになります。一般のURLは、どの項目でも文字のままです。
+行頭から書いた埋め込みのURLの行は、前後に空行が無くても独立した埋め込みになります。直前のリスト・段落・引用の続きにはならず、次の行も新しい段落になります。字下げした行と、行末に空白がある行は、前後に空行を入れてください。空行が無いと、前の行の続きとして文字が連結されます。リスト項目の中（`- ` の後）に書いたURLは埋め込みになりません。ただし、項目の間に空行があるリストと、項目の2つ目以降の段落では、YouTubeなど以前から対応しているURLが埋め込みになります。CodePenからBlueskyまでの8サービスのURLと一般のURLは、どの項目でも文字のままです。
 
 引用の中（`> ` の後）に書いたURLも埋め込みにならず、引用の中にURLの文字のまま残ります（noteマネーのURLも同じです）。note.comのエディタでも、引用の中に貼ったURLは埋め込みにならず、文字のまま残ります。また、引用の中に埋め込みを入れて保存すると、下書きには残りますが、表示では消えます。埋め込みにしたいURLは、引用の外に空行を挟んで書いてください。
 

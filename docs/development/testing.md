@@ -525,7 +525,7 @@ Expected element not found: h2#heading-text
 
 ## 埋め込みテスト
 
-`tests/e2e/test_embed_api.py` は、埋め込みにする URL や株価記法を本文に入れて `note_create_draft` で下書きを作り、note.com に保存された本文の HTML（`tests/e2e/helpers/article_helpers.py` の `get_article_html`）に埋め込みの `figure` 要素の属性があるかを確かめる E2E テストです（17 件）。プレビューを開くのは `TestEmbedPreviewRendering` の 1 件だけです。作った下書きは、各テストが記事キーで削除します。
+`tests/e2e/test_embed_api.py` は、埋め込みにする URL や株価記法を本文に入れて `note_create_draft` で下書きを作り、note.com に保存された本文の HTML（`tests/e2e/helpers/article_helpers.py` の `get_article_html`）に埋め込みの `figure` 要素の属性があるかを確かめる E2E テストです（18 件）。プレビューを開くのは `TestEmbedPreviewRendering` の 1 件だけです。作った下書きは、各テストが記事キーで削除します。
 
 ### テストケース
 
@@ -547,6 +547,7 @@ Expected element not found: h2#heading-text
 | | `test_mixed_stock_notations_embed_via_api` | 見出しの下に `^5243` と `$GOOG` | `embedded-service="oembed"` が 2 つ以上あり、両方の `data-src` がある |
 | | `test_stock_notation_in_code_block_not_converted` | コードブロックの中の `^5243` と `$GOOG` | `embedded-service="oembed"` が無く、`^5243`・`$GOOG` が残る |
 | `TestExternalArticleEmbedApiConversion` | `test_external_article_embed_via_api` | `https://www.python.org/` | 結果にキー取得の失敗が無く、`embedded-service="external-article"`・`data-src`・`embedded-content-key=` がある |
+| `TestDedicatedServiceEmbedApiConversion` | `test_dedicated_service_embeds_via_api` | CodePen・Docswell・Vimeo・ニコニコ動画・SoundCloud・Spotify・Apple Podcasts・Bluesky の URL を 1 つずつ | 結果にキー取得の失敗が無く、各 URL の `figure` が 1 つずつあり、そのサービスの `embedded-service` と `embedded-content-key=` がある |
 | `TestConnpassEmbedApiConversion` | `test_connpass_embed_via_api` | connpass のイベントの URL | `embedded-service="external-article"`・`data-src`・`embedded-content-key=` がある |
 
 [埋め込み機能](../features/embed.md)の対応サービスのうち、GitHub Gist・GitHub Repository・Zenn.dev・Qiita・Google Slides・SpeakerDeck の e2e はありません。

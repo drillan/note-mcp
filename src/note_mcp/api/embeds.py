@@ -2,7 +2,8 @@
 
 This module provides functions for detecting embed URLs (YouTube, Twitter, note.com,
 GitHub Gist, GitHub Repository, noteマネー, Zenn.dev, Google Slides, SpeakerDeck, Qiita,
-connpass) and generating the required HTML structure for note.com embeds.
+connpass, CodePen, Docswell, Vimeo, Niconico, SoundCloud, Spotify, Apple Podcasts, Bluesky,
+and any other site as a card) and generating the required HTML structure for note.com embeds.
 
 This is the single source of truth for embed URL patterns (DRY principle).
 
@@ -30,6 +31,10 @@ service type (same as Zenn.dev and Qiita) via the same /v2/embed_by_external_api
 
 Issue #262: any other http(s) URL is embedded with the 'external-article' service type,
 as note.com's editor does.
+
+Issue #218: CodePen, Docswell, Vimeo, Niconico, SoundCloud, Spotify, Apple Podcasts and
+Bluesky URLs are embedded with their own service types, in the forms whose registration
+was confirmed. Other forms of their URLs stay 'external-article'.
 """
 
 from __future__ import annotations
@@ -116,11 +121,15 @@ EMBED_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (CONNPASS_PATTERN, "external-article"),  # connpass.com events (Issue #254)
 ]
 
-# Further URLs of the dedicated services, which note.com's editor also embeds
-# with them (Issue #262). From the regular expressions in the editor's
-# JavaScript (2026-12-02), with http and www. also allowed where EMBED_PATTERNS
-# allows them. Kept apart from EMBED_PATTERNS, which alone apply in list items
-# and HTML blocks (has_dedicated_pattern).
+# The end of a URL that may have a query, but no trailing slash or fragment
+_OPTIONAL_QUERY = r"(?:\?[^#]*)?$"
+
+# Further URLs that note.com's editor embeds with a dedicated service: those of
+# the services above (Issue #262) and those of further services (Issue #218).
+# The former are from the regular expressions in the editor's JavaScript
+# (2026-12-02), with http and www. also allowed where EMBED_PATTERNS allows
+# them. Kept apart from EMBED_PATTERNS, which alone apply in list items and
+# HTML blocks (has_dedicated_pattern).
 _FURTHER_EMBED_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (
         re.compile(
@@ -136,6 +145,31 @@ _FURTHER_EMBED_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"https?://(?:www\.)?github\.com/[\w-]+/[\w.-]+/?[?#]"), "githubRepository"),
     (re.compile(r"https?://docs\.google\.com/presentation/d/."), "googlepresentation"),
     (re.compile(r"https?://speakerdeck\.com/[\w-]+/."), "speakerdeck"),
+    # Services of Issue #218. Not the editor's regular expressions, which take
+    # more pages than were tried: a page that is a card now could then fail to
+    # register. Only the forms that were registered (dev account, 2026-12-02).
+    (
+        re.compile(
+            r"https://codepen\.io/(?:[\w-]+/(?:pen|full|details)|team/[\w-]+/pen)/\w+" + _OPTIONAL_QUERY,
+        ),
+        "codepen",
+    ),
+    # Without www. the registration failed with 500
+    (re.compile(r"https://www\.docswell\.com/s/[\w-]+/[\w-]+" + _OPTIONAL_QUERY), "oembed"),
+    (re.compile(r"https://(?:vimeo\.com|player\.vimeo\.com/video)/\d+" + _OPTIONAL_QUERY), "vimeo"),
+    (re.compile(r"https://www\.nicovideo\.jp/watch/\w+" + _OPTIONAL_QUERY), "niconico"),
+    # Not /{user}, which cannot be told from pages such as /discover
+    (re.compile(r"https://soundcloud\.com/[\w-]+/(?:sets/[\w-]+|(?!sets$)[\w-]+)$"), "soundcloud"),
+    # The editor asks check_type first, which answers Oembed, not its own "spotify"
+    (
+        re.compile(r"https://open\.spotify\.com/(?:track|album|playlist|artist|episode)/\w+" + _OPTIONAL_QUERY),
+        "oembed",
+    ),
+    (
+        re.compile(r"https://podcasts\.apple\.com/[a-z]{2}/podcast/(?:[^/?#]+/)?id\d+" + _OPTIONAL_QUERY),
+        "apple-podcast",
+    ),
+    (re.compile(r"https://bsky\.app/profile/(?:did:plc:\w+|[\w.-]+)(?:/post/\w+)?$"), "bluesky"),
 ]
 
 # What is taken as a URL: ASCII only, so that a sentence written right after a
@@ -172,7 +206,8 @@ def get_embed_service(url: str) -> str | None:
 
     Returns:
         Service type ('youtube', 'twitter', 'note', 'gist', 'githubRepository',
-        'googlepresentation', 'speakerdeck', 'oembed', 'external-article') or
+        'googlepresentation', 'speakerdeck', 'oembed', 'codepen', 'vimeo',
+        'niconico', 'soundcloud', 'apple-podcast', 'bluesky', 'external-article') or
         None if the text is not an http(s) URL.
     """
     if not _is_url(url):
@@ -214,11 +249,9 @@ def _build_embed_figure_html(
     This is the single source of truth for embed figure HTML format (DRY).
 
     Args:
-        url: Original URL (YouTube, Twitter, note.com, GitHub Gist, GitHub Repository,
-             noteマネー, Zenn.dev, Google Slides, SpeakerDeck).
+        url: Original URL, one get_embed_service returns a service for.
         embed_key: Embed key (random for placeholder, server-registered for final).
-        service: Service type ('youtube', 'twitter', 'note', 'gist', 'githubRepository',
-                 'googlepresentation', 'speakerdeck', 'oembed', 'external-article').
+        service: Service type, one of those get_embed_service returns.
 
     Returns:
         HTML figure element string.
@@ -246,10 +279,8 @@ def generate_embed_html(
     to render the embed (iframe is rendered client-side by note.com frontend).
 
     Args:
-        url: Original URL (YouTube, Twitter, note.com, GitHub Gist, GitHub Repository,
-             noteマネー, Zenn.dev, Google Slides, SpeakerDeck).
-        service: Service type ('youtube', 'twitter', 'note', 'gist', 'githubRepository',
-                 'googlepresentation', 'speakerdeck', 'oembed', 'external-article').
+        url: Original URL, one get_embed_service returns a service for.
+        service: Service type, one of those get_embed_service returns.
                  If None, auto-detected from URL.
         embed_key: Server-registered embed key. If None, generates a random
                    placeholder key (for markdown-to-html conversion, replaced later via API).
@@ -331,8 +362,7 @@ async def fetch_embed_key(
 
     Args:
         session: Authenticated session with valid cookies.
-        url: Embed URL (YouTube, Twitter, note.com, GitHub Gist, GitHub Repository,
-             noteマネー, Zenn.dev, Google Slides, SpeakerDeck).
+        url: Embed URL, one get_embed_service returns a service for.
         article_key: Article key where the embed will be inserted
                      (e.g., "n1234567890ab").
 
@@ -379,11 +409,9 @@ def generate_embed_html_with_key(
         Use ``generate_embed_html(url, service, embed_key)`` instead.
 
     Args:
-        url: Original URL (YouTube, Twitter, note.com, GitHub Gist, GitHub Repository,
-             noteマネー, Zenn.dev, Google Slides, SpeakerDeck).
+        url: Original URL, one get_embed_service returns a service for.
         embed_key: Server-registered embed key from fetch_embed_key().
-        service: Service type ('youtube', 'twitter', 'note', 'gist', 'githubRepository',
-                 'googlepresentation', 'speakerdeck', 'oembed', 'external-article').
+        service: Service type, one of those get_embed_service returns.
                  If None, auto-detected from URL.
 
     Returns:
