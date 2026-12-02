@@ -635,15 +635,42 @@ class TestCreateDraftFailureOnCreation:
         assert error is cause
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("status", [500, 502, 503, 504, 599])
+    async def test_server_error_says_the_draft_may_exist(self, status: int) -> None:
+        """note.com may have created the draft before failing (Issue #410, the human's decision)."""
+        cause = NoteAPIError(
+            code=ErrorCode.API_ERROR,
+            message="Server error. Please try again later.",
+            details={"status_code": status, "response": "<html>error</html>"},
+        )
+
+        error, _ = await self._fail(cause)
+
+        assert isinstance(error, NoteAPIError)
+        assert error.code == ErrorCode.API_ERROR
+        assert error.message.startswith("Server error. Please try again later. ")
+        assert error.details["status_code"] == status
+        assert error.details["response"] == "<html>error</html>"
+        assert "cause_type" not in error.details
+        assert error.__cause__ is cause
+        self._assert_may_exist(error)
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize(
         "cause",
         [
-            NoteAPIError(code=ErrorCode.API_ERROR, message="Server error.", details={"status_code": 502}),
+            NoteAPIError(code=ErrorCode.API_ERROR, message="API request failed", details={"status_code": 400}),
+            NoteAPIError(code=ErrorCode.NOT_AUTHENTICATED, message="Authentication", details={"status_code": 401}),
+            NoteAPIError(code=ErrorCode.API_ERROR, message="Access denied.", details={"status_code": 403}),
+            NoteAPIError(code=ErrorCode.ARTICLE_NOT_FOUND, message="Not found.", details={"status_code": 404}),
+            NoteAPIError(code=ErrorCode.RATE_LIMITED, message="Rate limit", details={"status_code": 429}),
+            NoteAPIError(code=ErrorCode.API_ERROR, message="Server error.", details={"status_code": 600}),
             NoteAPIError(code=ErrorCode.API_ERROR, message="JSON ではありません", details={"status_code": 200}),
+            NoteAPIError(code=ErrorCode.API_ERROR, message="no status", details={}),
         ],
     )
     async def test_received_error_response_is_raised_as_is(self, cause: NoteAPIError) -> None:
-        """A failure with a response (HTTP 5xx, a non-JSON 2xx) is not a failed transfer (hub's ruling A)."""
+        """A 4xx or a non-JSON 2xx is an answer that no draft was made (hub's ruling A, Issue #410)."""
         error, _ = await self._fail(cause)
 
         assert error is cause
