@@ -45,14 +45,15 @@ SlideShareやStackBlitzなど、表に無いサービスのURLは記事カード
 | Docswell | `https://www.docswell.com/s/{ユーザー}/{ID}`（`www.` が必要） | 可 |
 | Vimeo | `https://vimeo.com/{数字}`、`https://player.vimeo.com/video/{数字}` | 可 |
 | ニコニコ動画 | `https://www.nicovideo.jp/watch/{ID}` | 可 |
-| SoundCloud | `https://soundcloud.com/{ユーザー}/{曲}`、`https://soundcloud.com/{ユーザー}/sets/{名前}` | 不可 |
+| SoundCloud（曲など） | `https://soundcloud.com/{ユーザー}/{曲}`（`tracks`・`likes` などのユーザーのページも可、`/pages/…` と `/{ユーザー}/sets` は不可） | 可 |
+| SoundCloud（sets） | `https://soundcloud.com/{ユーザー}/sets/{名前}` | 不可 |
 | Spotify | `https://open.spotify.com/{種類}/{ID}`（種類は `track`・`album`・`playlist`・`artist`・`episode`） | 可 |
 | Apple Podcasts | `https://podcasts.apple.com/{国}/podcast/{番組名}/id{数字}`（`{番組名}/` は省略可） | 可 |
 | Bluesky | `https://bsky.app/profile/{ハンドルまたはdid:plc:…}`、その後に `/post/{ID}` が付いた投稿 | 不可 |
 
-これ以外の形は記事カードになります。末尾に `/` やフラグメント（`#…`）が付いたURL、`http://` のURL、「不可」のサービスのクエリ付きのURLも同じです。note.comに専用の種類で登録できると確認した形に絞り、記事カードで登録できるページを登録の失敗に変えないためです。
+これ以外の形は記事カードになります。末尾に `/` やフラグメント（`#…`）が付いたURL、`http://` のURL、クエリが「不可」の形にクエリを付けたURLも同じです。note.comに専用の種類で登録できると確認した形に絞り、記事カードで登録できるページを登録の失敗に変えないためです。
 
-登録は開発用アカウントの下書きで確認しました（2026-12-02）。Spotifyのalbum・playlist・artistは、`oembed` での登録が未確認です。プレビューでの表示も未確認です。
+登録は開発用アカウントの下書きで確認しました（2026-12-02）。プレビューでの表示は未確認です。
 
 :::{note}
 以前に記事カードとして保存した記事も、`note_get_article` で取得した本文を `note_update_article` で保存し直すと、上の形のURLのカードが専用の埋め込みに変わります。記事カードのまま残す指定はありません。

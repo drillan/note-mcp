@@ -158,8 +158,11 @@ _FURTHER_EMBED_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"https://www\.docswell\.com/s/[\w-]+/[\w-]+" + _OPTIONAL_QUERY), "oembed"),
     (re.compile(r"https://(?:vimeo\.com|player\.vimeo\.com/video)/\d+" + _OPTIONAL_QUERY), "vimeo"),
     (re.compile(r"https://www\.nicovideo\.jp/watch/\w+" + _OPTIONAL_QUERY), "niconico"),
-    # Not /{user}, which cannot be told from pages such as /discover
-    (re.compile(r"https://soundcloud\.com/[\w-]+/(?:sets/[\w-]+|(?!sets$)[\w-]+)$"), "soundcloud"),
+    # Not /{user}, which cannot be told from pages such as /discover, and not
+    # /pages/contact, which failed with 500 and can be registered as a card
+    (re.compile(r"https://soundcloud\.com/(?!pages/)[\w-]+/(?!sets(?:\?|$))[\w-]+" + _OPTIONAL_QUERY), "soundcloud"),
+    # A query was not tried here
+    (re.compile(r"https://soundcloud\.com/[\w-]+/sets/[\w-]+$"), "soundcloud"),
     # The editor asks check_type first, which answers Oembed, not its own "spotify"
     (
         re.compile(r"https://open\.spotify\.com/(?:track|album|playlist|artist|episode)/\w+" + _OPTIONAL_QUERY),
