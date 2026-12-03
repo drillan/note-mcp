@@ -95,7 +95,7 @@ class _Browser:
         self.cookies.clear()
 
     async def _read_cookies(self) -> list[dict[str, str]]:
-        return [{"name": name, "value": value} for name, value in self.cookies.items()]
+        return [{"name": name, "value": value, "domain": ".note.com"} for name, value in self.cookies.items()]
 
     def page(self) -> MagicMock:
         browser = self

@@ -59,3 +59,12 @@ class TestHttpArguments:
 
         assert "no authentication" in " ".join(capsys.readouterr().out.split())
         run_async.assert_not_awaited()
+
+    def test_help_warns_that_files_of_the_server_can_be_read(
+        self, monkeypatch: pytest.MonkeyPatch, run_async: AsyncMock, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        with pytest.raises(SystemExit):
+            _run_main(monkeypatch, "--help")
+
+        # Issue #476: note_insert_attachment and note_create_from_file take any path of this machine
+        assert "read files this server's user can read" in " ".join(capsys.readouterr().out.split())

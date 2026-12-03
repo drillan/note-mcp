@@ -115,6 +115,8 @@ def main() -> None:
             "Host to bind HTTP server (default: %(default)s). "
             "There is no authentication: with a non-loopback address, any machine that can reach the port "
             "can create, edit and publish articles and delete drafts with the saved session, "
+            "and read files this server's user can read (note_insert_attachment and note_create_from_file take "
+            "paths on this machine; investigator mode adds tools that open pages and write files), "
             "and the Host check does not prevent it"
         ),
     )

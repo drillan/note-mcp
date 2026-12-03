@@ -13,6 +13,8 @@ import logging
 import os
 from pathlib import Path
 
+from pydantic import ValidationError
+
 from note_mcp.models import ErrorCode, NoteAPIError, Session
 from note_mcp.utils.private_file import replace_with_private_file
 
@@ -28,14 +30,12 @@ DATA_DIR_MODE = 0o700
 DATA_DIR_ENV = "NOTE_MCP_DATA_DIR"
 
 
-def corrupted_session_error(location: str, cause: Exception) -> NoteAPIError:
+def _corrupted_session_error(location: str, reason: str) -> NoteAPIError:
     """Build the error for a stored session that exists but cannot be used.
-
-    Shared by the file and keyring backends so both report the same way.
 
     Args:
         location: Where the session is stored (file path or keyring service name).
-        cause: The underlying read or parse error.
+        reason: Why it cannot be used, without any part of the stored content.
 
     Returns:
         NoteAPIError with code SESSION_CORRUPTED and recovery steps.
@@ -43,11 +43,47 @@ def corrupted_session_error(location: str, cause: Exception) -> NoteAPIError:
     return NoteAPIError(
         code=ErrorCode.SESSION_CORRUPTED,
         message=(
-            f"保存済みのセッションが壊れています（{location}）: {cause}。"
+            f"保存済みのセッションが壊れています（{location}）: {reason}。"
             "note_logoutで削除してから、note_loginでログインし直してください。"
         ),
         details={"location": location},
     )
+
+
+def parse_stored_session(stored: bytes | str, location: str) -> Session:
+    """Read the session a backend stored as JSON.
+
+    Shared by the file and keyring backends so both report the same way.
+
+    Args:
+        stored: The stored JSON
+        location: Where it is stored, for the error (file path or keyring service name)
+
+    Returns:
+        The stored session
+
+    Raises:
+        NoteAPIError: SESSION_CORRUPTED if the JSON cannot be read as a session. Neither the
+            error nor its chain holds the stored content, which may be login cookies.
+    """
+    try:
+        text = stored if isinstance(stored, str) else stored.decode("utf-8")
+        return Session.model_validate(json.loads(text))
+    except UnicodeDecodeError as e:
+        reason = f"UTF-8 として読めません（{e.start}バイト目）"
+    except json.JSONDecodeError as e:
+        reason = f"JSON として読めません（{e.lineno}行{e.colno}文字目）"
+    except ValidationError as e:
+        # Only the session's own field: what follows it in loc may be a key taken from the stored content
+        fields = sorted({str(error["loc"][0]) for error in e.errors(include_input=False) if error["loc"]})
+        reason = (
+            f"項目の値が正しくないか、ありません: {', '.join(fields)}" if fields else "セッションの形ではありません"
+        )
+    except ValueError:
+        # json.loads raises a bare ValueError for an integer with too many digits
+        reason = "JSON として読めない値があります"
+    # Not raised from the exceptions above: they quote the stored content, and the log shows the chain
+    raise _corrupted_session_error(location, reason)
 
 
 def _get_default_data_dir() -> Path:
@@ -125,13 +161,12 @@ class FileBasedSessionManager:
             logger.debug("No session file found")
             return None
 
+        location = str(self.session_file)
         try:
-            with open(self.session_file, encoding="utf-8") as f:
-                session_data = json.load(f)
-            return Session(**session_data)
-        except (OSError, TypeError, ValueError) as e:
-            # json.JSONDecodeError and pydantic.ValidationError are ValueError subclasses
-            raise corrupted_session_error(str(self.session_file), e) from e
+            stored = self.session_file.read_bytes()
+        except OSError as e:
+            raise _corrupted_session_error(location, str(e)) from e
+        return parse_stored_session(stored, location)
 
     def clear(self) -> None:
         """Clear session by deleting the session file.

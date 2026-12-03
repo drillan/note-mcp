@@ -13,17 +13,13 @@ from __future__ import annotations
 import json
 import os
 import platform
-from typing import TYPE_CHECKING
 
 import keyring
 import keyring.errors
 from keyring.errors import PasswordDeleteError
 
-from note_mcp.auth.file_session import FileBasedSessionManager, corrupted_session_error
+from note_mcp.auth.file_session import FileBasedSessionManager, parse_stored_session
 from note_mcp.models import Session
-
-if TYPE_CHECKING:
-    pass
 
 # Environment variable selecting the file backend when its value is "1"
 USE_FILE_SESSION_ENV = "USE_FILE_SESSION"
@@ -206,12 +202,8 @@ class SessionManager:
         if session_json is None:
             return None
 
-        try:
-            session_data = json.loads(session_json)
-            return Session(**session_data)
-        except (TypeError, ValueError) as e:
-            # A stored but unusable value is not "logged out" (Issue #282)
-            raise corrupted_session_error(f"キーリング: {self.service_name}", e) from e
+        # A stored but unusable value is not "logged out" (Issue #282)
+        return parse_stored_session(session_json, f"キーリング: {self.service_name}")
 
     def clear(self) -> None:
         """Clear session from keyring or file backend.

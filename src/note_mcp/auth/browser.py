@@ -12,7 +12,6 @@ import time
 from functools import partial
 from operator import ne
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urlsplit, urlunsplit
 
 import httpx2
 from playwright.async_api import TimeoutError as PlaywrightTimeout
@@ -28,6 +27,7 @@ from note_mcp.auth.session import SessionManager
 from note_mcp.browser.manager import BrowserManager
 from note_mcp.models import XSRF_COOKIE, ErrorCode, LoginError, NoteAPIError, Session
 from note_mcp.utils.cleanup import close_all
+from note_mcp.utils.urls import url_without_query
 
 if TYPE_CHECKING:
     from playwright.async_api import Page
@@ -47,6 +47,9 @@ _NOT_LOGGED_IN_ERROR_CODE = "not_found"
 # Required cookie names (note_gql_auth_token is optional, set on-demand by note.com)
 REQUIRED_COOKIES = ["_note_session_v5"]
 OPTIONAL_COOKIES = ["note_gql_auth_token", XSRF_COOKIE]
+# Domains of the cookies a browser sends to https://note.com: set for the host only, or with Domain=note.com.
+# Those of a subdomain are not sent there
+NOTE_COOKIE_DOMAINS = frozenset({"note.com", ".note.com"})
 
 # Default timeout for login (5 minutes)
 DEFAULT_LOGIN_TIMEOUT = 300
@@ -67,12 +70,6 @@ TWO_FACTOR_SELECTOR = '[data-testid="two-factor"], input[name="otp"], input[plac
 EMAIL_INPUT_TIMEOUT_MS = 10000
 NETWORK_IDLE_TIMEOUT_MS = 15000
 REDIRECT_TIMEOUT_MS = 15000
-
-
-def _url_for_log(url: str) -> str:
-    """Drop the query and fragment, which may carry values from the login (an OAuth code)."""
-    parts = urlsplit(url)
-    return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
 
 
 def extract_session_cookies(cookies: list[dict[str, Any]]) -> dict[str, str]:
@@ -187,8 +184,16 @@ async def _read_user(cookies: dict[str, str]) -> CurrentUser:
 
 
 async def _read_browser_cookies(page: Page) -> list[dict[str, Any]]:
-    """Return the name and value of every cookie in the page's browser context."""
-    return [{"name": c["name"], "value": c["value"]} for c in await page.context.cookies()]
+    """Return the name and value of every note.com cookie in the page's browser context.
+
+    The context also holds the cookies of the sites an external login goes through, which may
+    have the same names; they must be neither saved nor sent to note.com.
+    """
+    return [
+        {"name": c["name"], "value": c["value"]}
+        for c in await page.context.cookies()
+        if c["domain"] in NOTE_COOKIE_DOMAINS
+    ]
 
 
 async def _is_logged_in(page: Page) -> bool:
@@ -230,7 +235,7 @@ def _is_outside_login_pages(url: str) -> bool:
         return False
     login_paths = ["/login", "/signup", "/auth", "/oauth"]
     result = all(f"note.com{path}" not in url for path in login_paths)
-    logger.debug("_is_outside_login_pages(%s) = %s", _url_for_log(url), result)
+    logger.debug("_is_outside_login_pages(%s) = %s", url_without_query(url), result)
     return result
 
 
@@ -267,7 +272,7 @@ async def _wait_for_manual_login(page: Page, timeout: int) -> None:
         checked_url = page.url
         if await _is_logged_in(page):
             return
-        logger.info("Not logged in at %s, waiting on", _url_for_log(checked_url))
+        logger.info("Not logged in at %s, waiting on", url_without_query(checked_url))
 
         try:
             await page.wait_for_url(
@@ -470,7 +475,7 @@ async def _login_in_new_browser(
     if not logged_in:
         logger.info("Navigating to login page...")
         await page.goto(NOTE_LOGIN_URL, wait_until="domcontentloaded")
-        logger.info("Current URL after navigation: %s", _url_for_log(page.url))
+        logger.info("Current URL after navigation: %s", url_without_query(page.url))
 
     if logged_in:
         logger.info("Already logged in, extracting cookies...")
@@ -507,7 +512,7 @@ async def _login_in_new_browser(
     await page.goto(NOTE_ACCOUNT_SETTINGS_URL, wait_until="domcontentloaded")
     # Wait a bit for cookies to be set
     await asyncio.sleep(1)
-    logger.info("Account settings URL: %s", _url_for_log(page.url))
+    logger.info("Account settings URL: %s", url_without_query(page.url))
 
     # Extract cookies from browser context
     logger.info("Extracting cookies from browser context...")
