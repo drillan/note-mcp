@@ -617,7 +617,7 @@ class CaptureSession:
         return f"Typed {len(text)} character(s) key by key"
 
     async def screenshot(self) -> str:
-        """Take screenshot of current page.
+        """Take screenshot of the visible part of the current page.
 
         Returns:
             Base64-encoded PNG screenshot

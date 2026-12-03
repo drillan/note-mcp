@@ -53,6 +53,12 @@ note-mcp の利用者に影響する変更を記録します。書き方とバ�
 - `--domain` は、`capture`・`analyze`・`export` のどれでも、ドメインの文字列を含むホストに一致します（大文字と小文字は区別しません）。正規表現としては読みません。(#394)
 - `investigator_get_traffic`、`investigator_analyze`、`investigator_export` は、記録を読めないときに空の結果ではなくエラーを返します。`Error: 例外の型: …` の形で返していた想定外の失敗は、MCP のツールエラーになります。(#357, #360, #444)
 - CLI の `capture` の `-o` は、先頭の `+` と `~`、`%` をファイル名の文字として扱います。`+` による追記はできません。`export` の `-o` に `/dev/stdout` は指定できません。(#440)
+- CLI の `export` の JSON の形を変えました。`headers` は `[名前, 値]` の配列になり、同じ名前のヘッダーも 1 つずつ入ります。`body` の読み方を示す `body_encoding`（`text`・`base64`・`null`）を加え、文字列として読めない本文は base64 で書きます。(#477)
+- `investigator_start_capture` は、キャプチャ中に別の `domain` か `port` を渡すと、またはブラウザか mitmdump が終わっていると、エラーを返します。`investigator_stop_capture` で止めてから開始してください。(#477)
+- `investigator_get_traffic`、`investigator_analyze`、`investigator_export` は、mitmdump がキャプチャの途中で終了していると、途中までの一覧ではなくエラーを返します。`investigator_export` に `/dev/stdout` は指定できません。(#477)
+- CLI の `capture` の終了コードは、Ctrl-C で 130（以前は 0）、mitmdump が途中で終了していたときは 1 になりました。最初のタブではなく、すべてのタブを閉じると終わります。(#477)
+- キャプチャのブラウザは、Chromium のサンドボックスを有効にして起動します。サンドボックスが使えず起動しない環境では、`NOTE_MCP_INVESTIGATOR_NO_SANDBOX=1` を設定してください。(#477)
+- `note_mcp.investigator` から、使われていなかった `CapturedRequest` をなくしました。(#477)
 
 #### Python のコードから使う場合
 
@@ -146,6 +152,9 @@ note-mcp の利用者に影響する変更を記録します。書き方とバ�
 - `investigator_get_traffic` で、長い URL が途中で切れる問題、1 つの通信が 2 件になる問題、エラーの文中の数字が `status` になる問題を直しました。(#440, #444)
 - CLI の `analyze` と `export` は、読めない記録のファイルをエラーの説明で知らせます。(#401, #440, #447)
 - キャプチャの開始や停止に失敗した後、次の開始が成功したように見える問題を直しました。起動できなかった mitmdump の終了コードとエラー出力も表示します。(#355, #358)
+- 停止が時間切れになると、mitmdump がポートを使ったまま残る問題を直しました。CLI の `capture` は、SIGTERM でもブラウザと mitmdump を終了させ、終了コード 143 で終わります（Windows を除く）。(#477)
+- キャプチャの開始と停止の間、MCP サーバーのほかの処理が止まる問題を直しました。(#477)
+- CLI の `export` が、読めない文字コードの本文が 1 件でもあると何も書かずに止まる問題を直しました。(#477)
 
 ### セキュリティ
 
@@ -156,6 +165,8 @@ note-mcp の利用者に影響する変更を記録します。書き方とバ�
 - Investigator のプロキシは `127.0.0.1` だけで待ち受けます。以前は LAN のほかの端末からも使える設定でした。(#405)
 - Investigator は、キーリングに保存したセッションを読みません。(#405)
 - Investigator のキャプチャのファイルと、CLI の `export` が書く JSON を、権限 600 で作ります。以前に作ったファイルの権限は変わりません。(#440)
+- `investigator_export` が書く JSON も、権限 600 で作ります。(#477)
+- Investigator の JSON（`traffic.json` と `*.traffic.json`）を `.gitignore` に加えました。cookie を含む JSON がコミットされることを防ぐためです。`.gitignore` は追跡済みのファイルには効かないので、別の名前で書き出したファイルをコミットしていないか確認してください。(#477)
 
 ### 削除
 

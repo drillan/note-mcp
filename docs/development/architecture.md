@@ -218,11 +218,17 @@ API経由で記事に保存
 `INVESTIGATOR_MODE=1`で有効になるAPI調査機能です。
 
 ```
-CaptureSessionManager
-├── start_capture()    # キャプチャ開始
-├── stop_capture()     # キャプチャ停止
-├── get_traffic()      # トラフィック取得
-└── analyze()          # パターン分析
+CaptureSessionManager      # キャプチャのセッションを 1 つだけ持つ
+├── get_or_create()        # キャプチャ開始（同じ domain と port で動いていれば、そのセッションを返す）
+├── get_active_session()   # 今のセッション（無ければ None）
+├── get_status()           # セッションの状態
+└── close()                # キャプチャ停止
+
+CaptureSession             # mitmdump とブラウザ
+├── navigate() など        # ブラウザの操作
+├── get_traffic()          # トラフィック取得
+├── analyze_traffic()      # パターン分析
+└── export_traffic()       # JSON への書き出し
 ```
 
 mitmproxyでHTTPトラフィックをキャプチャし、Playwrightでブラウザを操作します。

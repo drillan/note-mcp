@@ -1,7 +1,8 @@
 """HTTP traffic investigation module for note.com API analysis.
 
 This module provides tools for capturing and analyzing HTTP traffic
-to understand note.com API behavior.
+to understand note.com API behavior. It is used from a clone of the
+repository: typer and mitmproxy are in the dev dependency group.
 
 Usage:
     # Interactive capture

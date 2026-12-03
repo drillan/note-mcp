@@ -108,6 +108,7 @@ Investigatorモードは手元の PC で直接動かします。起動の手順�
 | `APP_DATA_DIR` | Investigator のキャプチャの保存先（未設定ならキャプチャの開始がエラーになる） |
 | `USE_FILE_SESSION=1` | ファイルベースセッション（Investigatorモードでは必須） |
 | `NOTE_MCP_DATA_DIR` | セッションファイルの保存先。開発用のデータディレクトリを指す（Investigatorモードでは空にできない。それ以外で未設定か空なら `~/.note-mcp`） |
+| `NOTE_MCP_INVESTIGATOR_NO_SANDBOX=1` | Investigator のブラウザを Chromium のサンドボックスなしで起動（サンドボックスが使えない環境でだけ設定） |
 | `NOTE_MCP_TEST_HEADLESS=false` | プレビュー表示でブラウザウィンドウを表示（未設定なら headless。ログインは常にウィンドウを表示） |
 
 ## プロジェクト構造

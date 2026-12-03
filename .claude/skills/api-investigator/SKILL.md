@@ -20,6 +20,8 @@ allowed-tools: Read Edit Write Glob Grep Bash
 
 ## 前提条件
 
+このリポジトリを clone した環境から使います。`typer` と `mitmproxy` は依存の dev グループにあるので、note-mcp をパッケージとしてインストールしただけでは動きません。
+
 ### 必要なソフトウェア
 
 - mitmproxy（mitmdumpコマンド）
@@ -82,11 +84,13 @@ uv run python -m note_mcp.investigator analyze traffic.flow --domain api.note.co
 
 ```bash
 # JSON形式でエクスポート
-uv run python -m note_mcp.investigator export traffic.flow -o api_calls.json
+uv run python -m note_mcp.investigator export traffic.flow -o api_calls.traffic.json
 
 # ドメインフィルタ付きエクスポート
 uv run python -m note_mcp.investigator export traffic.flow --domain api.note.com
 ```
+
+JSON には cookie が入ります。リポジトリの中に書き出すときは、git の対象外になる `traffic.json`（既定）か `<名前>.traffic.json` の名前にしてください。
 
 ## セッション管理
 
@@ -132,18 +136,17 @@ uv run python -m note_mcp.investigator capture -d note.com -o citation.flow
 uv run python -m note_mcp.investigator analyze citation.flow --pattern draft_save
 
 # Step 3: 詳細をJSONでエクスポート
-uv run python -m note_mcp.investigator export citation.flow -o citation_api.json
+uv run python -m note_mcp.investigator export citation.flow -o citation.traffic.json
 
 # Step 4: Pythonで詳細確認
 uv run python -c "
 import json
-with open('citation_api.json') as f:
+with open('citation.traffic.json') as f:
     data = json.load(f)
 for item in data:
-    req = item.get('request', {})
-    if 'draft_save' in req.get('url', ''):
-        body = json.loads(req.get('body', '{}'))
-        print(json.dumps(body, indent=2, ensure_ascii=False))
+    req = item['request']
+    if 'draft_save' in req['url'] and req['method'] == 'POST':
+        print(json.dumps(json.loads(req['body']), indent=2, ensure_ascii=False))
 "
 ```
 
@@ -203,6 +206,20 @@ uv run python -m note_mcp.investigator analyze auth.flow --pattern "login|sessio
 
 出力ファイルには cookie が入るので、umask にかかわらず 600 で作ります。同じ名前のファイルは新しいファイルに置き換えます。`--output` は文字どおりのパスとして扱い、mitmdump の `-w` の記法（先頭の `+` の追記、`~`、`%` の日時）は使えません。
 
+キャプチャは、すべてのタブを閉じると終わります。最初のタブを閉じても、ほかのタブが開いていれば続きます。終了コードは次のとおりです。
+
+| 終わり方 | 終了コード |
+|---------|-----------|
+| すべてのタブを閉じた | 0 |
+| mitmdump が途中で終了していた（それまでの通信は出力ファイルに残る） | 1 |
+| 起動に失敗した | 1 |
+| Ctrl-C（SIGINT） | 130 |
+| SIGTERM（Windows を除く） | 143 |
+
+Ctrl-C と SIGTERM でも、ブラウザと mitmdump を終了させてから終わります。終了の処理が止まったら、同じ信号をもう一度送ると終わります（そのときは mitmdump が残ることがあります）。
+
+Chromium はサンドボックスを有効にして起動します。サンドボックスが使えず起動しない環境（一部の WSL2 など）でだけ、`NOTE_MCP_INVESTIGATOR_NO_SANDBOX=1` で無効にします。MCP ツールのキャプチャも同じです。
+
 ### analyze コマンド
 
 | オプション | 短縮形 | 説明 |
@@ -228,6 +245,33 @@ analyze は mitmdump を起動せず、mitmproxy の Python API でファイル�
 |-----------|--------|-----------|------|
 | `--output` | `-o` | `traffic.json` | 出力JSONファイル |
 | `--domain` | `-d` | なし | ホスト名に文字列がそのまま含まれるフローだけを書き出す（analyze と同じ規則で、mitmproxy のフィルターで判定） |
+
+JSON は、1 つの HTTP のフローを 1 件とする配列です。
+
+```json
+{
+  "request": {
+    "method": "GET",
+    "url": "https://note.com/api/v3/notes/n7379c02632c9",
+    "headers": [["accept", "application/json"]],
+    "body": "",
+    "body_encoding": "text"
+  },
+  "response": {
+    "status_code": 200,
+    "headers": [["set-cookie", "a=1"], ["set-cookie", "b=2"]],
+    "body": "iVBORw0KGgo=",
+    "body_encoding": "base64"
+  }
+}
+```
+
+- `headers` は `[名前, 値]` の配列です。同じ名前のヘッダーも、記録された順に 1 つずつ入ります
+- `body_encoding` が `text` なら、`body` は展開（gzip など）して読んだ文字列です。文字コードは `content-type` の `charset`、無ければ UTF-8 です
+- `body_encoding` が `base64` なら、`body` は文字列として読めなかった本文（画像など）の、記録されたままのバイト列です。`content-encoding` があるときは展開前のバイト列です
+- 本文が記録されていなければ、`body` も `body_encoding` も `null` です
+- 応答が無いフローには `response` がありません
+- URL とヘッダーに UTF-8 として読めないバイトがあると、そのバイトを `\udcXX` と書きます。Python では `値.encode("utf-8", "surrogateescape")` で元のバイト列に戻ります
 
 JSON はヘッダーを全部含むので、umask にかかわらず 600 で保存します。同じディレクトリの一時ファイル（`<出力ファイル名>.` で始まる名前、権限 600）に書いてから置き換えるので、`/dev/stdout` は指定できません。キャプチャのファイルを読めないときや途中で壊れているときは、analyze と同じく `❌ Failed reading <ファイル>: <例外の型>: <理由>` を表示して終了コード 1 で終わり、JSON は書きません（既にあるファイルも変えません）。
 
@@ -290,7 +334,7 @@ investigator_start_capture(domain: str, port: int = 8080) -> str
 | domain | str | - | キャプチャ対象ドメイン（例: "api.note.com"） |
 | port | int | 8080 | プロキシポート |
 
-**戻り値**: セッション開始の成功/失敗メッセージ
+**戻り値**: セッション開始の成功/失敗メッセージ。同じ domain と port で動いているセッションがあれば、それを使います。domain か port が違うとき、またはブラウザか mitmdump が終わっているときはエラーを返すので、`investigator_stop_capture` で止めてから開始します
 
 #### investigator_stop_capture
 
@@ -310,7 +354,7 @@ investigator_stop_capture() -> str
 investigator_get_status() -> str
 ```
 
-**戻り値**: セッション状態（アクティブ/非アクティブ、キャプチャ済みリクエスト数など）
+**戻り値**: セッション状態（JSON形式。`active`・`domain`・`output_file`・`proxy_running`。セッションが無ければ `active` だけ）
 
 ### ブラウザ操作ツール
 
@@ -389,7 +433,7 @@ investigator_type_keys(text: str) -> str
 
 #### investigator_screenshot
 
-現在のページのスクリーンショットを取得します。
+現在のページの、表示中の範囲のスクリーンショットを取得します。
 
 ```
 investigator_screenshot() -> str
@@ -421,7 +465,7 @@ investigator_get_traffic(pattern: str | None = None) -> str
 |-----------|-----|-----------|------|
 | pattern | str | None | URLパターンでフィルタ（正規表現） |
 
-**戻り値**: トラフィック一覧（JSON形式）。1 つの HTTP のフローが 1 件で、`status` は応答のステータスコード（応答が無くエラーだけなら 0）。`url` は切らず、`pattern` は URL 全体から探す（大文字・小文字を区別）。mitmdump は起動せず、mitmproxy の Python API でファイルを読む。キャプチャの途中で末尾のフローが書きかけなら `Error: Failed reading ...` を返すので、もう一度呼ぶ
+**戻り値**: トラフィック一覧（JSON形式）。1 つの HTTP のフローが 1 件で、`status` は応答のステータスコード（応答が無くエラーだけなら 0）。`url` は切らず、`pattern` は URL 全体から探す（大文字・小文字を区別）。mitmdump は起動せず、mitmproxy の Python API でファイルを読む。キャプチャの途中で末尾のフローが書きかけなら `Error: Failed reading ...` を返すので、もう一度呼ぶ。mitmdump が途中で終了していると、途中までの一覧ではなく `Error: mitmdump exited ...` を返す
 
 #### investigator_analyze
 
@@ -450,7 +494,7 @@ investigator_export(output_path: str) -> str
 |-----------|-----|------|
 | output_path | str | 出力ファイルパス |
 
-**戻り値**: エクスポート結果（ファイルパス、レコード数）
+**戻り値**: エクスポート結果（ファイルパス、レコード数）。ファイルの権限は 600
 
 ### AI自律調査ワークフロー例
 
@@ -489,7 +533,7 @@ investigator_export(output_path: str) -> str
 → investigator_analyze(pattern="draft_save", method="POST")
 
 # 9. 結果をエクスポート
-→ investigator_export(output_path="api_investigation.json")
+→ investigator_export(output_path="draft_save.traffic.json")
 
 # 10. キャプチャ終了
 → investigator_stop_capture()
@@ -556,9 +600,11 @@ uv sync --group dev
 uv run playwright install chromium
 ```
 
+サンドボックスが使えない環境（一部の WSL2 など）では、`NOTE_MCP_INVESTIGATOR_NO_SANDBOX=1` を設定します。
+
 ### セッションが復元されない
 
-1. `note_login` MCPツールで先にログイン
+1. `note_login` MCPツールでログインしてから、キャプチャを開始する（`note_login` は別のブラウザを使うので、開いているキャプチャのブラウザはログインしない）。保存済みのセッションが壊れているときは、先に `note_logout` で削除する
 2. `note_check_auth` で認証状態を確認
 3. それでも復元されない場合は `--no-session` で手動ログイン
 
