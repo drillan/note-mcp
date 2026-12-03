@@ -25,8 +25,9 @@ _TOC_POLL_INTERVAL_MS = 200
 def _toc_link_texts(page_html: str) -> list[str]:
     """Return the texts of the in-page links, without the skip link and links inside headings.
 
-    Not limited to the article body or to a class name: where note.com puts the
-    TOC is not known, and its class names change.
+    note.com shows the TOC inside the article body, as links to "#" and the
+    name of each heading (measured on 2026-12-03). The links are not looked up
+    by class name, because class names can change.
     """
     links = BeautifulSoup(page_html, "html.parser").select('a[href^="#"]')
     texts = [" ".join(link.get_text().split()) for link in links if link.find_parent(_HEADING_TAGS) is None]
