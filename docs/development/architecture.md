@@ -6,7 +6,7 @@ note-mcpの内部アーキテクチャと主要コンポーネントについて
 
 ```
 src/note_mcp/
-├── __main__.py        # 起動（stdio・HTTP）と信号の処理
+├── __main__.py        # 起動（stdio・HTTP）とシグナルの処理
 ├── server.py          # MCPサーバーとツールの定義
 ├── decorators.py      # セッションの確認と、失敗の ToolError への変換
 ├── models.py          # データモデル定義
@@ -68,7 +68,7 @@ async def note_login(timeout: int = 300) -> str:
     ...
 ```
 
-ツールの失敗は、文字列で返さずに `fastmcp.exceptions.ToolError` を送出します。fastmcp は、その文言を変えずに `isError: true` の結果にします。セッションが無い・期限切れのときと `NoteAPIError` は、`decorators.py` の `require_session` と `handle_api_error` が `ToolError` に変えます。一部だけ失敗した結果（登録できなかった埋め込み、アップロードできなかった画像など）は、通常の結果として返します。失敗と通常の結果の区別は `tests/unit/test_tool_errors.py` が確かめます。
+ツールの失敗は、文字列で返さずに `fastmcp.exceptions.ToolError` を送出します。fastmcp は、その文言を変えずに `isError: true` の結果にします。セッションが無いか期限切れのときの失敗と `NoteAPIError` は、`decorators.py` の `require_session` と `handle_api_error` が `ToolError` に変換します。一部だけ失敗した結果（登録できなかった埋め込み、アップロードできなかった画像など）は、通常の結果として返します。失敗と通常の結果の区別は `tests/unit/test_tool_errors.py` で確認しています。
 
 ### 認証システム
 
@@ -114,7 +114,7 @@ class NoteAPIClient:
 | `attachments.py` | ファイルのアップロードと本文への添付 | POST `/v2/attachments/upload` |
 | `embeds.py` | 埋め込みのキーの取得 | POST `/v1/embed`、GET `/v2/embed_by_external_api` |
 
-モジュールは次のものだけを import します（`api/` のモジュールどうしに循環はありません）。関数の中での import（遅延 import）で循環を避けることはしません。
+各モジュールは、次のモジュールだけを import します（`api/` のモジュールどうしに循環はありません）。関数の中での import（遅延 import）で循環を避けることはしません。
 
 - `responses.py`: なし（`models` だけ）
 - `client.py`: `responses.py`
@@ -136,14 +136,14 @@ note.com の応答は、読む前に `api/responses.py` のモデルで検証し
 - 必須の項目には既定値を付けません。欠けていれば、`parse_response` が操作名と項目のパス（例: `data.notes.1.key`）を含む `NoteAPIError` を送出します
 - 未知の項目は無視します。note.com が項目を足しても壊れません
 - note.com のエラー（`{"error": {"message": ...}}` または `{"error": "..."}`）は、HTTP 200 で返っても、4xx・5xx の本文に入っていても、そのメッセージをエラーに含めます
-- `{"data": {"error": "..."}}` の文は、`NoteAPIClient` が受けた 4xx・5xx の本文に入っているときだけエラーに含めます（添付のアップロードの上限で、HTTP 500 と一緒に返りました）。成功の応答では、`data.error` が結果の項目かもしれないので、エラーとして扱いません
+- `{"data": {"error": "..."}}` のメッセージは、`NoteAPIClient` が受けた 4xx・5xx の本文に入っているときだけエラーに含めます（添付のアップロードの上限で、HTTP 500 と一緒に返りました）。成功の応答では、`data.error` が結果の項目かもしれないので、エラーとして扱いません
 - 応答を `dict` のまま `.get(キー, 既定値)` で読む書き方はしません。既定値で読み進めると、note.com の変化に気付けないためです
 
 新しいエンドポイントを使うときは、開発用アカウントで応答を記録して fixture に加え、モデルとそのテスト（`tests/unit/test_responses.py`）を先に書きます。
 
 ### ブラウザ操作
 
-Playwrightを使用したブラウザ操作は、**ログイン**と**プレビュー表示**のみに限定されています。
+Playwrightを使用したブラウザ操作は、**ログイン**、**プレビュー表示**、**Investigatorモード**に限定されています。
 コンテンツ操作（記事作成・更新・画像挿入等）はすべてAPI経由で行われます。
 
 ```
@@ -156,24 +156,24 @@ close_resources_on_exit (server.py の lifespan)
 └── サーバーの停止時に BrowserManager.close() と CaptureSessionManager.close() を await
 
 _close_on_signal (__main__.py)
-└── SIGTERM か SIGINT を受けたら、lifespan と同じ exit_close_steps() を close_all で実行し、同じ信号で終わる
+└── SIGTERM か SIGINT を受けたら、lifespan と同じ exit_close_steps() を close_all で実行し、同じシグナルで終わる
 ```
 
 シングルトンパターンにより、複数の操作間でブラウザインスタンスを再利用します。
-ブラウザと、API 調査用のツールのキャプチャのセッション（mitmdump とそのブラウザ）は、MCP サーバーの lifespan の終わりで閉じます。Playwright のオブジェクトはサーバーのイベントループに属し、atexit の時点ではそのループが閉じているため、atexit では閉じません。キャプチャのセッションは investigator モードかどうかに関係なく `CaptureSessionManager.close()` を呼び、セッションが無ければ何もしません。
+ブラウザと、API 調査用のツールのキャプチャのセッション（mitmdump とそのブラウザ）は、MCP サーバーの lifespan の終わりで閉じます。Playwright のオブジェクトはサーバーのイベントループに属し、atexit の時点ではそのループが閉じているため、atexit では閉じません。キャプチャのセッションについては、investigator モードかどうかに関係なく `CaptureSessionManager.close()` を呼び、セッションが無ければ何もしません。
 
-SIGTERM と SIGINT は lifespan を通さずに扱います。`main()`（`__main__.py`）は `mcp.run()` の代わりに自前の `anyio.run` でサーバーを動かし、信号を受けるタスクを並べます。受けたらその信号の処理を `SIG_DFL` にし、lifespan と同じ `exit_close_steps()` を `close_all` で実行してから、`signal.raise_signal` で同じ信号を送り直して終わります（終了コードは SIGTERM で 143、SIGINT で 130）。閉じる処理の失敗はログに残し、そのまま信号で終わります。サーバーの取り消しで lifespan の終わりまで進める形にしないのは、stdio では取り消しが stdin を読むスレッドの戻りを待ち、クライアントが stdin を閉じるまで lifespan の終わりに届かないためです。asyncio の `Runner` の SIGINT の扱い（メインタスクの取り消し）はこの形で、stdio のサーバーは Ctrl-C で終わりませんでした（Issue #369）。HTTP では、uvicorn が停止の後に SIGTERM を送り直し、受けるタスクが無ければ既定の処理で lifespan の終わりの前にプロセスが終わります。
+SIGTERM と SIGINT は lifespan を通さずに扱います。`main()`（`__main__.py`）は `mcp.run()` の代わりに自前の `anyio.run` でサーバーを動かし、シグナルを受けるタスクを並行して動かします。シグナルを受けたらそのシグナルの処理を `SIG_DFL` にし、lifespan と同じ `exit_close_steps()` を `close_all` で実行してから、`signal.raise_signal` で同じシグナルを送り直して終わります（終了コードは SIGTERM で 143、SIGINT で 130）。閉じる処理の失敗はログに残し、そのままシグナルで終わります。サーバーのキャンセルで lifespan の終わりまで進める形にしないのは、stdio ではキャンセルが stdin を読むスレッドの戻りを待ち、クライアントが stdin を閉じるまで lifespan の終わりに届かないためです。asyncio の `Runner` による SIGINT の扱い（メインタスクのキャンセル）はこの形で、stdio のサーバーは Ctrl-C で終わりませんでした（Issue #369）。HTTP では、uvicorn が停止の後に SIGTERM を送り直し、受けるタスクが無ければ既定の処理で lifespan の終わりの前にプロセスが終わります。
 
-- `SIG_DFL` は受信器に任せずに明示的に入れます。受信器を抜けると asyncio は SIGINT の処理を `signal.default_int_handler` に戻し、送り直した SIGINT が KeyboardInterrupt になって、`Runner` の後始末が stdin を読むスレッドを待つためです
-- 送り直す直前にも `SIG_DFL` を入れ直します。HTTP では uvicorn が `serve()` の間 SIGTERM・SIGINT を自分の処理に替え、`serve()` が終わると元の処理（asyncio の何もしない処理）に戻します。閉じる処理が uvicorn の停止より長くかかると、入れ直さなければ送り直した信号が捨てられ、終了コード 0 で終わります
-- 閉じる処理が止まっても 2 回目の信号で終わります。ただし HTTP では、uvicorn の `serve()` が終わって元の処理に戻ったあとの 2 回目の信号は捨てられるので、効きません
-- HTTP では uvicorn も信号で停止し、lifespan の終わりと信号のタスクの両方が閉じる処理を呼びます。`BrowserManager.close()` と `CaptureSessionManager.close()` はロックの中で参照を捨ててから閉じるので、後から呼ばれた方は何もしません
-- Windows では信号を受けるタスクを置きません。ほかのプロセスからの終了は `TerminateProcess` で捕まえられず、asyncio のループも信号の処理を入れられないためです
-- `fastmcp run src/note_mcp/server.py:mcp` で起動したときは `main()` を通らないので、信号では閉じません
+- `SIG_DFL` は、シグナルを受ける `anyio.open_signal_receiver` の後始末に任せずに明示的に入れます。`open_signal_receiver` の `with` を抜けると asyncio は SIGINT の処理を `signal.default_int_handler` に戻し、送り直した SIGINT が KeyboardInterrupt になって、`Runner` の後始末が stdin を読むスレッドを待つためです
+- 送り直す直前にも `SIG_DFL` を入れ直します。HTTP では uvicorn が `serve()` の間 SIGTERM・SIGINT を自分の処理に替え、`serve()` が終わると元の処理（asyncio の何もしない処理）に戻します。閉じる処理が uvicorn の停止より長くかかると、入れ直さなければ送り直したシグナルが捨てられ、終了コード 0 で終わります
+- 閉じる処理が止まっても 2 回目のシグナルで終わります。ただし HTTP では、uvicorn の `serve()` が終わって元の処理に戻ったあとの 2 回目のシグナルは捨てられるので、効きません
+- HTTP では uvicorn もシグナルで停止し、lifespan の終わりとシグナルのタスクの両方が閉じる処理を呼びます。`BrowserManager.close()` と `CaptureSessionManager.close()` はロックの中で参照を捨ててから閉じるので、後から呼ばれた方は何もしません
+- Windows ではシグナルを受けるタスクを置きません。ほかのプロセスからの終了は `TerminateProcess` で捕まえられず、asyncio のループもシグナルの処理を入れられないためです
+- `fastmcp run src/note_mcp/server.py:mcp` で起動したときは `main()` を通らないので、シグナルでは閉じません
 
 閉じる処理は `utils/cleanup.py` の `close_all` で順に実行します。途中で失敗しても残りを閉じ、最初の失敗を送出し、2 つ目以降はその例外の note に足します。サーバー自体が例外で止まったときは、その例外を送出し、閉じる処理の失敗はすべてその例外の note に足します。
 
-ほかの処理が失敗した後の片付けも同じ形です。ログインの失敗の後にブラウザを閉じるとき（`login_with_browser`）と、キャプチャのセッションの開始の失敗の後に閉じるとき（`CaptureSessionManager.get_or_create`）は、`close_all` に元の例外を渡します。mitmdump の起動の失敗の後に止める処理（`ProxyManager.start`）は同期の処理なので、1 つの片付けを実行する同期の関数 `close_noting_failure` を使います。どちらも元の例外を送出し、片付けの失敗は `<片付けの内容> also failed: <例外の型>: <内容>` の note とログ（`<片付けの内容> failed`）に残します。
+ほかの処理が失敗した後の片付けも同じ形です。ログインに失敗した後にブラウザを閉じるとき（`login_with_browser`）と、キャプチャのセッションの開始に失敗した後に閉じるとき（`CaptureSessionManager.get_or_create`）は、`close_all` に元の例外を渡します。mitmdump の起動に失敗した後に止める処理（`ProxyManager.start`）は同期の処理なので、1 つの片付けを実行する同期の関数 `close_noting_failure` を使います。どちらも元の例外を送出し、片付けの失敗は `<片付けの内容> also failed: <例外の型>: <内容>` の note とログ（`<片付けの内容> failed`）に残します。
 
 ### Markdown変換
 
@@ -205,7 +205,7 @@ note.comは、保存と公開のリクエストの `index` が `true` のとき�
 
 #### 埋め込み（Embed）機能
 
-URLだけの行は、API経由でnote.comの埋め込みになります。サービスは `api/embeds.py` の `get_embed_service` がURLから決め、専用のサービスに当たらないURLは `external-article`（記事カード）にします。
+URLだけの行は、API経由でnote.comの埋め込みになります。サービスは `api/embeds.py` の `get_embed_service` がURLから決め、専用のサービスに該当しないURLは `external-article`（記事カード）にします。
 
 ```
 Markdown入力: https://www.youtube.com/watch?v=NMHcEDcympM

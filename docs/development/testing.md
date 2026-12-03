@@ -208,23 +208,23 @@ NOTE_MCP_E2E_DEV_USER=<開発用アカウントのユーザー名> scripts/run_e
 
 出力は `<データディレクトリ>/e2e-logs/e2e-<日時>.log` にも残ります。終了コードは pytest のものです。e2e が 1 件も選ばれなかったときは、pytest の終了コード 5 が返ります。
 
-スクリプトを通さずに走らせた場合にも、本番のアカウントに届かないよう、次の守りがあります。
+スクリプトを通さずに走らせた場合にも、本番のアカウントに届かないよう、次の保護があります。
 
 - `--run-e2e` を付けずに走らせると、e2e は deselected になる
 - `--run-e2e` を付けて `tests/e2e/` 以外のテストも同じ実行に含めると、pytest は使い方の誤り（終了コード 4）で止まる。ほかのテストの conftest が import する `tests/isolation.py` が、`USE_FILE_SESSION` と `NOTE_MCP_DATA_DIR` を書き換えるため
-- `tests/e2e/conftest.py` の fixture `dev_user` が、最初のテストの前に `USE_FILE_SESSION=1` と `NOTE_MCP_E2E_DEV_USER` を求め、保存済みのセッションの持ち主を比べる。ブラウザでログインした場合は、ログイン後のセッションも比べる。条件を満たさなければ、終了コード 2 で全体を止める
+- `tests/e2e/conftest.py` の fixture `dev_user` が、最初のテストの前に `USE_FILE_SESSION=1` と `NOTE_MCP_E2E_DEV_USER` を求め、保存済みのセッションの持ち主を照合する。ブラウザでログインした場合は、ログイン後のセッションも照合する。条件を満たさなければ、終了コード 2 で全体を止める
 
-これらの守りはどれも conftest.py にあります。pytest に `--noconftest` を付けると conftest.py が読まれず、守りはすべて外れます。`--run-e2e` が無くても e2e が集められ、保存済みのセッションの持ち主も確かめません。
+これらの保護はどれも conftest.py にあります。pytest に `--noconftest` を付けると conftest.py が読まれず、保護はすべて外れます。`--run-e2e` が無くても e2e が収集され、保存済みのセッションの持ち主も確認されません。
 
 ### テスト記事のライフサイクル
 
 E2Eテストは以下のパターンで記事を管理します：
 
-1. **作成**: テスト開始時に、題が`[E2E-TEST-{timestamp}] <ラベル>`の下書きを作成
+1. **作成**: テスト開始時に、タイトルが`[E2E-TEST-{timestamp}] <ラベル>`の下書きを作成
 2. **検証**: ツールが返す文字列、note.com に保存された本文の HTML（`tests/e2e/helpers/article_helpers.py` の `get_article_html`）、プレビューの HTML のどれかで確かめる（どれを見るかはテストによって異なる）
 3. **削除**: テスト終了後に自動クリーンアップ（ベストエフォート）
 
-e2e が作る下書きの題は、すべて `tests/e2e/helpers/titles.py` の `e2e_title(label)` で作ります（Markdown ファイルの front matter や H1 に書く題も同じ）。そのため、題が `[E2E-TEST-`（`E2E_TEST_PREFIX`）で始まる下書きが、e2e の作った下書きのすべてです。`tests/e2e/` で `[E2E-TEST` を含む文字列を直接書くと、ast-grep の規則 `rules/no-literal-e2e-title.yml` が `uv run ast-grep scan` を失敗させます。
+e2e が作る下書きのタイトルは、すべて `tests/e2e/helpers/titles.py` の `e2e_title(label)` で作ります（Markdown ファイルの front matter や H1 に書くタイトルも同じ）。そのため、タイトルが `[E2E-TEST-`（`E2E_TEST_PREFIX`）で始まる下書きが、e2e の作った下書きのすべてです。`tests/e2e/` で `[E2E-TEST` を含む文字列を直接書くと、ast-grep の規則 `rules/no-literal-e2e-title.yml` が `uv run ast-grep scan` を失敗させます。
 
 ### Markdown変換テスト
 
@@ -248,11 +248,11 @@ Markdown変換テストは以下の要素を検証します：
 
 ### ネイティブHTML検証テスト
 
-エディタに Markdown を入力して note.com 自身が作る HTML を検証するテスト（ネイティブHTML検証）は、仕様が `specs/001-e2e-native-html-validation/` に残っていますが、テストは commit 3b46842 で削除され、今はありません。
+エディタに Markdown を入力して note.com 自身が作る HTML を検証するテスト（ネイティブHTML検証）は、commit 3b46842 で削除され、今はありません。仕様は `specs/001-e2e-native-html-validation/` に残っています。
 
 ## ネットワークエラー時のリトライ
 
-E2Eテストは外部サービス（note.com）に依存するため、一時的なネットワークエラーでテストが失敗することがあります。`with_retry`ヘルパー関数を使用することで、一時的なエラーから自動的に回復できます。
+E2Eテストは外部サービス（note.com）に依存するため、一時的なネットワークエラーでテストが失敗することがあります。`with_retry`ヘルパー関数を使用すると、一時的なエラーから自動的に回復できます。
 
 ### 基本的な使い方
 
@@ -281,7 +281,7 @@ result = await with_retry(lambda: update_article(session, article_id, data))
 
 - 1回目の試行: 失敗 → 1秒待機してリトライ
 - 2回目の試行: 失敗 → 2秒待機してリトライ
-- 3回目の試行: 失敗 → 例外を発生
+- 3回目の試行: 失敗 → 例外を送出
 
 これにより、一時的な障害からの回復時間を確保しつつ、永続的な障害に対しては迅速に失敗します。
 
@@ -373,7 +373,9 @@ scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v -k 'test_mcp
 
 ```python
 # tests/e2e/conftest.py で定義
-test_image_path = Path(__file__).parent / "assets" / "test_image.png"  # 100x100 PNG画像
+@pytest.fixture
+def test_image_path() -> Path:
+    return _asset_path("test_image.png")  # 100x100 PNG画像
 ```
 
 ### 技術詳細
@@ -418,8 +420,8 @@ tools = await mcp.list_tools()
 
 | クラス | テストケース | 検証内容 |
 |---|---|---|
-| `TestCreateFromFile` | `test_create_from_frontmatter_file` | YAML フロントマターの `title` を題にして下書きを作る。返す文字列に題・記事 ID・記事キーがある |
-| | `test_create_from_h1_only_file` | H1 を題にして下書きを作る。返す文字列に題と記事 ID があり、note.com に保存された本文の HTML に題が無く、残りの本文がある |
+| `TestCreateFromFile` | `test_create_from_frontmatter_file` | YAML フロントマターの `title` をタイトルにして下書きを作る。返す文字列にタイトル・記事 ID・記事キーがある |
+| | `test_create_from_h1_only_file` | H1 をタイトルにして下書きを作る。返す文字列にタイトルと記事 ID があり、note.com に保存された本文の HTML にタイトルが無く、残りの本文がある |
 | | `test_create_from_toc_file` | `[TOC]` を含むファイル。プレビューの目次に 3 つの見出しが並ぶ |
 | | `test_create_from_math_file` | `$${...}$$` の数式を含むファイル。プレビューに KaTeX の要素があり、`E = mc` を含む数式がある |
 | | `test_create_with_local_image_upload` | ローカル画像 1 枚を `upload_images=True` でアップロード。返す文字列に `アップロードした画像: 1件` があり、プレビューに画像が 1 枚以上あって、`src` が `assets.st-note.com` を含む |
@@ -428,7 +430,7 @@ tools = await mcp.list_tools()
 | | `test_create_from_toc_and_image_file` | `[TOC]` と画像 1 枚を含むファイル。目次と画像の両方を、上の 2 つのテストと同じように確かめる |
 | | `test_create_with_eyecatch_image` | フロントマターの `eyecatch` にローカル画像。返す文字列に `アイキャッチ画像: アップロード完了` がある |
 | `TestCreateFromFileErrors` | `test_file_not_found` | 存在しないパス。`ToolError` の文言が `ファイルが見つかりません: <パス>` と一致する |
-| | `test_file_without_title` | フロントマターにも H1 にも題が無いファイル。`ToolError` の文言が `ファイル解析エラー: タイトルが見つかりません: <パス>` と一致する |
+| | `test_file_without_title` | フロントマターにも H1 にもタイトルが無いファイル。`ToolError` の文言が `ファイル解析エラー: タイトルが見つかりません: <パス>` と一致する |
 | | `test_missing_local_image` | 存在しない画像を参照し、`upload_images=True` で。下書きは作られ、返す文字列に `画像アップロード失敗: 1件` と、その画像の `ファイルが見つかりません` がある |
 | `TestCreateFromFileNotAuthenticated` | `test_not_authenticated` | セッションを消した状態で呼ぶ。`ToolError` の文言が `セッションが無効です。note_loginでログインしてください。` と一致する。終わると元のセッションを保存し直す |
 
@@ -580,7 +582,7 @@ scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v -k 'test_emb
 
 `tests/e2e/test_attachments.py` は、小さいテキストファイルを `note_insert_attachment` で下書きに添付し、`note_get_article` の Markdown を `note_update_article` で保存し直しても添付の `figure` とそのキーが残ることを確かめる E2E テストです（1 件）。作った下書きは記事キーで削除します。
 
-1 回の実行で、ファイルのアップロードを 1 回使います。note.com のヘルプによると、無料会員がアップロードできるのは 1 日 10 回までです。e2e をすべて走らせたときも 1 回使うので、同じ日に何度も走らせるときは、`-k 'not test_insert_attachment'` で外せます。
+1 回の実行で、ファイルのアップロードの回数を 1 回分使います。note.com のヘルプによると、無料会員がアップロードできるのは 1 日 10 回までです。e2e をすべて走らせたときも 1 回分使うので、同じ日に何度も走らせるときは、`-k 'not test_insert_attachment'` で外せます。
 
 ```bash
 scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v -k test_insert_attachment
