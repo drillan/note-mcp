@@ -436,28 +436,20 @@ class TestAnalyzeTraffic:
 
 
 class TestWaitForClose:
-    """wait_for_close ends only when the page is closed."""
-
-    @pytest.mark.asyncio
-    async def test_returns_when_page_closes(self) -> None:
-        session = CaptureSession()
-        page = MagicMock()
-        page.wait_for_event = AsyncMock(return_value=None)
-        session._page = page
-
-        await session.wait_for_close()
-
-        page.wait_for_event.assert_awaited_once()
+    """wait_for_close lets every error through but the one of a page that closed meanwhile."""
 
     @pytest.mark.asyncio
     async def test_playwright_error_after_page_closed_ends_wait(self) -> None:
         session = CaptureSession()
         page = MagicMock()
         page.wait_for_event = AsyncMock(side_effect=PlaywrightError("Target page, context or browser has been closed"))
-        page.is_closed.return_value = True
-        session._page = page
+        # Open when the wait starts, closed afterwards
+        page.is_closed.side_effect = [False, True, True]
+        session._context = MagicMock(pages=[page])
 
         await session.wait_for_close()
+
+        page.wait_for_event.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_playwright_error_with_page_open_is_raised(self) -> None:
@@ -466,7 +458,7 @@ class TestWaitForClose:
         error = PlaywrightError("Page crashed")
         page.wait_for_event = AsyncMock(side_effect=error)
         page.is_closed.return_value = False
-        session._page = page
+        session._context = MagicMock(pages=[page])
 
         with pytest.raises(PlaywrightError) as exc_info:
             await session.wait_for_close()
@@ -478,8 +470,8 @@ class TestWaitForClose:
         session = CaptureSession()
         page = MagicMock()
         page.wait_for_event = AsyncMock(side_effect=ValueError("unexpected"))
-        page.is_closed.return_value = True
-        session._page = page
+        page.is_closed.return_value = False
+        session._context = MagicMock(pages=[page])
 
         with pytest.raises(ValueError, match="unexpected"):
             await session.wait_for_close()
@@ -782,6 +774,7 @@ class TestRunCaptureSessionNavigation:
             session.start = AsyncMock(return_value=page)
             session.wait_for_close = AsyncMock()
             session.close = AsyncMock()
+            session.proxy.exit_report.return_value = None
             await run_capture_session(tmp_path / "capture.flow")
 
         session.wait_for_close.assert_awaited_once()

@@ -38,7 +38,7 @@ logger = logging.getLogger(__name__)
 
 # Timeout constants (Article 6: named constants for all timeouts)
 PROXY_STOP_TIMEOUT_SEC: int = 5  # Timeout for stopping proxy process
-PAGE_CLOSE_WAIT_TIMEOUT_MS: int = 0  # Immediate timeout for page close check
+PAGE_CLOSE_WAIT_TIMEOUT_MS: int = 0  # No time limit (Playwright's meaning of 0): the user closes the page
 PAGE_NAVIGATION_TIMEOUT_MS: int = 30000  # Timeout for page navigation
 PROXY_START_TIMEOUT_SEC: float = 8.0  # Time mitmdump has to accept connections after it is started
 PROXY_START_POLL_INTERVAL_SEC: float = 0.5  # Wait between checks while mitmdump starts
@@ -46,6 +46,9 @@ PROXY_CONNECT_TIMEOUT_SEC: float = 1.0  # Timeout for one connection attempt to 
 
 # Environment variable naming the directory where capture files are saved
 APP_DATA_DIR_ENV: str = "APP_DATA_DIR"
+
+# Environment variable that turns Chromium's sandbox off when it is "1", for machines where it does not start
+NO_SANDBOX_ENV: str = "NOTE_MCP_INVESTIGATOR_NO_SANDBOX"
 
 # The address mitmdump listens on, the port check connects to and the browser uses as its proxy.
 # Loopback only: on every interface, other machines on the LAN could use the proxy (Issue #405)
@@ -330,6 +333,20 @@ class ProxyManager:
         )
 
 
+def _require_not_exited(proxy: ProxyManager) -> None:
+    """Raise if mitmdump ended during the capture.
+
+    Args:
+        proxy: The capture's proxy.
+
+    Raises:
+        RuntimeError: With ProxyManager.exit_report's text.
+    """
+    exit_report = proxy.exit_report()
+    if exit_report is not None:
+        raise RuntimeError(exit_report)
+
+
 class CaptureSession:
     """Manages a traffic capture session with browser.
 
@@ -387,8 +404,9 @@ class CaptureSession:
         self._browser = await self._playwright.chromium.launch(
             headless=False,
             proxy={"server": f"http://{PROXY_HOST}:{self.proxy_port}"},
+            # Given explicitly: Playwright's documentation says that it defaults to false
+            chromium_sandbox=os.environ.get(NO_SANDBOX_ENV) != "1",
             args=[
-                "--no-sandbox",  # Required for some WSL2 configurations
                 "--ignore-certificate-errors",  # Bypass all certificate validation
                 "--allow-insecure-localhost",  # Allow insecure localhost connections
             ],
@@ -439,16 +457,41 @@ class CaptureSession:
         return True
 
     async def wait_for_close(self) -> None:
-        """Wait for browser to be closed by user."""
-        if self._page:
-            from playwright.async_api import Error as PlaywrightError
+        """Wait until the user has closed every tab.
 
+        Raises:
+            RuntimeError: If the session is not started.
+            playwright.async_api.Error: If a tab fails while it is open.
+        """
+        from playwright.async_api import Error as PlaywrightError
+
+        if self._context is None:
+            raise RuntimeError("Session not started")
+        # Read again after each close: the user may have opened more tabs
+        while open_pages := [page for page in self._context.pages if not page.is_closed()]:
+            page = open_pages[0]
             try:
-                await self._page.wait_for_event("close", timeout=PAGE_CLOSE_WAIT_TIMEOUT_MS)
+                await page.wait_for_event("close", timeout=PAGE_CLOSE_WAIT_TIMEOUT_MS)
             except PlaywrightError:
                 # TargetClosedError is not exported by playwright.async_api, so closing is read from the page
-                if not self._page.is_closed():
+                if not page.is_closed():
                     raise
+
+    def stopped_reason(self) -> str | None:
+        """Say why the session can no longer capture what the tools do.
+
+        Returns:
+            The reason, or None while mitmdump, the browser and the page the
+            tools act on are running.
+        """
+        exit_report = self.proxy.exit_report()
+        if exit_report is not None:
+            return exit_report
+        if self._browser is None or not self._browser.is_connected():
+            return "The browser is closed"
+        if self._page is None or self._page.is_closed():
+            return "The browser tab the tools act on is closed"
+        return None
 
     async def close(self) -> None:
         """Close the browser, stop Playwright and stop the proxy.
@@ -620,13 +663,15 @@ class CaptureSession:
             Empty only when the capture holds no matching traffic.
 
         Raises:
-            RuntimeError: If the session is not started, the capture file is
-                missing or cannot be read to its end, a URL is not valid UTF-8,
-                or mitmproxy is not installed
+            RuntimeError: If the session is not started, mitmdump exited during
+                the capture, the capture file is missing or cannot be read to its
+                end, a URL is not valid UTF-8, or mitmproxy is not installed
         """
         flow_file = self.proxy.output_file
         if not flow_file:
             raise RuntimeError("Session not started")
+        # Not the list up to the exit: what was done after it would look as if it sent nothing
+        _require_not_exited(self.proxy)
         if not flow_file.exists():
             # ProxyManager.start creates the file, so a started session always has one
             raise RuntimeError(f"Capture file not found: {flow_file}")
@@ -752,7 +797,7 @@ class CaptureSessionManager:
         domain: str,
         port: int = 8080,
     ) -> CaptureSession:
-        """Get existing session or create new one.
+        """Get the running session if it has the same arguments, or create a new one.
 
         Args:
             domain: Domain filter for traffic capture
@@ -762,7 +807,9 @@ class CaptureSessionManager:
             Active CaptureSession instance
 
         Raises:
-            RuntimeError: If APP_DATA_DIR is not set or is empty.
+            RuntimeError: If APP_DATA_DIR is not set or is empty, or if a session
+                exists that has another domain or port or is no longer running.
+                That session is kept until close is called.
             BaseException: Whatever CaptureSession.start raised, after the
                 partly started session is closed. Nothing is kept, so the
                 next call creates a new session.
@@ -786,6 +833,20 @@ class CaptureSessionManager:
                 cls._instance = session
                 cls._domain = domain
                 cls._output_file = output_file
+                return session
+
+            stopped_reason = cls._instance.stopped_reason()
+            if stopped_reason is not None:
+                raise RuntimeError(
+                    f"The existing capture session is not running: {stopped_reason}. "
+                    "Call investigator_stop_capture, then start again."
+                )
+            if (domain, port) != (cls._domain, cls._instance.proxy_port):
+                raise RuntimeError(
+                    "A capture session is already running for "
+                    f"domain: {cls._domain}, port: {cls._instance.proxy_port}. "
+                    "Call investigator_stop_capture before starting another one."
+                )
             return cls._instance
 
     @classmethod
@@ -842,7 +903,7 @@ async def run_capture_session(
     """Run an interactive capture session.
 
     Starts proxy and browser, navigates to initial URL,
-    then waits for user to close browser.
+    then waits for user to close every tab.
 
     Args:
         output: Path to save captured traffic
@@ -850,6 +911,10 @@ async def run_capture_session(
         proxy_port: Port for proxy server
         domain_filter: Optional domain to filter traffic
         restore_session: Whether to restore saved session cookies
+
+    Raises:
+        RuntimeError: If mitmdump exited before the tabs were closed, or if the
+            session cannot be started.
     """
     session = CaptureSession(proxy_port)
 
@@ -865,8 +930,12 @@ async def run_capture_session(
             logger.warning("Auto-navigation failed: %s", nav_error)
             logger.info("Please navigate manually in the browser")
 
-        # Wait for user to close browser
         await session.wait_for_close()
 
-    finally:
-        await session.close()
+        # Before the close, which ends mitmdump itself
+        _require_not_exited(session.proxy)
+    except BaseException as capture_error:
+        # Includes the cancellation of Ctrl-C and SIGTERM, which a close failure must not replace
+        await close_all([("Closing the capture session", session.close)], error=capture_error)
+        raise
+    await session.close()

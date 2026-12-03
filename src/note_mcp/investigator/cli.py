@@ -9,6 +9,9 @@ from __future__ import annotations
 import asyncio
 import io
 import re
+import signal
+import sys
+from collections.abc import Coroutine
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
 
@@ -25,11 +28,49 @@ if TYPE_CHECKING:
 FULL_FLOW_DETAIL = 4
 # The lowest flow_detail that prints the whole URL; 1 cuts it to the terminal's width
 FULL_URL_FLOW_DETAIL = 2
+# Shells report a process ended by a signal as this number plus the signal's
+SIGNAL_EXIT_CODE_BASE = 128
 
 app = typer.Typer(
     name="investigator",
     help="note.com API investigation tool - capture and analyze HTTP traffic",
 )
+
+
+async def _run_until_sigterm(capture: Coroutine[None, None, None]) -> bool:
+    """Run the capture, and cancel it on SIGTERM so that it closes the browser and mitmdump.
+
+    Args:
+        capture: The capture to run.
+
+    Returns:
+        Whether SIGTERM ended the capture.
+    """
+    if sys.platform == "win32":
+        # asyncio's loop there handles no signals, and TerminateProcess cannot be caught
+        await capture
+        return False
+
+    loop = asyncio.get_running_loop()
+    task = asyncio.ensure_future(capture)
+    received = False
+
+    def cancel() -> None:
+        nonlocal received
+        received = True
+        # A second SIGTERM ends the process, even when the close hangs
+        loop.remove_signal_handler(signal.SIGTERM)
+        task.cancel()
+
+    loop.add_signal_handler(signal.SIGTERM, cancel)
+    try:
+        await task
+    except asyncio.CancelledError:
+        if not received:
+            raise
+    finally:
+        loop.remove_signal_handler(signal.SIGTERM)
+    return received
 
 
 @app.command()
@@ -102,26 +143,32 @@ def capture(
     typer.echo()
 
     try:
-        asyncio.run(
-            run_capture_session(
-                output=output,
-                initial_url=url,
-                proxy_port=port,
-                domain_filter=domain,
-                restore_session=not no_session,
+        terminated = asyncio.run(
+            _run_until_sigterm(
+                run_capture_session(
+                    output=output,
+                    initial_url=url,
+                    proxy_port=port,
+                    domain_filter=domain,
+                    restore_session=not no_session,
+                )
             )
         )
-        typer.echo(f"✅ Capture saved to: {output}")
-        typer.echo()
-        typer.echo("Next steps:")
-        typer.echo(f"  uv run python -m note_mcp.investigator analyze {output}")
-
     except RuntimeError as e:
         typer.echo(f"❌ Error: {e}", err=True)
         raise typer.Exit(1) from e
     except KeyboardInterrupt:
         typer.echo("\n⚠️  Capture interrupted")
-        raise typer.Exit(0) from None
+        raise typer.Exit(SIGNAL_EXIT_CODE_BASE + signal.SIGINT) from None
+
+    # Outside the try: typer.Exit is a RuntimeError
+    if terminated:
+        typer.echo("\n⚠️  Capture interrupted")
+        raise typer.Exit(SIGNAL_EXIT_CODE_BASE + signal.SIGTERM)
+    typer.echo(f"✅ Capture saved to: {output}")
+    typer.echo()
+    typer.echo("Next steps:")
+    typer.echo(f"  uv run python -m note_mcp.investigator analyze {output}")
 
 
 @app.command()
