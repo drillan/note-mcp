@@ -33,19 +33,7 @@ uv pip install git+https://github.com/drillan/note-mcp.git
 uv run playwright install chromium
 ```
 
-### 開発用インストール
-
-```bash
-# Clone the repository
-git clone https://github.com/drillan/note-mcp.git
-cd note-mcp
-
-# Install dependencies
-uv sync
-
-# Install Playwright browser
-uv run playwright install chromium
-```
+リポジトリをクローンして使う場合は、[開発用インストール](docs/quickstart.md#開発用インストール)を参照してください。
 
 ## Configuration
 
@@ -58,7 +46,7 @@ MCPクライアントの設定ファイルに以下を追加します。詳細�
   "mcpServers": {
     "note-mcp": {
       "command": "uv",
-      "args": ["--directory", "/path/to/note-mcp", "run", "python", "-m", "note_mcp"]
+      "args": ["--directory", "/path/to/your-project", "run", "python", "-m", "note_mcp"]
     }
   }
 }
@@ -66,7 +54,7 @@ MCPクライアントの設定ファイルに以下を追加します。詳細�
 
 > **Note**: `--directory` に渡すディレクトリはインストール方法によって異なります。パッケージインストールの場合はプロジェクトディレクトリ、開発用インストールの場合はクローンしたリポジトリを指定します。詳細は[インストール方法別の設定](docs/quickstart.md#インストール方法別の設定)を参照してください。
 
-各MCPクライアント（Claude Code, Claude Desktop, VS Code, Grok Build（旧 Cursor）, Devin Desktop（旧 Windsurf））の設定ファイルの場所と詳細は[MCPクライアント別の設定](docs/quickstart.md#mcpクライアント別の設定ファイル)を参照してください。
+VS Code (Copilot)、Grok Build（旧 Cursor）、Codex CLI では、この例と書き方が違います。各MCPクライアント（Claude Code, Claude Desktop, VS Code, Grok Build（旧 Cursor）, Devin Desktop（旧 Windsurf）, Codex CLI, Gemini CLI）の設定ファイルの場所と詳細は[MCPクライアント別の設定](docs/quickstart.md#mcpクライアント別の設定ファイル)を参照してください。
 
 ## Usage
 
