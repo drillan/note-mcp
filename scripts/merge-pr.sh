@@ -1,58 +1,77 @@
-#!/bin/bash
-# merge-pr.sh - PRをマージ（CI完了待機 → マージ → 後処理）
+#!/usr/bin/env bash
+# Squash-merge a PR into main after its checks pass, then update the local main
+# and remove the PR's worktree and branches.
 #
-# Usage: ./scripts/merge-pr.sh [-v|--verbose]
+# Usage: scripts/merge-pr.sh <PR number>
 #
-# Options:
-#   -v, --verbose  途中経過を表示（ツール呼び出しを含む）
+# Run it from the main checkout or from any worktree. The main checkout must be
+# on main. Nothing is merged while the main checkout or the PR's worktree has
+# uncommitted changes. Files that git ignores are deleted with the worktree.
 #
-# worktreeディレクトリ内で実行してください。
-# 現在のブランチに紐づくPRを自動検出します。
-#
-# 処理内容:
-# 1. CIチェックが完了するまで待機
-# 2. すべてのチェックがパスしたらsquash merge
-# 3. リモートブランチ削除
-# 4. ローカルブランチ・worktree削除
+# Exit codes: 0 when everything is done, 2 when the script refuses to merge,
+# otherwise the one of the gh or git command that failed. A failure after the
+# merge also stops the script; the message says that the PR is already merged.
 
 set -euo pipefail
 
-# 共通ライブラリを読み込む
-source "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
+fail() {
+  echo "merge-pr.sh: $*" >&2
+  exit 2
+}
 
-# オプション解析（evalで _LIB_VERBOSE と REMAINING_ARGS を設定）
-OUTPUT=$(lib_parse_verbose_option "$@")
-# 出力形式を検証してからeval
-if [[ ! "$OUTPUT" =~ ^_LIB_VERBOSE=(true|false)\;\ REMAINING_ARGS= ]]; then
-    echo "ERROR: Option parsing failed" >&2
-    exit 1
-fi
-eval "$OUTPUT"
-eval set -- "$REMAINING_ARGS"
+require_clean() {
+  local changes
+  changes="$(git -C "$1" status --porcelain)"
+  [ -z "$changes" ] || fail "未コミットの変更があるため、マージしません: $1"$'\n'"$changes"
+}
 
-# 不明なオプションのチェック
-if [[ $# -gt 0 ]]; then
-    echo "⚠️ 不明なオプション: $1"
-    exit 1
-fi
+# bash reads a script while running it, and this file can be in the worktree
+# that is removed. A function is read to its end before it starts.
+main() {
+  [ $# -eq 1 ] && [[ "$1" =~ ^[0-9]+$ ]] || fail "PR の番号を 1 つ指定してください: scripts/merge-pr.sh <PR番号>"
+  local pr="$1" worktrees main_checkout current
+  worktrees="$(git worktree list --porcelain)"
+  main_checkout="$(awk '/^worktree / && !found { print substr($0, 10); found = 1 }' <<<"$worktrees")"
+  cd "$main_checkout"
 
-echo "🔍 現在のブランチからPRを検出中..."
+  current="$(git branch --show-current)"
+  [ "$current" = main ] || fail "$main_checkout のブランチが main ではありません: $current"
 
-PR_NUM=$(gh pr view --json number --jq '.number' 2>/dev/null || true)
+  local info state draft cross base branch head
+  info="$(gh pr view "$pr" --json state,isDraft,isCrossRepository,baseRefName,headRefName,headRefOid \
+    --jq '[.state, .isDraft, .isCrossRepository, .baseRefName, .headRefName, .headRefOid] | @tsv')"
+  IFS=$'\t' read -r state draft cross base branch head <<<"$info"
+  [ "$state" = OPEN ] || fail "PR #$pr は開いていません: $state"
+  [ "$draft" = false ] || fail "PR #$pr は下書きです（isDraft: $draft）"
+  [ "$cross" = false ] || fail "PR #$pr はフォークからの PR です（isCrossRepository: $cross）"
+  [ "$base" = main ] || fail "PR #$pr のマージ先が main ではありません: $base"
 
-if [[ -z "$PR_NUM" ]]; then
-    echo "⚠️ 現在のブランチに紐づくPRが見つかりません"
-    echo ""
-    echo "先に complete-issue.sh を実行してPRを作成してください。"
-    exit 1
-fi
+  local local_head worktree
+  local_head="$(git for-each-ref --format='%(objectname)' "refs/heads/$branch")"
+  if [ -n "$local_head" ] && [ "$local_head" != "$head" ]; then
+    fail "手元の $branch（$local_head）が PR の head（$head）と違います"
+  fi
+  worktree="$(awk -v ref="branch refs/heads/$branch" \
+    '/^worktree / { path = substr($0, 10) } $0 == ref { print path }' <<<"$worktrees")"
 
-echo "📍 PRを検出: #$PR_NUM"
-echo ""
-echo "🔀 merge-pr を実行中..."
-echo "   (CIチェック完了まで待機します)"
-echo ""
+  gh pr checks "$pr" --watch --fail-fast
 
-PROMPT="/merge-pr $PR_NUM"
+  # Checked after the wait, because files can change during it.
+  require_clean "$main_checkout"
+  [ -z "$worktree" ] || require_clean "$worktree"
 
-lib_run_claude "$PROMPT"
+  gh pr merge "$pr" --squash --match-head-commit "$head"
+
+  trap 'echo "merge-pr.sh: PR #$1 はマージ済みですが、後片付けに失敗しました" >&2' ERR
+  git pull --ff-only origin main
+  [ -z "$worktree" ] || git worktree remove "$worktree"
+  # A squash merge leaves the branch unmerged for "git branch -d". Both deletions
+  # name the merged commit, so a branch that moved meanwhile is kept.
+  [ -z "$local_head" ] || git update-ref -d "refs/heads/$branch" "$head"
+  git push --force-with-lease="refs/heads/$branch:$head" origin --delete "refs/heads/$branch"
+
+  echo "PR #$pr をマージし、$branch を片付けました"
+}
+
+main "$@"
+exit
