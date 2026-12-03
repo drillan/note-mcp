@@ -19,6 +19,9 @@ from note_mcp.browser.preview import show_preview
 from note_mcp.models import ErrorCode, NoteAPIError, Session
 from note_mcp.server import note_logout
 
+# The same for the preview, the second login and the logout, which uses no browser
+_LOGIN_IN_PROGRESS = "ログイン中のため、実行できません。ログインが終わってから、もう一度実行してください。"
+
 _SESSION = Session(cookies={"_note_session_v5": "s"}, user_id="1", username="u", created_at=1)
 
 
@@ -178,7 +181,7 @@ class TestLoginInProgress:
             await show_preview(_SESSION, "n1")
 
         assert exc_info.value.code is ErrorCode.LOGIN_IN_PROGRESS
-        assert "ログイン中" in exc_info.value.message
+        assert exc_info.value.message == _LOGIN_IN_PROGRESS
         chromium.pages[0].context.add_cookies.assert_not_awaited()
         done.set()
         assert (await login).username == "u"
@@ -193,6 +196,7 @@ class TestLoginInProgress:
                 await login_with_browser(timeout=300)
 
         assert exc_info.value.code is ErrorCode.LOGIN_IN_PROGRESS
+        assert exc_info.value.message == _LOGIN_IN_PROGRESS
         chromium.browsers[0].close.assert_not_awaited()
         done.set()
         assert (await login).username == "u"
@@ -205,7 +209,7 @@ class TestLoginInProgress:
         with patch("note_mcp.server._session_manager") as manager:
             result = await note_logout()
 
-            assert result.startswith("エラー [login_in_progress]: ログイン中")
+            assert result == f"エラー [login_in_progress]: {_LOGIN_IN_PROGRESS}"
             manager.clear.assert_not_called()
 
             done.set()

@@ -28,7 +28,7 @@ PLAYWRIGHT_START_TIMEOUT_SEC = 30.0
 def _login_in_progress_error() -> NoteAPIError:
     return NoteAPIError(
         code=ErrorCode.LOGIN_IN_PROGRESS,
-        message="ログイン中のため、ブラウザを使えません。ログインが終わってから、もう一度実行してください。",
+        message="ログイン中のため、実行できません。ログインが終わってから、もう一度実行してください。",
     )
 
 
