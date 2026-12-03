@@ -820,8 +820,8 @@ class TestGetPreviewAccessToken:
         """preview_access_token should be 32-character hex string."""
         from note_mcp.api.preview import get_preview_access_token
 
-        # Actual hex token from API
-        hex_token = "ec416231ef6b60f12e830f37144432b3"
+        # Made-up value in the format of the API's token
+        hex_token = "0123456789abcdef0123456789abcdef"
         mock_response = {"data": {"preview_access_token": hex_token}}
 
         with patch_api_client() as mock_client_class:
@@ -891,10 +891,10 @@ class TestBuildPreviewUrl:
 
         url = build_preview_url(
             article_key="n1234567890ab",
-            preview_access_token="ec416231ef6b60f12e830f37144432b3",
+            preview_access_token="0123456789abcdef0123456789abcdef",
         )
 
-        expected = "https://note.com/preview/n1234567890ab?prev_access_key=ec416231ef6b60f12e830f37144432b3"
+        expected = "https://note.com/preview/n1234567890ab?prev_access_key=0123456789abcdef0123456789abcdef"
         assert url == expected
 
     def test_build_preview_url_with_different_key(self) -> None:
