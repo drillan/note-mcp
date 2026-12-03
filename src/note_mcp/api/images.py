@@ -18,7 +18,7 @@ from note_mcp.api.articles import (
     unsaved_upload_note,
     update_article_raw_html,
 )
-from note_mcp.api.client import NoteAPIClient
+from note_mcp.api.client import DEFAULT_TIMEOUT, NoteAPIClient
 from note_mcp.api.note_ids import require_article_key, resolve_numeric_id
 from note_mcp.api.responses import (
     EyecatchUploadResponse,
@@ -228,7 +228,7 @@ async def upload_body_image(
     # Add file last (S3 requirement)
     files_data["file"] = (image_file.name, image_file.content, image_file.content_type)
 
-    async with httpx2.AsyncClient() as http_client:
+    async with httpx2.AsyncClient(timeout=httpx2.Timeout(DEFAULT_TIMEOUT)) as http_client:
         s3_response = await http_client.post(s3_url, files=files_data)
 
         if not s3_response.is_success:

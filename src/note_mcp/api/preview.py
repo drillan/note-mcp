@@ -12,7 +12,8 @@ from typing import TYPE_CHECKING
 
 import httpx2
 
-from note_mcp.api.client import NoteAPIClient
+from note_mcp.api.client import DEFAULT_TIMEOUT, USER_AGENT, NoteAPIClient
+from note_mcp.api.note_ids import require_article_key
 from note_mcp.api.responses import AccessTokenResponse, parse_response
 from note_mcp.models import ErrorCode, NoteAPIError
 
@@ -23,9 +24,6 @@ if TYPE_CHECKING:
 
 
 __all__ = ["get_preview_access_token", "build_preview_url", "get_preview_html"]
-
-# Common User-Agent string for API requests
-USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
 
 # Retry configuration for transient errors
 MAX_TRANSIENT_RETRIES = 3  # Maximum retries for transient errors (502/503/504)
@@ -50,12 +48,14 @@ async def get_preview_access_token(
         32-character hex preview access token
 
     Raises:
-        NoteAPIError: If API request fails or token is missing from response
+        NoteAPIError: INVALID_INPUT if article_key is not an article key, before
+            any request, or if API request fails or token is missing from response
 
     Example:
         token = await get_preview_access_token(session, "n1234567890ab")
         url = build_preview_url("n1234567890ab", token)
     """
+    require_article_key(article_key)
     async with NoteAPIClient(session) as client:
         response = await client.post(
             f"/v2/notes/{article_key}/access_tokens",
@@ -136,7 +136,7 @@ async def get_preview_html(
         preview_url = build_preview_url(article_key, access_token)
 
         # Fetch HTML via httpx2
-        async with httpx2.AsyncClient() as client:
+        async with httpx2.AsyncClient(timeout=httpx2.Timeout(DEFAULT_TIMEOUT)) as client:
             response = await client.get(
                 preview_url,
                 headers=headers,

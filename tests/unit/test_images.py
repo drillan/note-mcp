@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, patch
 import httpx2
 import pytest
 
+from note_mcp.api.client import DEFAULT_TIMEOUT
 from note_mcp.api.images import (
     ALLOWED_EXTENSIONS,
     CONTENT_TYPE_MAP,
@@ -1739,6 +1740,26 @@ class TestUploadedFilePart:
         assert mock_http_client.post.call_args.kwargs["files"]["file"] == (file_name, content, content_type)
         assert image.size_bytes == len(content)
         assert image.image_type == ImageType.BODY
+
+
+class TestUploadTimeout:
+    """The upload to S3 waits as long as the requests to note.com (Issue #474)."""
+
+    @pytest.mark.asyncio
+    async def test_s3_upload_uses_the_timeout_of_the_api_client(self, tmp_path: Path) -> None:
+        file_path = tmp_path / "a.png"
+        file_path.write_bytes(b"image-bytes")
+        timeouts: dict[str, object] = {}
+
+        async def send(_client: httpx2.AsyncClient, request: httpx2.Request, **_kwargs: object) -> httpx2.Response:
+            timeouts[request.url.host] = request.extensions["timeout"]
+            return httpx2.Response(200, json=PRESIGNED_RESPONSE, request=request)
+
+        with patch.object(httpx2.AsyncClient, "send", send):
+            await upload_body_image(create_mock_session(), str(file_path))
+
+        expected = httpx2.Timeout(DEFAULT_TIMEOUT).as_dict()
+        assert timeouts == {"note.com": expected, "s3.amazonaws.com": expected}
 
 
 class TestUploadReadsFileBeforeRequest:
