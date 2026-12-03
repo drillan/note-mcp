@@ -11,13 +11,18 @@ import json
 import logging
 import os
 import re
+import shutil
 import socket
 import subprocess
+import sysconfig
 import tempfile
 import time
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, ClassVar
+
+import anyio
 
 from note_mcp.auth.file_session import DATA_DIR_ENV
 from note_mcp.auth.session import USE_FILE_SESSION_ENV
@@ -98,17 +103,51 @@ def _port_accepts_connections(port: int) -> bool:
         return sock.connect_ex((PROXY_HOST, port)) == 0
 
 
-@dataclass
-class CapturedRequest:
-    """Represents a captured HTTP request/response pair."""
+def _mitmdump_path() -> str:
+    """Return the mitmdump installed in the running interpreter's environment.
 
-    method: str
-    url: str
-    headers: dict[str, str] = field(default_factory=dict)
-    body: str | None = None
-    response_status: int = 0
-    response_headers: dict[str, str] = field(default_factory=dict)
-    response_body: str | None = None
+    Started directly, not through `uv run`: a SIGKILL would end only uv and
+    leave mitmdump holding the port (Issue #477).
+
+    Returns:
+        Path to the mitmdump command.
+
+    Raises:
+        RuntimeError: If mitmproxy is not installed in this environment.
+    """
+    path = shutil.which("mitmdump", path=sysconfig.get_path("scripts"))
+    if path is None:
+        raise RuntimeError("mitmproxy is not installed. Run: uv sync --group dev")
+    return path
+
+
+async def _run_in_thread(blocking: Callable[[], None]) -> None:
+    """Run a blocking function in a thread, and always wait for it to end.
+
+    Not asyncio.to_thread or anyio.to_thread.run_sync: a task's cancel() would
+    abandon the thread, and a close that follows a cancelled start could run
+    before mitmdump is started and leave it running.
+
+    Args:
+        blocking: The function to run.
+
+    Raises:
+        asyncio.CancelledError: If cancelled meanwhile, once the function has
+            ended; its own exception is then the cause.
+        Exception: Whatever the function raised.
+    """
+    future = asyncio.get_running_loop().run_in_executor(None, blocking)
+    cancelled: asyncio.CancelledError | None = None
+    # The scope holds back anyio's cancellation, which is otherwise repeated at every await
+    with anyio.CancelScope(shield=True):
+        while not future.done():
+            try:
+                await asyncio.wait([future])
+            except asyncio.CancelledError as e:
+                cancelled = e
+    if cancelled is not None:
+        raise cancelled from future.exception()
+    future.result()
 
 
 class ProxyManager:
@@ -145,12 +184,14 @@ class ProxyManager:
                 (see filters.domain_filter_expression)
 
         Raises:
-            RuntimeError: If the port already accepts connections before
-                mitmdump is started, if the capture file cannot be created with
+            RuntimeError: If mitmproxy is not installed, if the port already accepts
+                connections before mitmdump is started, if the capture file cannot be created with
                 mode 600, if mitmdump exits while starting (the message has its
                 exit code and stderr), or if it does not accept connections
                 within PROXY_START_TIMEOUT_SEC.
         """
+        mitmdump = _mitmdump_path()
+
         # Without this check a process already listening on the port would pass the readiness check below
         if _port_accepts_connections(self.port):
             msg = (
@@ -168,11 +209,8 @@ class ProxyManager:
             msg = f"Could not create the capture file {output}: {e}"
             raise RuntimeError(msg) from e
 
-        # Use uv run to execute mitmdump within the project's virtual environment
         cmd = [
-            "uv",
-            "run",
-            "mitmdump",
+            mitmdump,
             "--mode",
             f"regular@{self.port}",
             # The mode spec names no host, so mitmproxy listens on listen_host (its default '' is every interface)
@@ -196,6 +234,8 @@ class ProxyManager:
         try:
             self.process = subprocess.Popen(
                 cmd,
+                # Not inherited: in a stdio server it is the pipe the MCP messages come through
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=self._log_handle,
             )
@@ -274,6 +314,21 @@ class ProxyManager:
         """
         return self.process is not None and self.process.poll() is None
 
+    def exit_report(self) -> str | None:
+        """Describe how mitmdump ended, if it ended without stop being called.
+
+        Returns:
+            The exit code, mitmdump's stderr and the capture file, which holds
+            the traffic up to then; None if mitmdump is running, not started or
+            stopped.
+        """
+        if self.process is None or self.process.poll() is None:
+            return None
+        return (
+            f"mitmdump exited with exit code {self.process.returncode} during the capture: {self._read_log()} "
+            f"(traffic after that is not recorded; {self.output_file} holds the traffic before it)"
+        )
+
 
 class CaptureSession:
     """Manages a traffic capture session with browser.
@@ -321,7 +376,7 @@ class CaptureSession:
             require_file_session()
 
         # Start proxy first; it returns once the proxy accepts connections
-        self.proxy.start(output, domain_filter)
+        await _run_in_thread(partial(self.proxy.start, output, domain_filter))
 
         # Start browser with proxy settings
         from playwright.async_api import async_playwright
@@ -421,7 +476,7 @@ class CaptureSession:
 
     async def _stop_proxy(self) -> None:
         """Stop the proxy, as a close step for close_all."""
-        self.proxy.stop()
+        await _run_in_thread(self.proxy.stop)
 
     # =========================================================================
     # Browser operation methods for MCP tools

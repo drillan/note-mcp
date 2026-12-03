@@ -15,7 +15,6 @@ Usage:
 """
 
 from note_mcp.investigator.core import (
-    CapturedRequest,
     CaptureSession,
     CaptureSessionManager,
     ProxyManager,
@@ -24,7 +23,6 @@ from note_mcp.investigator.core import (
 from note_mcp.investigator.mcp_tools import register_investigator_tools
 
 __all__ = [
-    "CapturedRequest",
     "CaptureSession",
     "CaptureSessionManager",
     "ProxyManager",

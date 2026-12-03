@@ -594,6 +594,39 @@ class TestProxyStart:
         assert proxy.process is process
         log_handle.close.assert_not_called()
 
+    def test_mitmdump_is_started_directly_without_the_callers_stdin(self, log_handle: MagicMock) -> None:
+        # A launcher such as uv would take the SIGKILL of stop in mitmdump's place, and under stdio
+        # the caller's stdin is the pipe the MCP messages come through (Issue #477)
+        process = MagicMock()
+        process.poll.return_value = None
+
+        with (
+            patch(f"{CORE}.tempfile.TemporaryFile", return_value=log_handle),
+            patch(f"{CORE}.subprocess.Popen", return_value=process) as popen,
+            patch(f"{CORE}._port_accepts_connections", side_effect=[False, True]),
+        ):
+            ProxyManager(port=8080).start(Path("capture.flow"))
+
+        command = Path(popen.call_args.args[0][0])
+        assert command.stem == "mitmdump"
+        assert command.parent == Path(sys.executable).parent
+        assert popen.call_args.kwargs["stdin"] is subprocess.DEVNULL
+
+    def test_missing_mitmdump_raises_and_replaces_no_file(self, tmp_path: Path) -> None:
+        output = tmp_path / "capture.flow"
+        output.write_bytes(b"old")
+
+        with (
+            patch(f"{CORE}.shutil.which", return_value=None),
+            patch(f"{CORE}.subprocess.Popen") as popen,
+            patch(f"{CORE}._port_accepts_connections", return_value=False),
+            pytest.raises(RuntimeError, match="uv sync --group dev"),
+        ):
+            ProxyManager(port=8080).start(output)
+
+        popen.assert_not_called()
+        assert output.read_bytes() == b"old"
+
     def test_log_is_not_written_to_a_named_path(self, log_handle: MagicMock) -> None:
         proxy = ProxyManager(port=8080)
         process = MagicMock()
