@@ -11,6 +11,7 @@ import json
 from typing import TYPE_CHECKING, Annotated
 
 from fastmcp.exceptions import ToolError
+from fastmcp.utilities.types import Image
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 if TYPE_CHECKING:
@@ -173,15 +174,15 @@ def register_investigator_tools(mcp: FastMCP) -> None:
             raise ToolError(f"Error: {e}") from e
 
     @mcp.tool()
-    async def investigator_screenshot() -> str:
+    async def investigator_screenshot() -> Image:
         """現在のページのスクリーンショットを取得します。
 
-        表示中の範囲だけを撮り、base64エンコードされたPNG形式で返します。
+        表示中の範囲だけを撮り、PNG の画像で返します。
         スクロールしないと見えない部分は含みません。
         """
         try:
             session = await _active_session()
-            return await session.screenshot()
+            return Image(data=await session.screenshot(), format="png")
         except RuntimeError as e:
             raise ToolError(f"Error: {e}") from e
 

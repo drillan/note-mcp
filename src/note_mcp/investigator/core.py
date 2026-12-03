@@ -6,7 +6,6 @@ Provides proxy management and capture session handling for API investigation.
 from __future__ import annotations
 
 import asyncio
-import base64
 import json
 import logging
 import os
@@ -618,19 +617,18 @@ class CaptureSession:
         await self._page.keyboard.type(text)
         return f"Typed {len(text)} character(s) key by key"
 
-    async def screenshot(self) -> str:
+    async def screenshot(self) -> bytes:
         """Take screenshot of the visible part of the current page.
 
         Returns:
-            Base64-encoded PNG screenshot
+            PNG screenshot
 
         Raises:
             RuntimeError: If session not started
         """
         if not self._page:
             raise RuntimeError("Session not started")
-        screenshot_bytes = await self._page.screenshot()
-        return base64.b64encode(screenshot_bytes).decode()
+        return await self._page.screenshot()
 
     async def get_page_content(self) -> str:
         """Get current page HTML content.

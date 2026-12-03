@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import base64
 from collections.abc import Awaitable, Callable, Generator
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from fastmcp import Client, FastMCP
+from mcp_types import ImageContent
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
@@ -174,6 +177,29 @@ class TestScreenshotDescription:
         assert description is not None
         assert "表示中の範囲" in description
         assert "ページ全体の" not in description
+
+
+class TestScreenshotImage:
+    """A client gets the screenshot as an MCP image, not as base64 text (Issue #496)."""
+
+    @pytest.mark.asyncio
+    async def test_result_is_one_png_image(self) -> None:
+        png = b"\x89PNG\r\n\x1a\n\x00\xff"
+        session = CaptureSession()
+        session._page = MagicMock(screenshot=AsyncMock(return_value=png))
+        mcp: FastMCP = FastMCP("investigator-test")
+        register_investigator_tools(mcp)
+
+        with patch.object(CaptureSessionManager, "get_active_session", AsyncMock(return_value=session)):
+            async with Client(mcp) as client:
+                result = await client.call_tool("investigator_screenshot")
+
+        (content,) = result.content
+        assert isinstance(content, ImageContent)
+        assert content.mime_type == "image/png"
+        assert base64.b64decode(content.data, validate=True) == png
+        # The image is not sent a second time as a base64 string
+        assert result.structured_content is None
 
 
 class TestUnexpectedErrors:

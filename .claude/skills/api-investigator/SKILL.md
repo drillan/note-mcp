@@ -438,10 +438,10 @@ investigator_type_keys(text: str) -> str
 現在のページの、表示中の範囲のスクリーンショットを取得します。
 
 ```
-investigator_screenshot() -> str
+investigator_screenshot() -> Image
 ```
 
-**戻り値**: Base64エンコードされた画像データ
+**戻り値**: PNG の画像 1 つ（MCP の `ImageContent`）。モデルが画像として見られます
 
 #### investigator_get_page_content
 
