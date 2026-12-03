@@ -280,32 +280,35 @@ EOF
 gh issue comment 121 --body "$(cat <<'EOF'
 ## 💡 新たな知見
 
-**発見内容**: 埋め込みAPIはキーを使用してリゾルブする必要がある
+**発見内容**: note.comの記事の埋め込みキーは、`POST /v1/embed` で取得する必要がある
 
 ### 詳細
 
-`api.note.com/v1/embed/resolve` エンドポイントは、
-note_keyを使用してURLから埋め込み可能なコンテンツを取得します。
+`GET /v2/embed_by_external_api` に note.com の記事の URL を渡すと、500 エラーになります。
+`POST /v1/embed` に `url`、`embeddable_key`（挿入先の記事キー）、`embeddable_type`（`Note`）を送ると、
+サーバーに登録された埋め込みキーが返ります。
 
 レスポンス形式:
 ```json
 {
   "data": {
-    "html": "<iframe...>",
-    "provider_name": "YouTube"
+    "embedded_content": {
+      "key": "emb0076d44f4f7f",
+      "html_for_embed": "<div...>"
+    }
   }
 }
 ```
 
 ### プロジェクトへの影響
 
-- 現在の直接埋め込み方式を変更する必要がある
-- API経由での処理に移行すべき
+- note.comの記事と、それ以外のサービス（YouTube など）で、エンドポイントを分ける必要がある
+- レスポンスの形も違う（`GET /v2/embed_by_external_api` では、`key` と `html_for_embed` が `data` の直下にある）
 
 ### 推奨アクション
 
-- [ ] embed_resolver モジュールの作成
-- [ ] 既存の埋め込み処理をリファクタリング
+- [ ] `fetch_embed_key` で、note.comの記事のときだけ `POST /v1/embed` を呼ぶ
+- [ ] 2 つのエンドポイントのレスポンスを確認する単体テストの追加
 
 ---
 *Posted by Claude Code at 2026-01-13 11:45*
