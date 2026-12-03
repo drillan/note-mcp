@@ -13,6 +13,7 @@ from functools import partial
 from operator import ne
 from typing import TYPE_CHECKING, Any
 
+import anyio.lowlevel
 import httpx2
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
@@ -415,6 +416,8 @@ async def login_with_browser(
         raise
     logger.info("Closing login browser...")
     await manager.close()
+    # close() finishes although the request is cancelled; returned then, the session would still be saved
+    await anyio.lowlevel.checkpoint_if_cancelled()
     return session
 
 
