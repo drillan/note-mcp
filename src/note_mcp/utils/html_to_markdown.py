@@ -56,12 +56,11 @@ _HR_PATTERN = re.compile(r"<hr[^>]*/?>", re.IGNORECASE)
 _ATTRIBUTES = r'(?:[^>"]|"[^"]*")*'
 _ATTRIBUTE_PATTERN = re.compile(r'\s([a-z-]+)="([^"]*)"', re.IGNORECASE)
 _IMAGE_TAG_PATTERN = re.compile(rf"<img(?=[\s/>]){_ATTRIBUTES}>", re.IGNORECASE)
-# A figure with no figure inside it
-_FIGURE_PATTERN = re.compile(
-    rf"<figure(?=[\s>])(?P<attributes>{_ATTRIBUTES})>(?P<content>(?:(?!</?figure[\s>]).)*)</figure>",
-    re.DOTALL | re.IGNORECASE,
+# An opening tag has attributes, "" when it has none; a closing tag has None
+_FIGURE_TAG_PATTERN = re.compile(
+    rf"<figure(?=[\s>])(?P<attributes>{_ATTRIBUTES})>|</figure\s*>",
+    re.IGNORECASE,
 )
-_FIGURE_OPEN_TAG = re.compile(r"<figure[\s>]", re.IGNORECASE)
 # What the figures of a quote and of an image hold
 _FIGCAPTION = rf"(?:<figcaption(?=[\s>]){_ATTRIBUTES}>(?P<caption>.*?)</figcaption>\s*)?"
 _FIGCAPTION_TAG_PATTERN = re.compile(rf"<(/?)figcaption(?=[\s>]){_ATTRIBUTES}>", re.IGNORECASE)
@@ -144,6 +143,8 @@ _TEXT_ALIGN_P_PATTERN = re.compile(
 # note.com, and the alignment markers "<-" and "->" must survive (Issue #295).
 _TAG_PATTERN = re.compile(r"</?[a-zA-Z][^>]*>")
 _PLACEHOLDER_PATTERN = re.compile(rf"{_MARK}{{2}}([0-9]+){_MARK}{{2}}")
+# With the newlines _add_block puts around it
+_SEPARATED_PLACEHOLDER_PATTERN = re.compile(rf"\n\n{_PLACEHOLDER_PATTERN.pattern}\n\n")
 # A block's placeholder with the indentation and list markers before it, if
 # any; the block is indented to sit inside the list item
 _PLACEHOLDER_IN_LINE_PATTERN = re.compile(
@@ -179,17 +180,23 @@ class _ItemPiece:
         return self.block is not None and not self.block.startswith(("```", _QUOTE_PREFIX.strip()))
 
 
-def _block_extractor(blocks: list[str], convert: Callable[[re.Match[str]], str]) -> Callable[[re.Match[str]], str]:
-    """A replacement function that keeps convert's Markdown in blocks and returns its placeholder.
+def _add_block(blocks: list[str], markdown: str) -> str:
+    """Keep the Markdown of a code block or figure in blocks, and return its placeholder.
 
     The Markdown is restored at the very end, after tags are stripped and
     entities decoded, so "<" and ">" in code survive (Issue #295) and a
     figure inside a list item is not escaped as the item's text (Issue #449).
     """
+    blocks.append(markdown)
+    return f"\n\n{_PLACEHOLDER.format(len(blocks) - 1)}\n\n"
+
+
+def _code_block_extractor(blocks: list[str], sources: list[str]) -> Callable[[re.Match[str]], str]:
+    """A replacement function that keeps a code block's Markdown in blocks and its HTML in sources."""
 
     def extract(match: re.Match[str]) -> str:
-        blocks.append(convert(match))
-        return f"\n\n{_PLACEHOLDER.format(len(blocks) - 1)}\n\n"
+        sources.append(match.group())
+        return _add_block(blocks, _convert_code_block(match))
 
     return extract
 
@@ -411,10 +418,8 @@ def _convert_image(image: dict[str, str], href: str | None, caption: str) -> str
     return _LINE_BREAKS_PATTERN.sub(" ", f"<figure>{tag}<figcaption>{trim(caption)}</figcaption></figure>")
 
 
-def _convert_figure(match: re.Match[str], blocks: list[str]) -> str | None:
-    """The Markdown of a figure, None when it is not a form that has one."""
-    figure = _attributes_of(match["attributes"])
-    content = match["content"]
+def _convert_figure(figure: dict[str, str], content: str, blocks: list[str]) -> str | None:
+    """The Markdown of a figure with these attributes, None when it is not a form that has one."""
     service = figure.get("embedded-service")
     if service == "attachment" and figure.get("embedded-content-key"):
         return _convert_attachment(figure["embedded-content-key"], content)
@@ -431,40 +436,77 @@ def _convert_figure(match: re.Match[str], blocks: list[str]) -> str | None:
     return None
 
 
-def _convert_figures(html_content: str, blocks: list[str]) -> str:
-    """Replace every figure by the placeholder of its Markdown, the inner ones first.
+def _figure_line(source: str, code_sources: list[str]) -> str:
+    """A figure as one line of HTML, without the generated IDs, which markdown_to_html keeps as it is.
 
-    A figure of text only is replaced by its text.
-
-    Raises:
-        NoteAPIError: CONVERSION_FAILED for a figure whose content would vanish (Issue #475).
+    A blank line would end the HTML block. The newlines of code are written as
+    character references, because a space would change the code.
     """
 
-    def fail(result: str, position: int) -> NoteAPIError:
-        fragment = result[position : position + _ERROR_FRAGMENT_LENGTH]
-        return NoteAPIError(
-            code=ErrorCode.CONVERSION_FAILED,
-            message=f"figure を Markdown に変換できません（位置 {position}）: {fragment}",
-            details={"position": position, "fragment": fragment},
-        )
+    def restore_code(match: re.Match[str]) -> str:
+        return code_sources[int(match.group(1))].replace("\n", "&#10;")
 
-    def replace(match: re.Match[str]) -> str:
-        markdown = _convert_figure(match, blocks)
+    line = _SEPARATED_PLACEHOLDER_PATTERN.sub(restore_code, source)
+    line = _TAG_PATTERN.sub(lambda tag: _UUID_ATTR_PATTERN.sub("", tag.group()), line)
+    return _LINE_BREAKS_PATTERN.sub(" ", line)
+
+
+@dataclass
+class _OpenFigure:
+    """A figure whose closing tag is still to come, with its content converted so far."""
+
+    start: int
+    attributes: str
+    content: str = ""
+
+
+def _convert_figures(html_content: str, blocks: list[str], code_sources: list[str]) -> str:
+    """Replace every figure by the placeholder of its Markdown, the inner ones first.
+
+    A figure of text only is replaced by its text. Any other figure without
+    Markdown, a slide for example, stays a line of HTML, so that saving the
+    article again keeps it (Issue #475).
+
+    Args:
+        html_content: HTML with the placeholders of the code blocks
+        blocks: The Markdown the placeholders stand for
+        code_sources: The HTML of the code blocks, with the indexes of blocks
+
+    Raises:
+        NoteAPIError: CONVERSION_FAILED for a figure that is not closed.
+    """
+
+    def convert(figure: _OpenFigure, end: int) -> str:
+        attributes = _attributes_of(figure.attributes)
+        markdown = _convert_figure(attributes, figure.content, blocks)
         if markdown is not None:
-            blocks.append(markdown)
-            return f"\n\n{_PLACEHOLDER.format(len(blocks) - 1)}\n\n"
+            return _add_block(blocks, markdown)
         # An image in a paragraph is converted with the paragraph
-        outside = _PARAGRAPH_PATTERN.sub(lambda p: _IMAGE_TAG_PATTERN.sub("", p.group()), match["content"])
-        if _attributes_of(match["attributes"]).keys() & _EMBED_ATTRIBUTES or _MEDIA_PATTERN.search(outside):
-            raise fail(match.string, match.start())
-        return _FIGCAPTION_TAG_PATTERN.sub(r"<\1p>", match["content"])
+        outside = _PARAGRAPH_PATTERN.sub(lambda p: _IMAGE_TAG_PATTERN.sub("", p.group()), figure.content)
+        if attributes.keys() & _EMBED_ATTRIBUTES or _MEDIA_PATTERN.search(outside):
+            return _add_block(blocks, _figure_line(html_content[figure.start : end], code_sources))
+        return _FIGCAPTION_TAG_PATTERN.sub(r"<\1p>", figure.content)
 
-    result = html_content
-    while _FIGURE_PATTERN.search(result):
-        result = _FIGURE_PATTERN.sub(replace, result)
-    if unclosed := _FIGURE_OPEN_TAG.search(result):
-        raise fail(result, unclosed.start())
-    return result
+    # The first one stands for the article
+    open_figures = [_OpenFigure(0, "")]
+    position = 0
+    for tag in _FIGURE_TAG_PATTERN.finditer(html_content):
+        open_figures[-1].content += html_content[position : tag.start()]
+        position = tag.end()
+        if tag["attributes"] is not None:
+            open_figures.append(_OpenFigure(tag.start(), tag["attributes"]))
+        elif len(open_figures) > 1:
+            figure = open_figures.pop()
+            open_figures[-1].content += convert(figure, tag.end())
+    if len(open_figures) > 1:
+        start = open_figures[-1].start
+        fragment = html_content[start : start + _ERROR_FRAGMENT_LENGTH]
+        raise NoteAPIError(
+            code=ErrorCode.CONVERSION_FAILED,
+            message=f"閉じていない figure を Markdown に変換できません（位置 {start}）: {fragment}",
+            details={"position": start, "fragment": fragment},
+        )
+    return open_figures[0].content + html_content[position:]
 
 
 def _find_matching_tags(
@@ -777,9 +819,11 @@ def html_to_markdown(html_content: str) -> str:
     result = html_content.replace(_MARK, _ESCAPED_MARK)
 
     # 1. コードブロック（プレースホルダーで保護）
-    result = _CODE_BLOCK_PATTERN.sub(_block_extractor(blocks, _convert_code_block), result)
+    code_sources: list[str] = []
+    extract_code_block = _code_block_extractor(blocks, code_sources)
+    result = _CODE_BLOCK_PATTERN.sub(extract_code_block, result)
     # Also handle <pre> without <code> tag (some note.com formats)
-    result = _PRE_ONLY_PATTERN.sub(_block_extractor(blocks, _convert_code_block), result)
+    result = _PRE_ONLY_PATTERN.sub(extract_code_block, result)
 
     # 画像の属性の "<" と ">" を、ほかのタグのパターンに読まれない形にする
     result = _IMAGE_TAG_PATTERN.sub(_escape_image_attributes, result)
@@ -791,7 +835,7 @@ def html_to_markdown(html_content: str) -> str:
 
     # 3. figure要素（添付、埋め込み、image、blockquote。プレースホルダーで保護）
     # 引用の中の画像を引用の変換で落とさないため、内側の figure から変換する
-    result = _convert_figures(result, blocks)
+    result = _convert_figures(result, blocks, code_sources)
 
     # 4. 見出し
     result = _HEADING_PATTERN.sub(_convert_heading, result)

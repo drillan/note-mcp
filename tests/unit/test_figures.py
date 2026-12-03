@@ -63,28 +63,65 @@ class TestForms:
         assert html_to_markdown(html) == f"> a\n\n> b\n> — x\n\n![a]({_IMAGE})"
 
 
-class TestRefused:
+class TestKeptAsHtml:
+    """A figure without Markdown stays a line of HTML, so saving the article keeps it."""
+
     @pytest.mark.parametrize(
         "figure",
         [
             '<figure embedded-service="note-slide" embedded-content-key="k"></figure>',
-            '<figure><video src="v"></video></figure>',
+            '<figure embedded-service="note-slide" embedded-content-key="k"><a href="u">a &lt;b&gt;</a></figure>',
+            '<figure class="x" data-a="*b*"><video src="v" controls></video></figure>',
             '<figure><iframe src="v"></iframe><figcaption>d</figcaption></figure>',
             "<figure><img alt='a'></figure>",
             f"<figure>{_IMG}{_IMG}</figure>",
-            f"<figure><div>{_IMG}</div><figcaption>d</figcaption></figure>",
+            f"<figure><div>{_IMG}</div><figcaption>d <strong>e</strong></figcaption></figure>",
+            # What is converted on its own stays HTML inside such a figure
+            f"<figure><figure>{_IMG}<figcaption>d</figcaption></figure><video></video></figure>",
+            "<figure><figure><p>d</p></figure><video></video></figure>",
+            "<figure><blockquote><p>d</p></blockquote><video></video></figure>",
+            "<figure><blockquote><p>d</p><blockquote><p>e</p></blockquote></blockquote><video></video></figure>",
+            '<figure><pre class="codeBlock"><code>d</code></pre><video></video></figure>',
         ],
     )
-    @pytest.mark.parametrize("wrap", ["{}", "<ul><li><p>b</p>{}</li></ul>", "quote"])
-    def test_a_figure_that_would_vanish_is_an_error(self, figure: str, wrap: str) -> None:
-        html = (
-            f"<figure><blockquote><p>b</p>{figure}</blockquote><figcaption></figcaption></figure>"
-            if wrap == "quote"
-            else _between(wrap.replace("{}", figure))
-        )
+    @pytest.mark.parametrize(
+        "html",
+        [
+            "<p>b</p>{}<p>c</p>",
+            "{}{}",
+            "<ul><li><p>b</p>{}</li><li><p>c</p></li></ul>",
+            "<ol><li>{}<ul><li><p>b</p></li></ul></li></ol>",
+            "<figure><blockquote><p>b</p>{}<p>c</p></blockquote><figcaption>d</figcaption></figure>",
+        ],
+    )
+    def test_comes_back(self, figure: str, html: str) -> None:
+        html = html.replace("{}", figure)
 
+        markdown = html_to_markdown(html)
+
+        assert figure in markdown
+        back = markdown_to_html(markdown)
+        assert re.sub(r'\s(?:name|id)="[^"]*"', "", back) == html
+        assert html_to_markdown(back) == markdown
+
+    def test_one_line_without_generated_ids(self) -> None:
+        uuid = "01234567-89ab-cdef-0123-456789abcdef"
+        html = f'<figure name="{uuid}" id="{uuid}">\n\n<video\nsrc="v"></video>\n<p id="{uuid}">a\n\nb</p></figure>'
+
+        assert html_to_markdown(html) == '<figure> <video src="v"></video> <p>a b</p></figure>'
+
+    def test_newlines_of_code_are_kept(self) -> None:
+        html = '<figure><pre class="codeBlock"><code>a\n\nb\n</code></pre><video></video></figure>'
+
+        markdown = html_to_markdown(html)
+
+        assert "a&#10;&#10;b&#10;" in markdown
+        assert "\n" not in markdown
+        assert "a&#10;&#10;b&#10;" in markdown_to_html(markdown)
+
+    def test_an_unclosed_figure_is_an_error(self) -> None:
         with pytest.raises(NoteAPIError, match="figure を Markdown に変換できません") as error:
-            html_to_markdown(html)
+            html_to_markdown("<p>b</p><figure><video></video><p>c</p>")
 
         assert error.value.code == ErrorCode.CONVERSION_FAILED
         assert "<figure" in str(error.value.details["fragment"])

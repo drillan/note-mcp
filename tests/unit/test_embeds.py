@@ -1105,6 +1105,53 @@ class TestEmbedFigurePattern:
         assert match.group(1) == "https://www.youtube.com/watch?v=abc&amp;feature=share"
 
 
+class TestFigureKeptAsHtml:
+    """What saving and publishing do with the figures html_to_markdown keeps as HTML (Issue #475)."""
+
+    @pytest.mark.asyncio
+    async def test_a_figure_without_a_url_is_left_alone(self) -> None:
+        import time
+        from unittest.mock import AsyncMock, patch
+
+        from note_mcp.api.embeds import find_unregistered_embed_urls, resolve_embed_keys
+        from note_mcp.models import Session
+        from note_mcp.utils.html_to_markdown import html_to_markdown
+        from note_mcp.utils.markdown_to_html import markdown_to_html
+
+        session = Session(cookies={"XSRF-TOKEN": "test"}, user_id="1", username="u", created_at=int(time.time()))
+        figure = '<figure embedded-service="note-slide" embedded-content-key="emb1"></figure>'
+        body = markdown_to_html(html_to_markdown(figure))
+
+        with patch("note_mcp.api.embeds.fetch_embed_key", new_callable=AsyncMock) as fetch:
+            resolution = await resolve_embed_keys(session, body, "n1234567890ab")
+
+        fetch.assert_not_called()
+        assert (resolution.html, resolution.failed_urls) == (figure, [])
+        assert find_unregistered_embed_urls(body, set()) == []
+
+    @pytest.mark.asyncio
+    async def test_a_figure_with_a_url_and_content_is_registered_by_its_url(self) -> None:
+        """Without embedded-service; its other attributes and content stay."""
+        import time
+        from unittest.mock import AsyncMock, patch
+
+        from note_mcp.api.embeds import find_unregistered_embed_urls, resolve_embed_keys
+        from note_mcp.models import Session
+        from note_mcp.utils.html_to_markdown import html_to_markdown
+        from note_mcp.utils.markdown_to_html import markdown_to_html
+
+        session = Session(cookies={"XSRF-TOKEN": "test"}, user_id="1", username="u", created_at=int(time.time()))
+        figure = '<figure data-src="https://example.com/" embedded-content-key="{}"><video></video></figure>'
+        body = markdown_to_html(html_to_markdown(figure.format("emb1")))
+
+        with patch("note_mcp.api.embeds.fetch_embed_key", new_callable=AsyncMock) as fetch:
+            fetch.return_value = ("emb2", "")
+            resolution = await resolve_embed_keys(session, body, "n1234567890ab")
+
+        assert resolution.html == figure.format("emb2")
+        assert find_unregistered_embed_urls(body, set()) == ["https://example.com/"]
+
+
 class TestResolveEmbedKeysWithTheSameKey:
     """Figures with the same key get the key of their own URL (Issue #475)."""
 

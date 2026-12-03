@@ -114,6 +114,7 @@ _CITATION_SOURCE_PATTERN = re.compile(r"(?:\n|<br>)—\s+?(?P<text>[^\n]+)\Z", r
 _CITATION_URL_PATTERN = re.compile(rf"^(.+?)(?:{DROPPED_CLASS}+|(?:(?!{DROPPED_CLASS})\s)+)\((\S+)\)(\s*)$")
 
 # A tag, whose quoted attribute values may hold ">"
+_FIGURE_TAG_PATTERN = re.compile(r"<(/?)figure[\s>]", re.IGNORECASE)
 _WHOLE_TAG_PATTERN = re.compile(r"""</?[a-zA-Z](?:[^>"']|"[^"]*"|'[^']*')*>""")
 
 # The level at which nested content is refused; a list adds two levels, a quote
@@ -349,6 +350,9 @@ def _convert_blockquotes_to_note_format(html: str) -> str:
     tracked tag by tag, because a non-greedy pattern pairs the outer
     <blockquote> with the inner </blockquote>.
 
+    A quote inside a <figure> written as HTML is not wrapped, or the figure
+    would get another one each time the article is saved again (Issue #475).
+
     Args:
         html: HTML string with blockquotes
 
@@ -359,16 +363,23 @@ def _convert_blockquotes_to_note_format(html: str) -> str:
     # Parts inside the current outermost quote, its opening tag first
     quote_parts: list[str] = []
     depth = 0
+    figure_depth = 0
     for part in _BLOCKQUOTE_TAG_SPLIT_PATTERN.split(html):
         is_tag = _BLOCKQUOTE_TAG_SPLIT_PATTERN.fullmatch(part) is not None
         if is_tag and part.startswith("</") and depth > 0:
             depth -= 1
             if depth == 0:
-                parts.append(_wrap_in_figure("".join(quote_parts[1:])))
+                if figure_depth > 0:
+                    parts += [*quote_parts, part]
+                else:
+                    parts.append(_wrap_in_figure("".join(quote_parts[1:])))
                 quote_parts = []
                 continue
         elif is_tag and not part.startswith("</"):
             depth += 1
+        elif depth == 0:
+            for closing in _FIGURE_TAG_PATTERN.findall(part):
+                figure_depth = max(figure_depth - 1, 0) if closing else figure_depth + 1
         (quote_parts if depth > 0 else parts).append(part)
     # A quote left open (only possible from raw HTML in the Markdown) is kept as written
     return "".join(parts + quote_parts)
@@ -450,19 +461,15 @@ def _convert_code_blocks_to_note_format(html: str) -> str:
     - Actual newlines preserved inside code blocks
     - Newlines removed from other HTML elements
 
-    Uses placeholder approach to preserve newlines in code blocks
-    while removing them from the rest of the HTML.
-
     Args:
         html: HTML string with code blocks
 
     Returns:
         HTML with code blocks in note.com format
     """
-    pre_blocks: list[str] = []
 
     def convert_pre_block(match: re.Match[str]) -> str:
-        """Convert pre block to note.com format and store for later restoration."""
+        """Convert pre block to note.com format."""
         content = match.group(2)
 
         # Generate fresh UUIDs for code blocks
@@ -474,24 +481,19 @@ def _convert_code_blocks_to_note_format(html: str) -> str:
 
         # Build note.com format: <pre name="..." id="..." class="codeBlock">
         # note.com requires both 'name' and 'id' attributes for proper content handling
-        pre_block = f'<pre name="{element_id}" id="{element_id}" class="codeBlock">{content}</pre>'
-        pre_blocks.append(pre_block)
+        return f'<pre name="{element_id}" id="{element_id}" class="codeBlock">{content}</pre>'
 
-        return f"__PRE_BLOCK_{len(pre_blocks) - 1}__"
+    def remove_newlines(text: str) -> str:
+        # Inside a tag a newline separates the attributes, so it becomes a space (Issue #475)
+        text = _WHOLE_TAG_PATTERN.sub(lambda tag: tag.group().replace("\n", " "), text)
+        return text.replace("\n", "")
 
-    # Replace pre blocks with placeholders
-    result = _PRE_PATTERN.sub(convert_pre_block, html)
-
-    # Remove newlines from the rest of the HTML. Inside a tag a newline separates
-    # the attributes, so it becomes a space (Issue #475)
-    result = _WHOLE_TAG_PATTERN.sub(lambda tag: tag.group().replace("\n", " "), result)
-    result = result.replace("\n", "")
-
-    # Restore pre blocks with their preserved newlines
-    for i, block in enumerate(pre_blocks):
-        result = result.replace(f"__PRE_BLOCK_{i}__", block)
-
-    return result
+    parts: list[str] = []
+    position = 0
+    for match in _PRE_PATTERN.finditer(html):
+        parts += [remove_newlines(html[position : match.start()]), convert_pre_block(match)]
+        position = match.end()
+    return "".join([*parts, remove_newlines(html[position:])])
 
 
 def _column_zero_line(state: StateBlock, line_number: int) -> str | None:
