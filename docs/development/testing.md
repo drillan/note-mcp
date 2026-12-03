@@ -382,6 +382,12 @@ fastmcp 4 の`@mcp.tool()`デコレータは、元の関数をそのまま返し
 result = await note_check_auth()
 ```
 
+失敗するとツールは `ToolError` を送出します。失敗を確かめるテストは、`tests/tool_error.py` の `tool_error` で文言を受け取ります（送出しなければテストが失敗します）：
+
+```python
+message = await tool_error(note_set_username("invalid@user!name"))
+```
+
 登録されたツールの情報（スキーマなど）は、サーバーから取得します：
 
 ```python
@@ -417,10 +423,10 @@ tools = await mcp.list_tools()
 | | `test_create_without_image_upload` | 同じファイルを `upload_images=False` で。返す文字列に `アップロードした画像` が無い |
 | | `test_create_from_toc_and_image_file` | `[TOC]` と画像 1 枚を含むファイル。目次と画像の両方を、上の 2 つのテストと同じように確かめる |
 | | `test_create_with_eyecatch_image` | フロントマターの `eyecatch` にローカル画像。返す文字列に `アイキャッチ画像: アップロード完了` がある |
-| `TestCreateFromFileErrors` | `test_file_not_found` | 存在しないパス。返す文字列に `ファイルが見つかりません` がある |
-| | `test_file_without_title` | フロントマターにも H1 にも題が無いファイル。返す文字列が `ファイル解析エラー: タイトルが見つかりません` で始まる |
+| `TestCreateFromFileErrors` | `test_file_not_found` | 存在しないパス。`ToolError` の文言が `ファイルが見つかりません: <パス>` と一致する |
+| | `test_file_without_title` | フロントマターにも H1 にも題が無いファイル。`ToolError` の文言が `ファイル解析エラー: タイトルが見つかりません: <パス>` と一致する |
 | | `test_missing_local_image` | 存在しない画像を参照し、`upload_images=True` で。下書きは作られ、返す文字列に `画像アップロード失敗: 1件` と、その画像の `ファイルが見つかりません` がある |
-| `TestCreateFromFileNotAuthenticated` | `test_not_authenticated` | セッションを消した状態で呼ぶ。返す文字列が `セッションが無効です。note_loginでログインしてください。` と一致する。終わると元のセッションを保存し直す |
+| `TestCreateFromFileNotAuthenticated` | `test_not_authenticated` | セッションを消した状態で呼ぶ。`ToolError` の文言が `セッションが無効です。note_loginでログインしてください。` と一致する。終わると元のセッションを保存し直す |
 
 ### プレビュー検証
 

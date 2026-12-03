@@ -30,6 +30,7 @@ from note_mcp.server import note_insert_attachment
 from note_mcp.utils.html_to_markdown import html_to_markdown
 from note_mcp.utils.markdown_to_html import markdown_to_html
 from tests.fixtures import load_note_response
+from tests.tool_error import tool_error
 
 _UPLOAD = load_note_response("attachment_upload.json")
 _WIDGET = _UPLOAD["data"]["html_for_embed"]
@@ -284,7 +285,7 @@ class TestInsertAttachment:
 
         with patch("note_mcp.decorators._session_manager") as manager:
             manager.load.return_value = _session()
-            result = await _TOOL(str(pdf), _ARTICLE_KEY)
+            result = await tool_error(_TOOL(str(pdf), _ARTICLE_KEY))
 
         assert result.startswith("エラー [")
         assert message in result

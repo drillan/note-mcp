@@ -333,6 +333,56 @@ class TestCancelledCapture:
         assert events[-1] == "proxy.stop done"
 
     @pytest.mark.asyncio
+    async def test_start_cancelled_while_playwright_starts_stops_the_driver(self, events: list[str]) -> None:
+        """The driver process runs before start() returns the object that stops it (Issue #482)."""
+        async_playwright = _playwright(events, MagicMock())
+        playwright: MagicMock = async_playwright.return_value.start.return_value
+
+        async def launch(**_: object) -> None:
+            # Awaits as the real one does, so the cancellation kept during the start is raised here
+            await anyio.sleep_forever()
+
+        playwright.chromium.launch = launch
+
+        async def start() -> MagicMock:
+            scope.cancel()
+            await _recording(events, "driver", 0.01)()
+            return playwright
+
+        async_playwright.return_value.start = start
+        with patch("playwright.async_api.async_playwright", async_playwright), anyio.CancelScope() as scope:
+            await CaptureSessionManager.get_or_create("note.com")
+
+        assert scope.cancelled_caught
+        assert events == [
+            "proxy.start",
+            "driver start",
+            "driver done",
+            "playwright start",
+            "playwright done",
+            "proxy.stop",
+        ]
+        assert CaptureSessionManager.get_status() == {"active": False}
+
+    @pytest.mark.asyncio
+    async def test_playwright_that_does_not_start_is_an_error(
+        self, events: list[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The limit is the one of BrowserManager
+        monkeypatch.setattr("note_mcp.browser.manager.PLAYWRIGHT_START_TIMEOUT_SEC", 0.05)
+        async_playwright = _playwright(events, MagicMock())
+        async_playwright.return_value.start = anyio.sleep_forever
+
+        with (
+            patch("playwright.async_api.async_playwright", async_playwright),
+            pytest.raises(TimeoutError, match="Playwright did not start within 0.05 seconds"),
+        ):
+            async with asyncio.timeout(2):
+                await CaptureSessionManager.get_or_create("note.com")
+
+        assert events == ["proxy.start", "proxy.stop"]
+
+    @pytest.mark.asyncio
     async def test_cancelled_start_also_stops_the_proxy(self, events: list[str]) -> None:
         async_playwright = _playwright(events, MagicMock())
         browser = async_playwright.return_value.start.return_value.chromium.launch.return_value

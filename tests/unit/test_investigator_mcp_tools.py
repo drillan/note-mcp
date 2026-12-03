@@ -12,6 +12,7 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from note_mcp.investigator.core import CaptureSession, CaptureSessionManager
 from note_mcp.investigator.mcp_tools import register_investigator_tools
+from tests.tool_error import tool_error
 
 
 class TestRegisterInvestigatorTools:
@@ -96,7 +97,7 @@ class TestStartCaptureWithoutAppDataDir:
 
         with patch("note_mcp.investigator.core.CaptureSession") as capture_session_cls:
             capture_session_cls.return_value.start = AsyncMock()
-            result = await tools["investigator_start_capture"]("note.com")
+            result = await tool_error(tools["investigator_start_capture"]("note.com"))
 
         assert result.startswith("Error: Failed to start capture session: ")
         assert "APP_DATA_DIR" in result
@@ -151,7 +152,7 @@ class TestWithoutSession:
     @pytest.mark.parametrize(("tool", "arguments", "method"), SESSION_TOOLS)
     async def test_returns_error(self, tool: str, arguments: dict[str, str], method: str) -> None:
         with patch.object(CaptureSessionManager, "get_active_session", AsyncMock(return_value=None)):
-            result = await _registered_tools()[tool](**arguments)
+            result = await tool_error(_registered_tools()[tool](**arguments))
 
         assert result == "Error: No active capture session. Start one first."
 
@@ -230,7 +231,7 @@ class TestTrafficReadFailure:
     ) -> None:
         getattr(active_session, method).side_effect = RuntimeError("mitmdump failed (exit code 1): bad flow file")
 
-        result = await _registered_tools()[tool](**arguments)
+        result = await tool_error(_registered_tools()[tool](**arguments))
 
         assert result == "Error: mitmdump failed (exit code 1): bad flow file"
 
@@ -262,7 +263,7 @@ class TestPlaywrightTimeout:
     ) -> None:
         getattr(active_session, method).side_effect = PlaywrightTimeoutError("Timeout 30000ms exceeded.")
 
-        assert await _registered_tools()[tool](**arguments) == expected
+        assert await tool_error(_registered_tools()[tool](**arguments)) == expected
 
 
 class TestKeyboardTools:

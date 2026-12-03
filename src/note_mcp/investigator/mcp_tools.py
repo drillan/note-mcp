@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Annotated
 
+from fastmcp.exceptions import ToolError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 if TYPE_CHECKING:
@@ -25,8 +26,8 @@ async def _active_session() -> CaptureSession:
         The session.
 
     Raises:
-        RuntimeError: If no session is active. The tools return its message as
-            "Error: ...", as for the session's own RuntimeErrors.
+        RuntimeError: If no session is active. The tools raise its message as
+            ToolError("Error: ..."), as for the session's own RuntimeErrors.
     """
     session = await CaptureSessionManager.get_active_session()
     if session is None:
@@ -37,8 +38,9 @@ async def _active_session() -> CaptureSession:
 def register_investigator_tools(mcp: FastMCP) -> None:
     """Register investigator MCP tools with the server.
 
-    Exceptions other than the ones a tool turns into an "Error: ..." message
-    propagate, and fastmcp reports them as a tool error
+    Every failure is a result with isError true. The ones a tool words itself are
+    raised as ToolError("Error: ..."), whose message the client gets as it is;
+    other exceptions propagate, and fastmcp puts its own words before the message
     ("Error calling tool '<name>': <message>").
 
     Args:
@@ -61,7 +63,7 @@ def register_investigator_tools(mcp: FastMCP) -> None:
         try:
             await CaptureSessionManager.get_or_create(domain, port)
         except RuntimeError as e:
-            return f"Error: Failed to start capture session: {e}"
+            raise ToolError(f"Error: Failed to start capture session: {e}") from e
         return f"Capture session started for domain: {domain}, port: {port}"
 
     @mcp.tool()
@@ -96,10 +98,10 @@ def register_investigator_tools(mcp: FastMCP) -> None:
         try:
             session = await _active_session()
             return await session.navigate(url)
-        except PlaywrightTimeoutError:
-            return f"Error: Navigation to {url} timed out."
+        except PlaywrightTimeoutError as e:
+            raise ToolError(f"Error: Navigation to {url} timed out.") from e
         except RuntimeError as e:
-            return f"Error: {e}"
+            raise ToolError(f"Error: {e}") from e
 
     @mcp.tool()
     async def investigator_click(
@@ -113,10 +115,10 @@ def register_investigator_tools(mcp: FastMCP) -> None:
         try:
             session = await _active_session()
             return await session.click(selector)
-        except PlaywrightTimeoutError:
-            return f"Error: Click on '{selector}' timed out."
+        except PlaywrightTimeoutError as e:
+            raise ToolError(f"Error: Click on '{selector}' timed out.") from e
         except RuntimeError as e:
-            return f"Error: {e}"
+            raise ToolError(f"Error: {e}") from e
 
     @mcp.tool()
     async def investigator_type(
@@ -132,10 +134,10 @@ def register_investigator_tools(mcp: FastMCP) -> None:
         try:
             session = await _active_session()
             return await session.type_text(selector, text)
-        except PlaywrightTimeoutError:
-            return f"Error: Typing into '{selector}' timed out."
+        except PlaywrightTimeoutError as e:
+            raise ToolError(f"Error: Typing into '{selector}' timed out.") from e
         except RuntimeError as e:
-            return f"Error: {e}"
+            raise ToolError(f"Error: {e}") from e
 
     # keyboard.press and keyboard.type take no timeout, so no PlaywrightTimeoutError is caught
     # below; an unknown key raises playwright.async_api.Error, which propagates as a tool error
@@ -152,7 +154,7 @@ def register_investigator_tools(mcp: FastMCP) -> None:
             session = await _active_session()
             return await session.press_key(key)
         except RuntimeError as e:
-            return f"Error: {e}"
+            raise ToolError(f"Error: {e}") from e
 
     @mcp.tool()
     async def investigator_type_keys(
@@ -168,7 +170,7 @@ def register_investigator_tools(mcp: FastMCP) -> None:
             session = await _active_session()
             return await session.type_keys(text)
         except RuntimeError as e:
-            return f"Error: {e}"
+            raise ToolError(f"Error: {e}") from e
 
     @mcp.tool()
     async def investigator_screenshot() -> str:
@@ -181,7 +183,7 @@ def register_investigator_tools(mcp: FastMCP) -> None:
             session = await _active_session()
             return await session.screenshot()
         except RuntimeError as e:
-            return f"Error: {e}"
+            raise ToolError(f"Error: {e}") from e
 
     @mcp.tool()
     async def investigator_get_page_content() -> str:
@@ -193,7 +195,7 @@ def register_investigator_tools(mcp: FastMCP) -> None:
             session = await _active_session()
             return await session.get_page_content()
         except RuntimeError as e:
-            return f"Error: {e}"
+            raise ToolError(f"Error: {e}") from e
 
     @mcp.tool()
     async def investigator_get_traffic(
@@ -208,7 +210,7 @@ def register_investigator_tools(mcp: FastMCP) -> None:
             session = await _active_session()
             traffic = session.get_traffic(pattern)
         except RuntimeError as e:
-            return f"Error: {e}"
+            raise ToolError(f"Error: {e}") from e
         return json.dumps(traffic, ensure_ascii=False, indent=2)
 
     @mcp.tool()
@@ -225,7 +227,7 @@ def register_investigator_tools(mcp: FastMCP) -> None:
             session = await _active_session()
             return session.analyze_traffic(pattern, method)
         except RuntimeError as e:
-            return f"Error: {e}"
+            raise ToolError(f"Error: {e}") from e
 
     @mcp.tool()
     async def investigator_export(
@@ -240,6 +242,6 @@ def register_investigator_tools(mcp: FastMCP) -> None:
             session = await _active_session()
             return session.export_traffic(output_path)
         except OSError as e:
-            return f"Error: Failed to write file: {e}"
+            raise ToolError(f"Error: Failed to write file: {e}") from e
         except RuntimeError as e:
-            return f"Error: {e}"
+            raise ToolError(f"Error: {e}") from e

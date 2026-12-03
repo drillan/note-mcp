@@ -14,6 +14,9 @@ Decorator Order:
 
     This ensures session validation happens first, then API errors
     are caught and formatted.
+
+Both report a failure by raising fastmcp's ToolError, whose message the client gets as it is in a
+result with isError true. Returned as a string, a failure would look like a success (Issue #482).
 """
 
 from __future__ import annotations
@@ -23,6 +26,8 @@ import logging
 from collections.abc import Awaitable, Callable
 from functools import wraps
 from typing import TYPE_CHECKING, Concatenate
+
+from fastmcp.exceptions import ToolError
 
 from note_mcp.auth.session import SessionManager
 from note_mcp.models import NoteAPIError
@@ -44,7 +49,7 @@ def require_session[**P](
 
     Loads the session from SessionManager. If the session is valid,
     it is passed as the first argument to the decorated function.
-    If the session is invalid or expired, returns an error message.
+    If the session is missing or expired, the wrapped function raises ToolError.
 
     Usage:
         @require_session
@@ -63,7 +68,7 @@ def require_session[**P](
     async def wrapper(*args: P.args, **kwargs: P.kwargs) -> str:
         session = _session_manager.load()
         if session is None or session.is_expired():
-            return "セッションが無効です。note_loginでログインしてください。"
+            raise ToolError("セッションが無効です。note_loginでログインしてください。")
         return await func(session, *args, **kwargs)
 
     # Remove 'session' parameter from the signature so it's not exposed in MCP schema
@@ -78,10 +83,9 @@ def require_session[**P](
 def handle_api_error[**P](
     func: Callable[P, Awaitable[str]],
 ) -> Callable[P, Awaitable[str]]:
-    """Decorator to catch and format NoteAPIError exceptions.
+    """Decorator to log NoteAPIError exceptions and raise them as ToolError.
 
-    Wraps the function in a try-except block. If NoteAPIError is raised,
-    returns a formatted error message. Other exceptions are propagated.
+    The ToolError has the formatted error message. Other exceptions are propagated.
 
     Usage:
         @handle_api_error
@@ -93,7 +97,7 @@ def handle_api_error[**P](
         func: The async function to wrap.
 
     Returns:
-        Wrapped function that catches NoteAPIError exceptions.
+        Wrapped function that raises ToolError for NoteAPIError exceptions.
     """
 
     @wraps(func)
@@ -108,6 +112,6 @@ def handle_api_error[**P](
                 e.message,
                 exc_info=True,
             )
-            return f"エラー [{e.code.value}]: {e.message}"
+            raise ToolError(f"エラー [{e.code.value}]: {e.message}") from e
 
     return wrapper

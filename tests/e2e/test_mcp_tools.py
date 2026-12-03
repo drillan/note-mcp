@@ -35,6 +35,7 @@ from note_mcp.server import (
 )
 from tests.e2e.helpers import extract_article_key
 from tests.e2e.helpers.titles import E2E_TEST_PREFIX, e2e_title
+from tests.tool_error import tool_error
 
 if TYPE_CHECKING:
     from note_mcp.models import Article, Session
@@ -98,7 +99,7 @@ class TestAuthenticationFlow:
             assert "設定" in result
             assert test_username in result
         finally:
-            # Not note_set_username: it overwrites user_id too, and returns its errors as text
+            # Not note_set_username: it overwrites user_id too
             SessionManager().save(real_session)
 
     async def test_set_username_invalid(
@@ -110,7 +111,7 @@ class TestAuthenticationFlow:
         invalid_username = "invalid@user!name"
 
         # Act
-        result = await note_set_username(invalid_username)
+        result = await tool_error(note_set_username(invalid_username))
 
         # Assert
         # The text for a missing session also contains "無効" (Issue #433)
@@ -161,7 +162,7 @@ class TestArticleCRUD:
         result = await note_list_articles(status="draft")
 
         # Assert
-        # The tool returns errors as text too, so only its two success outputs pass (Issue #428)
+        # Only the tool's two success outputs pass (Issue #428)
         assert result.startswith("記事一覧（") or result == "記事が見つかりませんでした。"
 
     async def test_create_draft(
@@ -318,9 +319,11 @@ class TestImageAndPreview:
     ) -> None:
         """存在しない画像パスでエラーになる."""
         # Act
-        result = await note_upload_eyecatch(
-            file_path="/nonexistent/path/image.png",
-            note_id=draft_article.id,
+        result = await tool_error(
+            note_upload_eyecatch(
+                file_path="/nonexistent/path/image.png",
+                note_id=draft_article.id,
+            )
         )
 
         # Assert

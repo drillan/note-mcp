@@ -18,6 +18,7 @@ from note_mcp.models import (
 )
 from note_mcp.utils.file_parser import LocalImage, ParsedArticle
 from tests.api_patch import patch_api_client
+from tests.tool_error import tool_error
 
 
 class TestNoteListArticles:
@@ -577,7 +578,7 @@ class TestNotePublishArticle:
 
             from note_mcp.server import note_publish_article
 
-            result = await note_publish_article(article_id="123456789", file_path=str(non_existent_file))
+            result = await tool_error(note_publish_article(article_id="123456789", file_path=str(non_existent_file)))
 
             # publish_article should NOT be called
             mock_publish.assert_not_called()
@@ -650,7 +651,7 @@ class TestNotePublishArticle:
 
             from note_mcp.server import note_publish_article
 
-            result = await note_publish_article(article_id="n1234567890ab", title=title, body=body)
+            result = await tool_error(note_publish_article(article_id="n1234567890ab", title=title, body=body))
 
         mock_publish.assert_not_called()
         assert result.startswith("エラー [invalid_input]: ")
@@ -677,7 +678,7 @@ class TestNotePublishArticle:
 
             from note_mcp.server import note_publish_article
 
-            result = await note_publish_article(article_id="123456789", file_path=str(md_file))
+            result = await tool_error(note_publish_article(article_id="123456789", file_path=str(md_file)))
 
             # publish_article should NOT be called
             mock_publish.assert_not_called()
@@ -795,7 +796,7 @@ class TestUniformSessionHandling:
     async def test_no_session_returns_common_message(self, name: str, tmp_path: Path) -> None:
         with patch("note_mcp.decorators._session_manager") as manager:
             manager.load.return_value = None
-            result = await _tool_fn(name)(**_session_tool_kwargs(name, tmp_path))
+            result = await tool_error(_tool_fn(name)(**_session_tool_kwargs(name, tmp_path)))
 
         assert result == _SESSION_INVALID
 
@@ -806,7 +807,7 @@ class TestUniformSessionHandling:
         expired.is_expired.return_value = True
         with patch("note_mcp.decorators._session_manager") as manager:
             manager.load.return_value = expired
-            result = await _tool_fn(name)(**_session_tool_kwargs(name, tmp_path))
+            result = await tool_error(_tool_fn(name)(**_session_tool_kwargs(name, tmp_path)))
 
         assert result == _SESSION_INVALID
 
@@ -817,7 +818,7 @@ class TestUniformSessionHandling:
         error = NoteAPIError(code=ErrorCode.SESSION_CORRUPTED, message="壊れています: /x/session.json")
         with patch("note_mcp.decorators._session_manager") as manager:
             manager.load.side_effect = error
-            result = await _tool_fn(name)(**_session_tool_kwargs(name, tmp_path))
+            result = await tool_error(_tool_fn(name)(**_session_tool_kwargs(name, tmp_path)))
 
         assert result == "エラー [session_corrupted]: 壊れています: /x/session.json"
 
@@ -835,7 +836,7 @@ class TestUniformApiErrorHandling:
         ):
             manager.load.return_value = _valid_session()
             api.side_effect = error
-            result = await _tool_fn(name)(**kwargs)
+            result = await tool_error(_tool_fn(name)(**kwargs))
 
         assert result == "エラー [api_error]: note.com のエラー"
 
@@ -848,7 +849,9 @@ class TestUniformApiErrorHandling:
         ):
             manager.load.return_value = _valid_session()
             api.side_effect = error
-            result = await _tool_fn("note_create_from_file")(**_session_tool_kwargs("note_create_from_file", tmp_path))
+            result = await tool_error(
+                _tool_fn("note_create_from_file")(**_session_tool_kwargs("note_create_from_file", tmp_path))
+            )
 
         assert result == "エラー [api_error]: note.com のエラー"
 
@@ -878,8 +881,9 @@ class TestNoteLoginSavesSession:
             patch("note_mcp.server._session_manager") as manager,
         ):
             login.side_effect = error
-            await _tool_fn("note_login")()
+            result = await tool_error(_tool_fn("note_login")())
 
+        assert result == "エラー [api_error]: ログインに失敗しました"
         manager.save.assert_not_called()
 
 
@@ -891,7 +895,7 @@ class TestSessionlessToolsErrorHandling:
         error = NoteAPIError(code=ErrorCode.SESSION_CORRUPTED, message="壊れています")
         with patch("note_mcp.server.login_with_browser", new_callable=AsyncMock) as login:
             login.side_effect = error
-            result = await _tool_fn("note_login")()
+            result = await tool_error(_tool_fn("note_login")())
 
         assert result == "エラー [session_corrupted]: 壊れています"
 
@@ -901,7 +905,7 @@ class TestSessionlessToolsErrorHandling:
         with patch("note_mcp.server._session_manager") as manager:
             manager.has_session.return_value = True
             manager.load.side_effect = error
-            result = await _tool_fn("note_check_auth")()
+            result = await tool_error(_tool_fn("note_check_auth")())
 
         assert result == "エラー [session_corrupted]: 壊れています"
 
@@ -910,7 +914,7 @@ class TestSessionlessToolsErrorHandling:
         error = NoteAPIError(code=ErrorCode.SESSION_CORRUPTED, message="消せません")
         with patch("note_mcp.server._session_manager") as manager:
             manager.clear.side_effect = error
-            result = await _tool_fn("note_logout")()
+            result = await tool_error(_tool_fn("note_logout")())
 
         assert result == "エラー [session_corrupted]: 消せません"
 
@@ -1118,7 +1122,7 @@ class TestCreateFromFileFailureAfterDraft:
             manager.load.return_value = _valid_session()
             create.return_value = _article_with_failed_embeds([])
             upload.side_effect = [_UPLOADED_BODY_IMAGE, httpx2.ConnectTimeout("timed out")]
-            result = await _tool_fn("note_create_from_file")(file_path=str(md))
+            result = await tool_error(_tool_fn("note_create_from_file")(file_path=str(md)))
 
         assert result.startswith("エラー [api_error]: ConnectTimeout: timed out")
         assert "本文の画像（./next.png）のアップロードに失敗しました" in result
@@ -1140,7 +1144,7 @@ class TestCreateFromFileFailureAfterDraft:
             create.return_value = _article_with_failed_embeds([])
             upload.return_value = _UPLOADED_BODY_IMAGE
             update.side_effect = NoteAPIError(code=ErrorCode.RATE_LIMITED, message="Too many requests")
-            result = await _tool_fn("note_create_from_file")(file_path=str(md))
+            result = await tool_error(_tool_fn("note_create_from_file")(file_path=str(md)))
 
         assert result.startswith("エラー [rate_limited]: Too many requests")
         assert "画像の URL を入れた本文の保存に失敗しました" in result
@@ -1160,7 +1164,7 @@ class TestCreateFromFileFailureAfterDraft:
             create.return_value = _article_with_failed_embeds([])
             upload.return_value = _UPLOADED_BODY_IMAGE
             update.side_effect = httpx2.ConnectTimeout("timed out")
-            result = await _tool_fn("note_create_from_file")(file_path=str(md))
+            result = await tool_error(_tool_fn("note_create_from_file")(file_path=str(md)))
 
         assert result.startswith("エラー [api_error]: ConnectTimeout: timed out")
         assert "画像の URL を入れた本文の保存に失敗しました" in result
@@ -1181,7 +1185,7 @@ class TestCreateFromFileFailureAfterDraft:
             upload.return_value = _UPLOADED_BODY_IMAGE
             update.return_value = _article_with_failed_embeds([])
             eyecatch.side_effect = httpx2.ConnectTimeout("timed out")
-            result = await _tool_fn("note_create_from_file")(file_path=str(md))
+            result = await tool_error(_tool_fn("note_create_from_file")(file_path=str(md)))
 
         assert result.startswith("エラー [api_error]: ConnectTimeout: timed out")
         assert "アイキャッチ画像（ok.png）のアップロードに失敗しました" in result
@@ -1210,7 +1214,7 @@ class TestDraftToolsRejectTags:
             patch(f"note_mcp.server.{api_name}", new_callable=AsyncMock) as api,
         ):
             manager.load.return_value = _valid_session()
-            result = await _tool_fn(name)(**kwargs, tags=["a"])
+            result = await tool_error(_tool_fn(name)(**kwargs, tags=["a"]))
 
         api.assert_not_called()
         assert result.startswith("エラー [invalid_input]: ")
@@ -1304,7 +1308,7 @@ class TestCreateFromFileReading:
             patch("note_mcp.server.create_draft", new_callable=AsyncMock) as create,
         ):
             manager.load.return_value = _valid_session()
-            result = await _tool_fn("note_create_from_file")(file_path=str(md))
+            result = await tool_error(_tool_fn("note_create_from_file")(file_path=str(md)))
 
         assert result.startswith("ファイル解析エラー: 先頭のフロントマターを YAML として読めません")
         create.assert_not_called()
@@ -1367,7 +1371,7 @@ class TestDeleteAllDraftsInterrupted:
         ):
             manager.load.return_value = _valid_session()
             client_cls.return_value = client
-            result = await _tool_fn("note_delete_all_drafts")(confirm=True)
+            result = await tool_error(_tool_fn("note_delete_all_drafts")(confirm=True))
 
         assert result == (
             "エラー [api_error]: ReadTimeout: timed out。"
@@ -1394,7 +1398,7 @@ class TestCreateDraftTransferFailure:
         ):
             manager.load.return_value = _valid_session()
             client_cls.return_value = client
-            result = await _tool_fn("note_create_draft")(title="題", body="本文")
+            result = await tool_error(_tool_fn("note_create_draft")(title="題", body="本文"))
 
         assert result == (
             "エラー [api_error]: ReadTimeout: timed out。"

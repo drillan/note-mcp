@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 import pytest
 from bs4 import BeautifulSoup
+from fastmcp.exceptions import ToolError
 
 from note_mcp.server import note_create_from_file, note_get_article
 from tests.e2e.helpers import (
@@ -29,6 +30,7 @@ from tests.e2e.helpers import (
     preview_page_context,
 )
 from tests.e2e.helpers.titles import e2e_title
+from tests.tool_error import tool_error
 
 if TYPE_CHECKING:
     from note_mcp.models import Session
@@ -578,21 +580,23 @@ class TestCreateFromFileErrors:
         self,
         real_session: Session,
     ) -> None:
-        """存在しないファイルでエラーメッセージが返される。"""
+        """存在しないファイルはエラーになる。"""
         # Act
-        result = await note_create_from_file(
-            file_path="/nonexistent/path/article.md",
+        result = await tool_error(
+            note_create_from_file(
+                file_path="/nonexistent/path/article.md",
+            )
         )
 
         # Assert
-        assert "ファイルが見つかりません" in result
+        assert result == "ファイルが見つかりません: /nonexistent/path/article.md"
 
     async def test_file_without_title(
         self,
         real_session: Session,
         tmp_path: Path,
     ) -> None:
-        """タイトルなしファイルでエラーメッセージが返される。"""
+        """タイトルなしファイルはエラーになる。"""
         # Arrange: Create file without title
         content = """Just some body content without any title.
 
@@ -601,18 +605,17 @@ No headings here at all.
         md_file = tmp_path / "no_title.md"
         md_file.write_text(content, encoding="utf-8")
 
-        # Act
-        result = await note_create_from_file(
-            file_path=str(md_file),
-        )
-
+        # Not tool_error: the result of a wrongly accepted file is needed to delete its draft
         try:
-            # Assert: the success output also contains "タイトル" (Issue #396)
-            assert result.startswith("ファイル解析エラー: タイトルが見つかりません")
-        finally:
-            # A draft exists only when the tool wrongly accepted the file
-            if "下書きを作成しました" in result:
-                await delete_draft_with_retry(real_session, extract_article_key(result))
+            result = await note_create_from_file(
+                file_path=str(md_file),
+            )
+        except ToolError as e:
+            # Assert
+            assert str(e) == f"ファイル解析エラー: タイトルが見つかりません: {md_file}"
+        else:
+            await delete_draft_with_retry(real_session, extract_article_key(result))
+            pytest.fail(f"The file without a title was accepted: {result}")
 
     async def test_missing_local_image(
         self,
@@ -661,7 +664,7 @@ class TestCreateFromFileNotAuthenticated:
         self,
         tmp_path: Path,
     ) -> None:
-        """未認証状態でログイン要求メッセージが返される。"""
+        """未認証状態はログインを求めるエラーになる。"""
         from note_mcp.auth.session import SessionManager
 
         # Arrange: Clear session
@@ -679,8 +682,10 @@ Body content.
             md_file.write_text(content, encoding="utf-8")
 
             # Act
-            result = await note_create_from_file(
-                file_path=str(md_file),
+            result = await tool_error(
+                note_create_from_file(
+                    file_path=str(md_file),
+                )
             )
 
             # Assert

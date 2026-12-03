@@ -13,6 +13,7 @@ from note_mcp.api.client import DEFAULT_TIMEOUT
 from note_mcp.api.preview import get_preview_access_token, get_preview_html
 from note_mcp.models import ErrorCode, NoteAPIError, Session
 from tests.api_patch import patch_api_client
+from tests.tool_error import tool_error
 
 
 @pytest.fixture
@@ -721,7 +722,7 @@ class TestNoteGetPreviewHtmlTool:
         from note_mcp.server import note_get_preview_html
 
         with patch("note_mcp.decorators._session_manager.load", return_value=None):
-            result = await note_get_preview_html("n1234567890ab")
+            result = await tool_error(note_get_preview_html("n1234567890ab"))
             assert "ログイン" in result
 
     @pytest.mark.asyncio
@@ -741,7 +742,7 @@ class TestNoteGetPreviewHtmlTool:
             "note_mcp.decorators._session_manager.load",
             return_value=expired_session,
         ):
-            result = await note_get_preview_html("n1234567890ab")
+            result = await tool_error(note_get_preview_html("n1234567890ab"))
             assert "ログイン" in result or "セッション" in result
 
     @pytest.mark.asyncio
@@ -765,7 +766,7 @@ class TestNoteGetPreviewHtmlTool:
                 side_effect=api_error,
             ),
         ):
-            result = await note_get_preview_html("n1234567890ab")
+            result = await tool_error(note_get_preview_html("n1234567890ab"))
             assert "エラー" in result
 
 

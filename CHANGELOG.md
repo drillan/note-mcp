@@ -14,6 +14,7 @@ note-mcp の利用者に影響する変更を記録します。書き方とバ�
 
 #### MCP のツール
 
+- ツールの失敗は、文言を変えずに `isError: true` の結果になります。以前は、未ログイン、`エラー [コード]: …`、引数の誤り、Investigator の `Error: …` などを通常の結果として返していました。fastmcp の `Client.call_tool` は、既定ではこれを `ToolError` として送出します。`note_check_auth` の「未認証です」などの確認の結果と、一部だけ失敗した結果（登録できなかった埋め込み、アップロードできなかった画像、`note_delete_all_drafts` の一部の失敗）は、通常の結果のままです。`note_delete_all_drafts` は、失敗があって 1 件も削除できなかったときに `isError: true` になります。(#482)
 - `note_create_draft` と `note_update_article` は、空でない `tags` を渡すとエラー（`invalid_input`）を返します。note.com が下書きにタグを保存しないためで、タグは `note_publish_article` の `tags` で付けてください。(#324)
 - `note_create_from_file` は、フロントマターのタグを下書きに送りません。公開するときに `note_publish_article` へ `article_id` と `file_path` を渡すと付きます。(#324)
 - `note_upload_body_image` の引数 `note_id` をなくしました。渡すとエラーになります。(#384)
@@ -40,7 +41,6 @@ note-mcp の利用者に影響する変更を記録します。書き方とバ�
 - 文字揃えの記法の中に URL だけを書いた行は、埋め込みではなく、文字揃えの付いた URL の文字になります。(#475)
 - SoundCloud の検索（`/search/…`）の URL は、`soundcloud` では登録できないため記事カードになります。(#475)
 - `note_get_article` は、幅が 620 未満か、幅の指定がない画像を、1 行の HTML の `<figure>` で返します。保存し直しても画像が拡大されないようにするためです。(#475)
-
 - URL だけの行は、専用の埋め込みがない URL でも記事カードになります。文字のリンクにするときは `<URL>` と書いてください。(#262)
 - CodePen、Docswell、Vimeo、ニコニコ動画、SoundCloud、Spotify、Apple Podcasts、Bluesky の URL だけの行は、専用の埋め込みになります。既存の記事の記事カードも、本文を取得して保存し直すと専用の埋め込みに変わります。(#218)
 - 段落の中の改行は、保存した記事でも改行（`<br>`）になります。以前は前後の行がつながっていました。(#335)
@@ -72,6 +72,7 @@ note-mcp の利用者に影響する変更を記録します。書き方とバ�
 
 #### Python のコードから使う場合
 
+- `note_mcp.server` のツールの関数を直接呼ぶと、失敗は文字列の戻り値ではなく `fastmcp.exceptions.ToolError` の送出になります。文言は `str(例外)` で得られます。(#482)
 - `from note_mcp import mcp` はできなくなりました。`from note_mcp.server import mcp` を使ってください。(#416)
 - `note_mcp.utils` から関数 `markdown_to_html` と `html_to_markdown` を読み込めなくなりました。`from note_mcp.utils.markdown_to_html import markdown_to_html` のように、サブモジュールから読み込んでください。(#451)
 - `note_mcp.api.articles` の関数を分けました。`list_articles` は `api.listing`、`publish_article` は `api.publishing`、`delete_draft` と `delete_all_drafts` は `api.deletion`、`get_preview_access_token` と `build_preview_url` は `api.preview` にあります。(#284)
@@ -189,6 +190,7 @@ note-mcp の利用者に影響する変更を記録します。書き方とバ�
 - キャプチャの開始や停止に失敗した後、次の開始が成功したように見える問題を直しました。起動できなかった mitmdump の終了コードとエラー出力も表示します。(#355, #358)
 - 停止が時間切れになると、mitmdump がポートを使ったまま残る問題を直しました。CLI の `capture` は、SIGTERM でもブラウザと mitmdump を終了させ、終了コード 143 で終わります（Windows を除く）。(#477)
 - キャプチャの開始と停止の間、MCP サーバーのほかの処理が止まる問題を直しました。(#477)
+- キャプチャの開始が Playwright の起動中に取り消されると、起動したプロセスが残る問題を直しました。30 秒で起動しなければ失敗にします。(#482)
 - CLI の `export` が、読めない文字コードの本文が 1 件でもあると何も書かずに止まる問題を直しました。(#477)
 
 ### セキュリティ

@@ -68,7 +68,7 @@ async def test_insert_attachment_survives_saving_the_markdown_back(real_session:
         body = (await get_article(real_session, article_key)).body
         assert line.group() in body
         updated = await note_update_article(article_id=article_key, title=title, body=body)
-        assert not updated.startswith("エラー"), updated
+        assert updated.startswith("記事を更新しました。"), updated
 
         assert _attachment_keys(await get_article_html(article_key)) == keys
         assert (await get_article(real_session, article_key)).body == body

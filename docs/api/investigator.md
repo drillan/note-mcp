@@ -117,7 +117,7 @@ Error: Failed to start capture session: APP_DATA_DIR が設定されていませ
 Error: Failed to start capture session: investigator はキーリングのセッションを読みません（本番のアカウントのセッションとの取り違えを防ぐため）。ファイルのセッションの置き場所を指定してください。未設定: USE_FILE_SESSION。例: USE_FILE_SESSION=1 NOTE_MCP_DATA_DIR=<開発用のデータディレクトリ>
 ```
 
-プロキシやブラウザの起動、保存済みのセッションの復元が途中で失敗したときは、それまでに起動したプロキシとブラウザを終了してからエラーを返します。復元の失敗には、セッションのファイルを読めない、保存済みのセッションが壊れている、ブラウザに Cookie を設定できない、があります。失敗したセッションは残らないので、次の `investigator_start_capture` で新しく開始できます。エラーの形は例外の種類で変わり、`RuntimeError`（プロキシがポートで接続を受け付けない、など）は `Error: Failed to start capture session: <内容>`、それ以外はツールのエラー `Error calling tool 'investigator_start_capture': <内容>` です（[エラーレスポンス](#エラーレスポンス)）。保存済みのセッションが壊れているときは、`note_logout` で削除してから `note_login` でログインし直してください（`note_login` だけでは同じエラーで止まります）。
+プロキシやブラウザの起動、保存済みのセッションの復元が途中で失敗したときは、それまでに起動したプロキシとブラウザを終了してからエラーを返します。復元の失敗には、セッションのファイルを読めない、保存済みのセッションが壊れている、ブラウザに Cookie を設定できない、があります。失敗したセッションは残らないので、次の `investigator_start_capture` で新しく開始できます。エラーの形は例外の種類で変わり、`RuntimeError`（プロキシがポートで接続を受け付けない、など）は `Error: Failed to start capture session: <内容>`、それ以外は `Error calling tool 'investigator_start_capture': <内容>` です（[エラーレスポンス](#エラーレスポンス)）。Playwright が 30 秒以内に起動しないときは後者の形（`Playwright did not start within 30.0 seconds`）です。Playwright の起動中に呼び出しが取り消されたときは、起動を待ってから閉じ、取り消しを伝えます。保存済みのセッションが壊れているときは、`note_logout` で削除してから `note_login` でログインし直してください（`note_login` だけでは同じエラーで止まります）。
 
 既にキャプチャのセッションがあるときは、次のようになります。
 
@@ -533,6 +533,8 @@ Exported 42 requests to /tmp/capture.json
 
 ## エラーレスポンス
 
+ツールの失敗は、どれも `isError: true` の結果になります。`Error: ...` の文言も通常の結果ではありません。キャプチャのセッションが無いときの `investigator_get_status`（`active` が `false`）と、一致するリクエストが無いときの `investigator_analyze`・`investigator_get_traffic` は、通常の結果です。fastmcp のクライアントと、ツールの関数を Python から直接呼ぶ場合の扱いは、[MCPツールリファレンス](reference.md)の「エラーレスポンス」と同じです。
+
 セッションが開始されていない場合：
 
 ```
@@ -545,7 +547,7 @@ Playwright の操作がタイムアウトした場合（`investigator_navigate`�
 Error: Navigation to https://... timed out.
 ```
 
-ツールが `Error: ...` の文言にしない失敗（Playwright の操作の失敗、キーリングの失敗など）は、MCP のツールのエラー（`isError` の結果）になります。文言は fastmcp が組み立てます：
+ツールが `Error: ...` の文言にしない失敗（Playwright の操作の失敗など）は、fastmcp が文言を組み立てます：
 
 ```
 Error calling tool 'investigator_navigate': <内容>

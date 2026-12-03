@@ -319,6 +319,8 @@ Claude Code に登録するときは、MCP の設定（例 `.mcp.json`）に std
 }
 ```
 
+ツールの失敗（`Error: ...` の文言を含む）は、`isError: true` の結果になります。セッションが無いときの `investigator_get_status` と、一致するリクエストが無いときの `investigator_analyze`・`investigator_get_traffic` は、通常の結果です。
+
 ### キャプチャ制御ツール
 
 #### investigator_start_capture
@@ -334,7 +336,7 @@ investigator_start_capture(domain: str, port: int = 8080) -> str
 | domain | str | - | キャプチャ対象ドメイン（例: "api.note.com"） |
 | port | int | 8080 | プロキシポート |
 
-**戻り値**: セッション開始の成功/失敗メッセージ。同じ domain と port で動いているセッションがあれば、それを使います。domain か port が違うとき、またはブラウザか mitmdump が終わっているときはエラーを返すので、`investigator_stop_capture` で止めてから開始します
+**戻り値**: セッション開始のメッセージ。同じ domain と port で動いているセッションがあれば、それを使います。domain か port が違うとき、またはブラウザか mitmdump が終わっているときはエラーを返すので、`investigator_stop_capture` で止めてから開始します
 
 #### investigator_stop_capture
 
@@ -344,7 +346,7 @@ investigator_start_capture(domain: str, port: int = 8080) -> str
 investigator_stop_capture() -> str
 ```
 
-**戻り値**: セッション終了の成功/失敗メッセージ
+**戻り値**: セッション終了のメッセージ
 
 #### investigator_get_status
 
