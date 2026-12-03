@@ -37,7 +37,7 @@ pytestmark = [
     pytest.mark.asyncio,
 ]
 
-# From the "Test URLs" table in CLAUDE.md
+# From the table in .claude/rules/test-urls.md
 YOUTUBE_URL = "https://www.youtube.com/watch?v=NMHcEDcympM"
 X_URL = "https://x.com/patraqushe/status/1326880858007990275"
 NOTE_URL = "https://note.com/drillan/n/n7379c02632c9"

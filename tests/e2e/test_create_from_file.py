@@ -42,7 +42,7 @@ pytestmark = [
 ]
 
 
-# From the "Test URLs" table in CLAUDE.md
+# From the table in .claude/rules/test-urls.md
 PYTHON_URL = "https://www.python.org/"
 
 
