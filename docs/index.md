@@ -8,10 +8,13 @@ note-mcpは、AIアシスタント（Claude Code、Claude Desktop等）からnot
 
 ### 主な機能
 
-- 記事の作成・更新・公開
+- 記事の作成・取得・更新・公開・一覧取得
+- 下書きの削除
 - 画像のアップロード・挿入
+- ファイルの添付
+- プレビューの表示・HTMLの取得
 - セキュアな認証管理
-- 数式・目次記法のサポート
+- 数式・目次・埋め込み・テキスト配置の記法のサポート
 - API調査ツール（Investigatorモード）
 
 ## ドキュメント
@@ -67,20 +70,19 @@ development/contributing
 uv pip install git+https://github.com/drillan/note-mcp.git
 
 # Playwrightブラウザのインストール
-playwright install chromium
+uv run playwright install chromium
 ```
 
 ### MCPクライアントの設定
 
-MCPクライアントの設定ファイルに追加します。`cwd` には note-mcp をインストールしたプロジェクトのディレクトリ（開発用インストールではクローンしたリポジトリ）を指定します：
+MCPクライアントの設定ファイルに追加します。`--directory` には note-mcp をインストールしたプロジェクトのディレクトリ（開発用インストールではクローンしたリポジトリ）を絶対パスで指定します：
 
 ```json
 {
   "mcpServers": {
     "note-mcp": {
       "command": "uv",
-      "args": ["run", "python", "-m", "note_mcp"],
-      "cwd": "/path/to/your-project"
+      "args": ["--directory", "/path/to/your-project", "run", "python", "-m", "note_mcp"]
     }
   }
 }

@@ -6,35 +6,48 @@ note-mcpの内部アーキテクチャと主要コンポーネントについて
 
 ```
 src/note_mcp/
-├── server.py          # MCPサーバーエントリーポイント
+├── __main__.py        # 起動（stdio・HTTP）と信号の処理
+├── server.py          # MCPサーバーとツールの定義
 ├── decorators.py      # セッションの確認と、失敗の ToolError への変換
 ├── models.py          # データモデル定義
-├── api/               # note.com API通信
+├── api/               # note.com API通信（各モジュールの担当は「api/ の構成」）
 │   ├── client.py      # HTTPクライアント
+│   ├── responses.py   # 応答のモデルと検証
+│   ├── note_ids.py    # 記事キーと数字の ID
 │   ├── articles.py    # 記事操作
+│   ├── publishing.py  # 公開
+│   ├── listing.py     # 記事の一覧
+│   ├── deletion.py    # 下書きの削除
+│   ├── preview.py     # プレビュー用のトークンと HTML
 │   ├── attachments.py # ファイルの添付
+│   ├── embeds.py      # 埋め込み
 │   └── images.py      # 画像操作
 ├── auth/              # 認証・セッション管理
 │   ├── session.py     # セッションマネージャー
 │   ├── browser.py     # ブラウザログイン
 │   └── file_session.py # ファイルベースセッション
 ├── browser/           # ブラウザ操作（ログイン・プレビュー用）
+│   ├── config.py      # headless の設定
 │   ├── manager.py     # ブラウザライフサイクル管理
 │   └── preview.py     # プレビュー表示
 ├── utils/             # ユーティリティ
+│   ├── cjk_emphasis.py # 日本語などの文字の隣の太字・打ち消し線の判定
 │   ├── cleanup.py     # 複数のリソースを閉じる（1 つの失敗で残りを開いたままにしない）
 │   ├── file_parser.py # Markdownファイル解析（フロントマター・ローカル画像）
 │   ├── html_to_markdown.py # HTML→Markdown変換
 │   ├── inline_markdown.py # 段落などの中身のHTML→Markdown変換（記号のエスケープ）
-│   ├── markdown.py    # Markdown共通処理
+│   ├── markdown.py    # 互換用の再公開（新しいコードは markdown_to_html・html_to_markdown を直接 import する）
 │   ├── markdown_to_html.py # Markdown→HTML変換
 │   ├── private_file.py # 権限 600 のファイルへの置き換え（セッション・キャプチャ・export の JSON）
+│   ├── table_of_contents.py # 本文に目次の要素があるかの判定
 │   ├── urls.py        # エラーとログに出す URL からクエリとフラグメントを除く
 │   └── whitespace.py  # 変換で落としてよい空白の定義（半角の空白・タブ・改行だけ）
 └── investigator/      # API調査ツール
     ├── __main__.py    # CLIエントリーポイント
     ├── cli.py         # CLIコマンド定義
     ├── core.py        # キャプチャセッション
+    ├── filters.py     # mitmproxy のフィルター式
+    ├── flow_file.py   # キャプチャのファイルの読み取り
     └── mcp_tools.py   # MCPツール定義
 ```
 
@@ -63,10 +76,10 @@ async def note_login(timeout: int = 300) -> str:
 
 ```
 SessionManager
-├── save_session()     # Cookieを保存
-├── load_session()     # Cookieを読み込み
-├── clear_session()    # セッション削除
-└── is_authenticated() # 認証状態確認
+├── save()             # セッションを保存
+├── load()             # セッションを読み込み（無ければ None）
+├── clear()            # セッション削除
+└── has_session()      # 保存済みのセッションがあるか
 ```
 
 `USE_FILE_SESSION=1`のときはファイルベースストレージを使用します。開発用アカウントのe2e（`scripts/run_e2e_dev.sh`）とInvestigatorモードが使い、キーリング（本番のセッションがあることがある）を読みません。セッションファイルの保存先は`NOTE_MCP_DATA_DIR`で、未設定か空なら`~/.note-mcp`です（Investigatorモードは空を受け付けません）。
@@ -76,10 +89,11 @@ SessionManager
 httpx2を使用した非同期HTTPクライアントでnote.com APIと通信します。
 
 ```python
-class NoteClient:
-    async def get(self, path: str) -> dict
-    async def post(self, path: str, data: dict) -> dict
-    async def put(self, path: str, data: dict) -> dict
+class NoteAPIClient:
+    async def get(self, path, params=None) -> dict[str, Any]
+    async def post(self, path, json=None, data=None, files=None) -> dict[str, Any]
+    async def put(self, path, json=None) -> dict[str, Any]
+    async def delete(self, path) -> dict[str, Any]
 ```
 
 #### `api/` の構成
@@ -212,9 +226,9 @@ API経由で記事に保存
 Markdown記法 `[text](url)` はAPI経由でHTMLリンクに変換されます。
 
 ```
-Markdown入力: [テキスト](https://example.com)
+Markdown入力: [テキスト](https://www.python.org/)
     ↓
-HTML変換: <a href="https://example.com">テキスト</a>
+HTML変換: <a href="https://www.python.org/">テキスト</a>
     ↓
 API経由で記事に保存
 ```
@@ -248,7 +262,7 @@ mitmproxyでHTTPトラフィックをキャプチャし、Playwrightでブラウ
     ↓
 markdown_to_html() で変換
     ↓
-note.com API または ブラウザ自動化
+note.com API
     ↓
 note.com サーバー
 ```
@@ -279,6 +293,8 @@ keyring に保存
 | httpx2 | 非同期HTTPクライアント |
 | markdown-it-py | Markdown解析 |
 | pydantic | データモデル |
+| pyyaml | フロントマターの解析 |
+| regex | 正規表現（標準の `re` に無い機能） |
 | mitmproxy | HTTPトラフィックキャプチャ（dev） |
 | typer | Investigator の CLI（dev） |
 

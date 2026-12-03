@@ -96,7 +96,7 @@ https://www.youtube.com/watch?v=NMHcEDcympM
 
 行の全体が `http://` か `https://` で始まるASCII文字のURLのときだけ、埋め込みになります。次の行は埋め込みになりません。
 
-- URLの後に文が続く行（`https://example.com/を参照`、`https://example.com/ を参照`）
+- URLの後に文が続く行（`https://www.python.org/を参照`、`https://www.python.org/ を参照`）
 - 日本語などASCII以外の文字を含むURLの行。埋め込みにするには、`%E6%97%A5` のようにパーセントエンコードして書いてください
 - `<`・`>`・バッククォートや、リンクの記法（`](`）を含む行
 
@@ -107,7 +107,7 @@ https://www.youtube.com/watch?v=NMHcEDcympM
 埋め込みではなくリンクにしたいときは、URLを `<` と `>` で囲みます。
 
 ```markdown
-<https://example.com/>
+<https://www.python.org/>
 ```
 
 文字を付けたいときは、リンクの記法を使います。
@@ -222,7 +222,7 @@ $GOOG
 
 以下の動画がわかりやすいです。
 
-https://www.youtube.com/watch?v=example
+https://www.youtube.com/watch?v=NMHcEDcympM
 
 ## まとめ
 

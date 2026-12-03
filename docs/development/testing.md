@@ -29,7 +29,7 @@ uv run pytest
 uv run pytest -v
 
 # 特定のテストを実行
-uv run pytest tests/unit/test_markdown.py::test_heading -v
+uv run pytest tests/unit/test_toc_markdown.py::TestTocLineDetection::test_toc_at_start -v
 ```
 
 ### マーカーによるフィルタリング
@@ -243,6 +243,8 @@ Markdown変換テストは以下の要素を検証します：
 | 引用 | `> text` | `<blockquote>`要素として変換される |
 | 箇条書き | `- text` | `<ul><li>`要素として変換される |
 | 番号付き | `1. text` | `<ol><li>`要素として変換される |
+| 区切り線 | `---` | `<hr>`要素として変換される |
+| リンク | `[text](URL)` | `<a href="URL">`要素として変換される |
 
 ### ネイティブHTML検証テスト
 
@@ -294,12 +296,14 @@ result = await with_retry(lambda: update_article(session, article_id, data))
 | `httpx2.TimeoutException` | HTTPタイムアウト |
 | `httpx2.NetworkError` | ネットワーク接続エラー |
 | `PlaywrightError`（タイムアウト系） | ブラウザ操作のタイムアウト |
+| `NoteAPIError`（`rate_limited`） | note.com のリクエスト数の制限（HTTP 429） |
+| `NoteAPIError`（HTTP 403 で、応答の本文に `Access denied` がある） | 一時的なアクセス拒否 |
 
 ### いつ使うべきか
 
 **使うべき場面**：
 - API呼び出し（`create_draft`, `update_article`など）
-- ブラウザでの画像アップロード
+- 画像のアップロード
 - プレビューページの取得
 
 **使わなくてよい場面**：
@@ -312,11 +316,11 @@ result = await with_retry(lambda: update_article(session, article_id, data))
 リトライが発生すると、ログに記録されます：
 
 ```
-WARNING - Attempt 1 failed: TimeoutError. Retrying in 1.0s...
-WARNING - Attempt 2 failed: TimeoutError. Retrying in 2.0s...
+Attempt 1/3 failed: TimeoutError: timed out. Retrying in 1.0s...
+Attempt 2/3 failed: TimeoutError: timed out. Retrying in 2.0s...
 ```
 
-これにより、CI/CDログでフレイキーテストの原因を追跡できます。
+これにより、実行のログでフレイキーテストの原因を追跡できます。
 
 ## MCPツールテスト
 
@@ -454,7 +458,7 @@ assert inline_result.success, f"Inline math validation failed: {inline_result.me
 
 ### 数式検証（KaTeX）
 
-note.comはKaTeXを使用して数式をレンダリングします。`validate_math()`メソッドは`.katex`クラス要素の存在を確認します：
+note.comはKaTeXを使用して数式をレンダリングします。`validate_math()`メソッドは`.katex`クラス要素（無ければ`nwc-formula`要素）の存在を確認します：
 
 | パラメータ | 型 | デフォルト | 説明 |
 |-----------|-----|-----------|------|
@@ -521,7 +525,7 @@ scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v -k 'test_cre
 
 **症状**:
 ```
-Expected element not found: h2#heading-text
+No element found matching: <h2> containing '見出し'
 ```
 
 **解決方法**:
@@ -585,8 +589,8 @@ scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v -k test_inse
 ## カバレッジ
 
 ```bash
-# カバレッジレポート生成
-uv run pytest --cov=src/note_mcp --cov-report=html
+# カバレッジレポート生成（pytest-cov は依存に無いので、--with で一時的に加える）
+uv run --with pytest-cov pytest --cov=src/note_mcp --cov-report=html
 
 # レポートを表示
 open htmlcov/index.html

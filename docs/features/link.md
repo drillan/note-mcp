@@ -14,15 +14,15 @@ note-mcpはMarkdownをHTMLに変換し、API経由で記事に保存します。
 記事本文にリンクを含むMarkdownを記述します。
 
 ```markdown
-詳細は[公式ドキュメント](https://example.com/docs)を参照してください。
+詳細は[公式サイト](https://www.python.org/)を参照してください。
 ```
 
 ### 技術的な動作
 
 ```
-Markdown入力: [公式ドキュメント](https://example.com/docs)
+Markdown入力: [公式サイト](https://www.python.org/)
     ↓
-HTML変換: <a href="https://example.com/docs">公式ドキュメント</a>
+HTML変換: <a href="https://www.python.org/">公式サイト</a>
     ↓
 API経由で記事に保存
 ```

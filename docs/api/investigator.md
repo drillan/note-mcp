@@ -75,14 +75,14 @@ export NOTE_MCP_INVESTIGATOR_NO_SANDBOX=1
 キャプチャセッションを開始します。
 
 ```
-api.note.comドメインのトラフィックキャプチャを開始してください
+note.comドメインのトラフィックキャプチャを開始してください
 ```
 
 **パラメータ**
 
 | 名前 | 型 | 必須 | デフォルト | 説明 |
 |------|-----|------|------------|------|
-| `domain` | str | はい | - | キャプチャ対象ドメイン（例: api.note.com） |
+| `domain` | str | はい | - | キャプチャ対象ドメイン（例: note.com）。note.com の API は `https://note.com/api/…` なので、`api.note.com` では記録されない |
 | `port` | int | いいえ | 8080 | プロキシポート |
 
 **動作**
@@ -102,7 +102,7 @@ api.note.comドメインのトラフィックキャプチャを開始してく�
 **戻り値**
 
 ```
-Capture session started for domain: api.note.com, port: 8080
+Capture session started for domain: note.com, port: 8080
 ```
 
 `APP_DATA_DIR` が未設定または空のときは、ブラウザもプロキシも起動せずに次のエラーを返します。
@@ -195,7 +195,7 @@ Capture session stopped
 ```json
 {
   "active": true,
-  "domain": "api.note.com",
+  "domain": "note.com",
   "output_file": "/path/to/captures/capture_1796215476.flow",
   "proxy_running": true
 }
@@ -503,7 +503,7 @@ Exported 42 requests to /tmp/capture.json
 
 2. セッション開始：
    ```
-   api.note.comのキャプチャを開始してください
+   note.comのキャプチャを開始してください
    ```
 
 3. 対象ページに移動：
