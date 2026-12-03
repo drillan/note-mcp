@@ -17,6 +17,7 @@ import anyio.lowlevel
 import httpx2
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
+from note_mcp.api.client import DEFAULT_TIMEOUT
 from note_mcp.api.responses import (
     CurrentUser,
     CurrentUserResponse,
@@ -129,7 +130,7 @@ async def get_current_user(cookies: dict[str, str], xsrf_token: str | None = Non
     if xsrf_token:
         headers["X-XSRF-TOKEN"] = xsrf_token
 
-    async with httpx2.AsyncClient() as client:
+    async with httpx2.AsyncClient(timeout=httpx2.Timeout(DEFAULT_TIMEOUT)) as client:
         response = await client.get(NOTE_CURRENT_USER_URL, headers=headers)
 
     try:
@@ -161,11 +162,11 @@ async def get_current_user(cookies: dict[str, str], xsrf_token: str | None = Non
     return parse_response(CurrentUserResponse, body, _OP_CURRENT_USER).data
 
 
-async def _read_user(cookies: dict[str, str]) -> CurrentUser:
-    """Get the user the extracted browser cookies belong to.
+async def read_user(cookies: dict[str, str]) -> CurrentUser:
+    """Get the user the cookies of a session belong to.
 
     Args:
-        cookies: Cookies from extract_session_cookies
+        cookies: Cookies from extract_session_cookies, or those of a saved session
 
     Returns:
         The logged-in user
@@ -218,7 +219,7 @@ async def _is_logged_in(page: Page) -> bool:
         logger.info("The browser has no session cookie")
         return False
     try:
-        await _read_user(extract_session_cookies(browser_cookies))
+        await read_user(extract_session_cookies(browser_cookies))
     except NoteAPIError as e:
         if e.code != ErrorCode.NOT_AUTHENTICATED:
             raise
@@ -532,7 +533,7 @@ async def _login_in_new_browser(
 
     # Article 6: a single source for the user; a failure stops the login.
     # Asked again after _is_logged_in, because the account settings page may have changed the cookies
-    user = await _read_user(cookies)
+    user = await read_user(cookies)
     user_id = str(user.id)
     username = user.urlname
     logger.info(f"User info from API: {username} (ID: {user_id})")

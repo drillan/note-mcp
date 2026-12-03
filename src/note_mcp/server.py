@@ -10,6 +10,7 @@ import os
 from collections.abc import AsyncIterator
 from typing import Annotated, Any
 
+import httpx2
 from fastmcp import FastMCP
 from fastmcp.server.lifespan import lifespan
 
@@ -22,7 +23,7 @@ from note_mcp.api.images import insert_image_via_api, upload_body_image, upload_
 from note_mcp.api.listing import list_articles
 from note_mcp.api.preview import get_preview_html
 from note_mcp.api.publishing import publish_article
-from note_mcp.auth.browser import login_with_browser
+from note_mcp.auth.browser import login_with_browser, read_user
 from note_mcp.auth.session import SessionManager
 from note_mcp.browser.manager import BrowserManager
 from note_mcp.browser.preview import show_preview
@@ -137,7 +138,8 @@ async def note_login(
 async def note_check_auth() -> str:
     """現在の認証状態を確認します。
 
-    保存されているセッション情報を確認し、有効かどうかを返します。
+    保存されているセッションがnote.comに受け付けられるかを問い合わせ、結果を返します。
+    ユーザー名には、note.comが返した名前を表示します。確認できなかったときはエラーを返します。
 
     Returns:
         認証状態のメッセージ
@@ -152,7 +154,20 @@ async def note_check_auth() -> str:
     if session.is_expired():
         return "セッションの有効期限が切れています。note_loginで再ログインしてください。"
 
-    return f"認証済みです。ユーザー名: {session.username}"
+    try:
+        user = await read_user(session.cookies)
+    except NoteAPIError as e:
+        if e.code != ErrorCode.NOT_AUTHENTICATED:
+            raise
+        return "保存済みのセッションは、note.comに受け付けられませんでした。note_loginで再ログインしてください。"
+    except httpx2.HTTPError as e:
+        raise NoteAPIError(
+            code=ErrorCode.API_ERROR,
+            message=f"認証状態をnote.comに確認できませんでした: {type(e).__name__}: {e}",
+            details={"cause_type": type(e).__name__},
+        ) from e
+
+    return f"認証済みです。ユーザー名: {user.urlname}"
 
 
 @mcp.tool()

@@ -60,8 +60,8 @@ class TestAuthenticationFlow:
         result = await note_check_auth()
 
         # Assert
-        assert "認証済み" in result
-        assert real_session.username in result
+        # note.com is asked; the texts for a rejected session or a failed check differ (Issue #476)
+        assert result == f"認証済みです。ユーザー名: {real_session.username}"
 
     async def test_check_auth_not_authenticated(self) -> None:
         """未認証状態でcheck_authが未認証メッセージを返す."""
