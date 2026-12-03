@@ -4,7 +4,7 @@ note.com記事管理用MCPサーバーのドキュメントです。
 
 ## 概要
 
-note-mcpは、AIアシスタント（Claude Code、Claude Desktop等）からnote.comの記事を直接作成・編集・公開するためのMCPサーバーです。
+note-mcpは、AIアシスタント（Claude Code、Claude Desktop、Antigravity CLI等）からnote.comの記事を直接作成・編集・公開するためのMCPサーバーです。
 
 ### 主な機能
 

@@ -68,6 +68,7 @@ MCPクライアントの設定ファイルに以下を追加します。`--direc
 | Devin Desktop（旧 Windsurf） | `~/.config/devin/mcp_config.json`（ユーザー。Windows では `%APPDATA%\devin\mcp_config.json`）または `.devin/mcp_config.json`（プロジェクト） | なし |
 | Codex CLI | `~/.codex/config.toml`（ユーザー）または `.codex/config.toml`（信頼済みのプロジェクト） | TOML で書く（下の例） |
 | Gemini CLI | `~/.gemini/settings.json`（ユーザー）または `.gemini/settings.json`（プロジェクト） | なし |
+| Antigravity CLI | `~/.gemini/config/mcp_config.json`（全体）または `.agents/mcp_config.json`（ワークスペース） | `timeoutSeconds` を足す（下の例） |
 
 - Claude Desktop の設定ファイルは、設定の「Developer」にある「Edit Config」で開きます。
 - Cline の設定ファイルは、MCP Servers のアイコンから「Configure」タブの「Configure MCP Servers」を選んで開きます。
@@ -106,6 +107,24 @@ tool_timeout_sec = 360
 ```
 
 `tool_timeout_sec` は、ツールの実行時間の上限（秒）です。Codex の既定値は 60 秒ですが、`note_login` は手動のログインを最長 300 秒（既定値）待つため、それより長くしています。詳細は [Codex の公式文書](https://learn.chatgpt.com/docs/extend/mcp)を参照してください。
+
+### Antigravity CLI
+
+`~/.gemini/config/mcp_config.json` またはワークスペースの `.agents/mcp_config.json` に追加：
+
+```json
+{
+  "mcpServers": {
+    "note-mcp": {
+      "command": "uv",
+      "args": ["--directory", "/path/to/your-project", "run", "python", "-m", "note_mcp"],
+      "timeoutSeconds": 360
+    }
+  }
+}
+```
+
+`timeoutSeconds` は、サーバーへの接続とツールの実行の両方に適用される上限（秒）です。既定値は接続が 300 秒、ツールの実行が 180 秒です。Codex CLI の例と同じ理由で、`note_login` が待つ時間より長くしています。詳細は [Antigravity の公式文書](https://antigravity.google/docs/mcp)を、Gemini CLI からの移行は[移行の案内](https://antigravity.google/docs/cli/gcli-migration)を参照してください。
 
 ## 最初のログイン
 

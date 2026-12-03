@@ -1,6 +1,6 @@
 # note-mcp
 
-note.com記事管理用MCPサーバー。AIアシスタント（Claude Code, Claude Desktop等）から直接note.comの記事を作成・編集・公開できます。
+note.com記事管理用MCPサーバー。AIアシスタント（Claude Code, Claude Desktop, Antigravity CLI等）から直接note.comの記事を作成・編集・公開できます。
 
 ⚠️ **注意**: このプロジェクトはnote.comの非公式APIを使用しています。詳細は[DISCLAIMER.md](DISCLAIMER.md)を参照してください。
 
@@ -54,7 +54,7 @@ MCPクライアントの設定ファイルに以下を追加します。詳細�
 
 > **Note**: `--directory` に渡すディレクトリはインストール方法によって異なります。パッケージインストールの場合はプロジェクトディレクトリ、開発用インストールの場合はクローンしたリポジトリを指定します。詳細は[インストール方法別の設定](docs/quickstart.md#インストール方法別の設定)を参照してください。
 
-VS Code (Copilot)、Grok Build（旧 Cursor）、Codex CLI では、この例と書き方が違います。各MCPクライアント（Claude Code, Claude Desktop, VS Code, Grok Build（旧 Cursor）, Devin Desktop（旧 Windsurf）, Codex CLI, Gemini CLI）の設定ファイルの場所と詳細は[MCPクライアント別の設定](docs/quickstart.md#mcpクライアント別の設定ファイル)を参照してください。
+VS Code (Copilot)、Grok Build（旧 Cursor）、Codex CLI、Antigravity CLI では、この例と書き方が違います。各MCPクライアント（Claude Code, Claude Desktop, VS Code, Grok Build（旧 Cursor）, Devin Desktop（旧 Windsurf）, Codex CLI, Gemini CLI, Antigravity CLI）の設定ファイルの場所と詳細は[MCPクライアント別の設定](docs/quickstart.md#mcpクライアント別の設定ファイル)を参照してください。
 
 ## Usage
 
