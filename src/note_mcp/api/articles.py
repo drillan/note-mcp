@@ -99,6 +99,26 @@ def append_image_to_body(existing_body: str, image_html: str) -> str:
     return existing_body + image_html
 
 
+def unsaved_upload_note(article_key: str, figure: str, *, uploaded: str, added: str, again: str) -> str:
+    """Tell how to put an uploaded file in the body without uploading it again.
+
+    Whether the body was saved is not claimed: a save that timed out may have succeeded.
+
+    Args:
+        article_key: Key of the article
+        figure: HTML of the figure that was to be saved at the end of the body
+        uploaded: What was uploaded (e.g. "ファイル")
+        added: What the figure is in the body (e.g. "添付")
+        again: What uploading again would cause
+    """
+    return (
+        f"{uploaded}はアップロード済みですが、記事（{article_key}）の本文に{added}を保存できていない可能性があります。"
+        f"note_get_article(article_id={article_key!r}) で本文を確認し、次の行が無ければ、"
+        f"前後に空行を置いて本文に足し、note_update_article で保存してください（{again}）。\n"
+        f"{html_to_markdown(figure)}"
+    )
+
+
 async def _save_draft(session: Session, numeric_id: str, payload: dict[str, Any]) -> None:
     """Save a draft body with POST /v1/text_notes/draft_save.
 

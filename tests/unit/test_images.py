@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, patch
 
+import httpx2
 import pytest
 
 from note_mcp.api.images import (
@@ -20,6 +21,7 @@ from note_mcp.api.images import (
     validate_image_file,
 )
 from note_mcp.models import ErrorCode, ImageType, NoteAPIError, Session
+from note_mcp.utils.markdown_to_html import markdown_to_html
 from tests.api_patch import patch_api_client
 from tests.fixtures import load_note_response
 
@@ -866,28 +868,92 @@ class TestInsertImageViaApi:
         assert "not found" in exc_info.value.message.lower()
 
     @pytest.mark.asyncio
-    async def test_insert_image_via_api_invalid_article_id(self, tmp_path: Path) -> None:
-        """Test API insertion fails when article ID is invalid."""
-        session = create_mock_session()
+    @pytest.mark.parametrize(
+        ("status", "code"),
+        [
+            (400, ErrorCode.API_ERROR),
+            (401, ErrorCode.NOT_AUTHENTICATED),
+            (404, ErrorCode.ARTICLE_NOT_FOUND),
+            (429, ErrorCode.RATE_LIMITED),
+            (502, ErrorCode.API_ERROR),
+        ],
+    )
+    async def test_failure_to_read_the_article_is_raised_as_is(
+        self, tmp_path: Path, status: int, code: ErrorCode
+    ) -> None:
+        """Logging in again or waiting is needed, not another article ID (Issue #474)."""
         file_path = tmp_path / "test.jpg"
         file_path.write_bytes(b"\xff\xd8\xff" + b"x" * 100)
 
-        with patch("note_mcp.api.images.get_article_raw_html") as mock_get:
-            mock_get.side_effect = NoteAPIError(
-                code=ErrorCode.API_ERROR,
-                message="API request failed with status 400",
-            )
+        with (
+            patch.object(httpx2.AsyncClient, "get", AsyncMock(return_value=httpx2.Response(status, text="x"))),
+            patch("note_mcp.api.images.upload_body_image") as mock_upload,
+            pytest.raises(NoteAPIError) as exc_info,
+        ):
+            await insert_image_via_api(create_mock_session(), "n0123456789ab", str(file_path))
 
-            with pytest.raises(NoteAPIError) as exc_info:
-                await insert_image_via_api(
-                    session=session,
-                    article_id="n0123456789ab",
-                    file_path=str(file_path),
-                )
+        assert exc_info.value.code == code
+        assert exc_info.value.details["status_code"] == status
+        mock_upload.assert_not_called()
 
-            assert exc_info.value.code == ErrorCode.INVALID_INPUT
-            assert "n0123456789ab" in exc_info.value.message
-            assert "verify" in exc_info.value.message.lower()
+
+class TestInsertImageSaveFailureAfterUpload:
+    """Inserting again would upload the image twice, so the error tells how to use it (Issue #474)."""
+
+    _KEY = "n12345abcdef"
+    _URL = "https://assets.st-note.com/img/123.jpg"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("cause", "code", "expected"),
+        [
+            pytest.param(httpx2.ReadTimeout(""), ErrorCode.API_ERROR, "ReadTimeout", id="timeout"),
+            pytest.param(
+                NoteAPIError(code=ErrorCode.RATE_LIMITED, message="Too many requests"),
+                ErrorCode.RATE_LIMITED,
+                "Too many requests",
+                id="api error",
+            ),
+        ],
+    )
+    async def test_error_has_the_key_and_the_line_to_put_back(
+        self, tmp_path: Path, cause: Exception, code: ErrorCode, expected: str
+    ) -> None:
+        from note_mcp.models import Article, ArticleStatus, Image
+
+        file_path = tmp_path / "test.jpg"
+        file_path.write_bytes(b"\xff\xd8\xff" + b"x" * 100)
+        article = Article(id="12345", key=self._KEY, title="T", body="<p>b</p>", status=ArticleStatus.DRAFT)
+        image = Image(
+            key="k", url=self._URL, original_path=str(file_path), uploaded_at=1234567890, image_type=ImageType.BODY
+        )
+
+        with (
+            patch("note_mcp.api.images.get_article_raw_html", AsyncMock(return_value=article)),
+            patch("note_mcp.api.images.upload_body_image", AsyncMock(return_value=image)) as mock_upload,
+            patch("note_mcp.api.images.update_article_raw_html", AsyncMock(side_effect=cause)) as mock_update,
+            pytest.raises(Exception) as exc_info,
+        ):
+            await insert_image_via_api(create_mock_session(), self._KEY, str(file_path), caption="図 <1>")
+
+        error = exc_info.value
+        assert isinstance(error, NoteAPIError)
+        assert error.code == code
+        assert expected in error.message
+        assert error.__cause__ is cause
+        assert error.details["article_key"] == self._KEY
+        assert "画像はアップロード済みです" in error.message
+        assert "保存できていない可能性" in error.message
+        assert f"note_get_article(article_id={self._KEY!r})" in error.message
+        # Neither the upload nor the save is tried again
+        mock_upload.assert_awaited_once()
+        mock_update.assert_awaited_once()
+
+        # The last line, saved as Markdown, is the same image with its caption
+        line = error.message.split("\n")[-1]
+        saved = markdown_to_html(line)
+        assert f'src="{self._URL}"' in saved
+        assert "<figcaption>図 &lt;1&gt;</figcaption>" in saved
 
 
 class TestGenerateImageHtml:

@@ -7,11 +7,10 @@ import uuid
 from pathlib import Path
 from typing import NamedTuple
 
-from note_mcp.api.articles import get_article_raw_html, update_article_raw_html
+from note_mcp.api.articles import get_article_raw_html, unsaved_upload_note, update_article_raw_html
 from note_mcp.api.client import NoteAPIClient
 from note_mcp.api.responses import AttachmentUpload, AttachmentUploadResponse, parse_response
 from note_mcp.models import ErrorCode, NoteAPIError, Session, with_article_key
-from note_mcp.utils.html_to_markdown import html_to_markdown
 
 ATTACHMENT_UPLOAD_ENDPOINT = "/v2/attachments/upload"
 
@@ -98,20 +97,6 @@ def _attachment_figure(uploaded: AttachmentUpload) -> str:
     )
 
 
-def _unsaved_attachment_note(article_key: str, figure: str) -> str:
-    """Tell how to put the uploaded file in the body without uploading it again.
-
-    Whether the body was saved is not claimed: a save that timed out may have succeeded.
-    """
-    return (
-        f"ファイルはアップロード済みですが、記事（{article_key}）の本文に添付を保存できていない可能性があります。"
-        f"note_get_article(article_id={article_key!r}) で本文を確認し、次の行が無ければ、"
-        "前後に空行を置いて本文に足し、note_update_article で保存してください"
-        "（アップロードし直すと、1 日の回数をもう 1 回使います）。\n"
-        f"{html_to_markdown(figure)}"
-    )
-
-
 async def insert_attachment(session: Session, article_id: str, file_path: str) -> InsertedAttachment:
     """Upload a file and append it to the end of an article's draft body.
 
@@ -145,7 +130,14 @@ async def insert_attachment(session: Session, article_id: str, file_path: str) -
         await update_article_raw_html(session, article.id, article.title, article.body + figure)
     except Exception as e:
         # Any failure must tell how to use the uploaded file
-        raise with_article_key(e, article.key, _unsaved_attachment_note(article.key, figure)) from e
+        note = unsaved_upload_note(
+            article.key,
+            figure,
+            uploaded="ファイル",
+            added="添付",
+            again="アップロードし直すと、1 日の回数をもう 1 回使います",
+        )
+        raise with_article_key(e, article.key, note) from e
     return InsertedAttachment(
         article_id=article.id,
         article_key=article.key,
