@@ -96,8 +96,10 @@ def _get_setup_instructions() -> list[str]:
         instructions = [
             "Install a keyring backend: sudo apt-get install gnome-keyring",
             "Or install libsecret: sudo apt-get install libsecret-1-0",
-            "For headless servers, consider using keyrings.alt: pip install keyrings.alt",
-            "Then configure with: python -c 'import keyring; print(keyring.get_keyring())'",
+            "Check the backend in use with: python -c 'import keyring; print(keyring.get_keyring())'",
+            # Not keyrings.alt: its PlaintextKeyring stores the cookies unencrypted without saying so
+            "Where no keyring is available (a headless server), set USE_FILE_SESSION=1 to store the session "
+            "in a file that only you can read; the login cookies in it are not encrypted",
         ]
     elif system == "Darwin":
         instructions = [
@@ -209,21 +211,24 @@ class SessionManager:
         """Clear session from keyring or file backend.
 
         Does not raise an error if no session exists. The stored value is not
-        read, so a corrupted session can be cleared too.
+        parsed, so a corrupted session can be cleared too.
 
         Raises:
-            KeyringError: If the keyring entry exists but cannot be deleted
+            KeyringError: If the keyring entry cannot be deleted, is still there after the
+                deletion, or the keyring cannot be read to check this
             OSError: If the session file exists but cannot be deleted
         """
         if self._backend:
             self._backend.clear()
             return
 
+        delete_error: PasswordDeleteError | None = None
         try:
             keyring.delete_password(self.service_name, self.SESSION_KEY)
-        except PasswordDeleteError:
-            # Session didn't exist, which is fine
-            pass
+        except PasswordDeleteError as e:
+            # Not raised here: the backends raise it when no session exists, but those for macOS
+            # and KWallet raise it for other failures too, so what is stored decides (below)
+            delete_error = e
         except Exception as e:
             # A session left in the keyring after logout must not go unnoticed
             raise KeyringError(
@@ -232,6 +237,15 @@ class SessionManager:
                 backend_info=_get_backend_info(),
                 setup_instructions=_get_setup_instructions(),
             ) from e
+
+        if self.has_session():
+            reason = f": {delete_error}" if delete_error is not None else ""
+            raise KeyringError(
+                message=f"Failed to clear session from keyring, the session is still stored{reason}",
+                os_info=_get_os_info(),
+                backend_info=_get_backend_info(),
+                setup_instructions=_get_setup_instructions(),
+            ) from delete_error
 
     def has_session(self) -> bool:
         """Check if a session exists in keyring or file backend.

@@ -9,8 +9,9 @@ from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
 import pytest
+from keyring.errors import PasswordDeleteError
 
-from note_mcp.auth.session import KeyringError, SessionManager
+from note_mcp.auth.session import KeyringError, SessionManager, _get_setup_instructions
 from note_mcp.models import ErrorCode, NoteAPIError, Session
 
 if TYPE_CHECKING:
@@ -107,6 +108,7 @@ class TestSessionManager:
     def test_clear_session(self, mock_keyring: MagicMock) -> None:
         """Test clearing session from keyring."""
         manager = SessionManager()
+        mock_keyring.get_password.return_value = None
 
         manager.clear()
 
@@ -115,13 +117,37 @@ class TestSessionManager:
     @patch("note_mcp.auth.session.keyring")
     def test_clear_session_not_exists(self, mock_keyring: MagicMock) -> None:
         """Test clearing when no session exists."""
-        from keyring.errors import PasswordDeleteError
-
         manager = SessionManager()
         mock_keyring.delete_password.side_effect = PasswordDeleteError("No password found")
+        mock_keyring.get_password.return_value = None
 
         # Should not raise an exception
         manager.clear()
+
+    @pytest.mark.parametrize("delete_error", [PasswordDeleteError("denied by the user"), None])
+    @patch("note_mcp.auth.session.keyring")
+    def test_clear_raises_when_the_session_is_still_stored(
+        self, mock_keyring: MagicMock, delete_error: Exception | None
+    ) -> None:
+        """macOS と kwallet は、値が無い以外の失敗にも PasswordDeleteError を使う（Issue #476）."""
+        manager = SessionManager()
+        mock_keyring.delete_password.side_effect = delete_error
+        mock_keyring.get_password.return_value = "SECRETCOOKIE476"
+
+        with pytest.raises(KeyringError, match="still stored") as exc_info:
+            manager.clear()
+
+        assert exc_info.value.__cause__ is delete_error
+        assert "SECRETCOOKIE476" not in str(exc_info.value)
+
+    @patch("note_mcp.auth.session.keyring")
+    def test_clear_raises_when_the_deletion_cannot_be_confirmed(self, mock_keyring: MagicMock) -> None:
+        manager = SessionManager()
+        mock_keyring.delete_password.side_effect = PasswordDeleteError("locked")
+        mock_keyring.get_password.side_effect = RuntimeError("backend locked")
+
+        with pytest.raises(KeyringError, match="backend locked"):
+            manager.clear()
 
     @patch("note_mcp.auth.session.keyring")
     def test_clear_failure_raises(self, mock_keyring: MagicMock) -> None:
@@ -254,6 +280,17 @@ class TestSessionManagerErrors:
         # Should include instructions
         assert error.setup_instructions is not None
         assert len(error.setup_instructions) > 0
+
+
+class TestSetupInstructions:
+    def test_linux_does_not_suggest_a_plaintext_keyring(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """docs/guide/authentication.md は PlaintextKeyring をやめるよう書いている（Issue #476）."""
+        monkeypatch.setattr("platform.system", lambda: "Linux")
+
+        instructions = "\n".join(_get_setup_instructions())
+
+        assert "keyrings.alt" not in instructions
+        assert "USE_FILE_SESSION=1" in instructions
 
 
 class TestKeyringError:
