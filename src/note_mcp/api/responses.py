@@ -40,13 +40,15 @@ def extract_note_error(body: object) -> str | None:
     """Return the message of a note.com error body, or None if body is not one.
 
     note.com reports errors as {"error": {"code": ..., "message": ...}} (also
-    with HTTP 200) and sometimes as {"error": "message"}.
+    with HTTP 200) and sometimes as {"error": "message"}. An error object
+    without a message is an error too and is shown by its code (Issue #474);
+    none is recorded.
 
     Args:
         body: Decoded JSON body of any shape.
 
     Returns:
-        The non-empty error message, or None.
+        The non-empty error message, the non-empty code if there is no message, or None.
     """
     if not isinstance(body, dict):
         return None
@@ -54,9 +56,9 @@ def extract_note_error(body: object) -> str | None:
     if isinstance(error, str) and error:
         return error
     if isinstance(error, dict):
-        message = error.get("message")
-        if isinstance(message, str) and message:
-            return message
+        for text in (error.get("message"), error.get("code")):
+            if isinstance(text, str) and text:
+                return text
     return None
 
 

@@ -279,13 +279,13 @@ def _created_draft_note(article_key: str) -> str:
     )
 
 
-def _raw_created_key(response: dict[str, Any]) -> str | None:
+def _raw_created_key(response: object) -> str | None:
     """Read data.key of a creation response that did not match CreateNoteResponse.
 
-    Returns None when the response has no non-empty string there; the caller
-    then reports that the draft may exist without a key.
+    Returns None when the response has no non-empty string there, or is no
+    JSON object; the caller then reports that the draft may exist without a key.
     """
-    if "data" not in response:
+    if not isinstance(response, dict) or "data" not in response:
         return None
     data = response["data"]
     if not isinstance(data, dict) or "key" not in data:

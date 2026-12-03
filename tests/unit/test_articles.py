@@ -584,9 +584,14 @@ class TestCreateDraftFailureOnCreation:
             {"data": {"id": 1, "key": 123}},
             {"data": "x"},
             {"other": 1},
+            # JSON bodies that are no object (Issue #474)
+            None,
+            [],
+            "data",
+            1,
         ],
     )
-    async def test_contract_violation_without_a_key_says_the_draft_may_exist(self, body: dict[str, Any]) -> None:
+    async def test_contract_violation_without_a_key_says_the_draft_may_exist(self, body: object) -> None:
         error, _ = await self._fail(body)
 
         assert isinstance(error, NoteAPIError)
@@ -676,12 +681,17 @@ class TestCreateDraftFailureOnCreation:
         assert error is cause
 
     @pytest.mark.asyncio
-    async def test_note_error_body_is_raised_without_a_note(self) -> None:
+    @pytest.mark.parametrize(
+        ("note_error", "shown"),
+        [({"message": "作れません"}, "作れません"), ({"code": "invalid_param"}, "invalid_param")],
+        ids=["message", "code only"],
+    )
+    async def test_note_error_body_is_raised_without_a_note(self, note_error: dict[str, str], shown: str) -> None:
         """A 2xx note.com error body is note.com's answer, not a failed transfer."""
-        error, _ = await self._fail({"error": {"message": "作れません"}})
+        error, _ = await self._fail({"error": note_error})
 
         assert isinstance(error, NoteAPIError)
-        assert error.message == "記事の作成に失敗しました: 作れません"
+        assert error.message == f"記事の作成に失敗しました: {shown}"
         assert "draft_may_exist" not in error.details
         assert "article_key" not in error.details
 
