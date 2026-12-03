@@ -208,13 +208,13 @@ NOTE_MCP_E2E_DEV_USER=<開発用アカウントのユーザー名> scripts/run_e
 
 出力は `<データディレクトリ>/e2e-logs/e2e-<日時>.log` にも残ります。終了コードは pytest のものです。e2e が 1 件も選ばれなかったときは、pytest の終了コード 5 が返ります。
 
-スクリプトを通さずに走らせた場合にも、本番のアカウントに届かないよう、次の守りがあります。
+スクリプトを通さずに走らせた場合にも、本番のアカウントに届かないよう、次の保護があります。
 
 - `--run-e2e` を付けずに走らせると、e2e は deselected になる
 - `--run-e2e` を付けて `tests/e2e/` 以外のテストも同じ実行に含めると、pytest は使い方の誤り（終了コード 4）で止まる。ほかのテストの conftest が import する `tests/isolation.py` が、`USE_FILE_SESSION` と `NOTE_MCP_DATA_DIR` を書き換えるため
-- `tests/e2e/conftest.py` の fixture `dev_user` が、最初のテストの前に `USE_FILE_SESSION=1` と `NOTE_MCP_E2E_DEV_USER` を求め、保存済みのセッションの持ち主を比べる。ブラウザでログインした場合は、ログイン後のセッションも比べる。条件を満たさなければ、終了コード 2 で全体を止める
+- `tests/e2e/conftest.py` の fixture `dev_user` が、最初のテストの前に `USE_FILE_SESSION=1` と `NOTE_MCP_E2E_DEV_USER` を求め、保存済みのセッションの持ち主を照合する。ブラウザでログインした場合は、ログイン後のセッションも照合する。条件を満たさなければ、終了コード 2 で全体を止める
 
-これらの守りはどれも conftest.py にあります。pytest に `--noconftest` を付けると conftest.py が読まれず、守りはすべて外れます。`--run-e2e` が無くても e2e が集められ、保存済みのセッションの持ち主も確かめません。
+これらの保護はどれも conftest.py にあります。pytest に `--noconftest` を付けると conftest.py が読まれず、保護はすべて外れます。`--run-e2e` が無くても e2e が収集され、保存済みのセッションの持ち主も確認されません。
 
 ### テスト記事のライフサイクル
 
@@ -248,11 +248,11 @@ Markdown変換テストは以下の要素を検証します：
 
 ### ネイティブHTML検証テスト
 
-エディタに Markdown を入力して note.com 自身が作る HTML を検証するテスト（ネイティブHTML検証）は、仕様が `specs/001-e2e-native-html-validation/` に残っていますが、テストは commit 3b46842 で削除され、今はありません。
+エディタに Markdown を入力して note.com 自身が作る HTML を検証するテスト（ネイティブHTML検証）は、commit 3b46842 で削除され、今はありません。仕様は `specs/001-e2e-native-html-validation/` に残っています。
 
 ## ネットワークエラー時のリトライ
 
-E2Eテストは外部サービス（note.com）に依存するため、一時的なネットワークエラーでテストが失敗することがあります。`with_retry`ヘルパー関数を使用することで、一時的なエラーから自動的に回復できます。
+E2Eテストは外部サービス（note.com）に依存するため、一時的なネットワークエラーでテストが失敗することがあります。`with_retry`ヘルパー関数を使用すると、一時的なエラーから自動的に回復できます。
 
 ### 基本的な使い方
 
@@ -281,7 +281,7 @@ result = await with_retry(lambda: update_article(session, article_id, data))
 
 - 1回目の試行: 失敗 → 1秒待機してリトライ
 - 2回目の試行: 失敗 → 2秒待機してリトライ
-- 3回目の試行: 失敗 → 例外を発生
+- 3回目の試行: 失敗 → 例外を送出
 
 これにより、一時的な障害からの回復時間を確保しつつ、永続的な障害に対しては迅速に失敗します。
 
@@ -580,7 +580,7 @@ scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v -k 'test_emb
 
 `tests/e2e/test_attachments.py` は、小さいテキストファイルを `note_insert_attachment` で下書きに添付し、`note_get_article` の Markdown を `note_update_article` で保存し直しても添付の `figure` とそのキーが残ることを確かめる E2E テストです（1 件）。作った下書きは記事キーで削除します。
 
-1 回の実行で、ファイルのアップロードを 1 回使います。note.com のヘルプによると、無料会員がアップロードできるのは 1 日 10 回までです。e2e をすべて走らせたときも 1 回使うので、同じ日に何度も走らせるときは、`-k 'not test_insert_attachment'` で外せます。
+1 回の実行で、ファイルのアップロードの回数を 1 回分使います。note.com のヘルプによると、無料会員がアップロードできるのは 1 日 10 回までです。e2e をすべて走らせたときも 1 回分使うので、同じ日に何度も走らせるときは、`-k 'not test_insert_attachment'` で外せます。
 
 ```bash
 scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v -k test_insert_attachment
