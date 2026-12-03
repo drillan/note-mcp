@@ -743,19 +743,24 @@ class CaptureSession:
         return "\n".join(lines)
 
     def export_traffic(self, output_path: str) -> str:
-        """Export captured traffic to JSON file.
+        """Export captured traffic to a JSON file of mode 600.
 
         Args:
             output_path: Path to output JSON file
 
         Returns:
             Export result message
+
+        Raises:
+            RuntimeError: As get_traffic
+            OSError: If the file cannot be written
         """
         traffic = self.get_traffic()
         output = Path(output_path)
         output.parent.mkdir(parents=True, exist_ok=True)
 
-        with open(output, "w", encoding="utf-8") as f:
+        # URLs may hold tokens, so only the owner may read the file
+        with replace_with_private_file(output) as f:
             json.dump(traffic, f, ensure_ascii=False, indent=2)
 
         return f"Exported {len(traffic)} requests to {output_path}"

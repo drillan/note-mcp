@@ -7,6 +7,7 @@ to investigate note.com API behavior.
 from __future__ import annotations
 
 import asyncio
+import base64
 import io
 import re
 import signal
@@ -23,6 +24,7 @@ from note_mcp.utils.private_file import replace_with_private_file
 
 if TYPE_CHECKING:
     from mitmproxy.flow import Flow
+    from mitmproxy.http import Message
 
 # mitmproxy's flow_detail that prints headers and whole bodies; 3 would cut bodies after content_view_lines_cutoff lines
 FULL_FLOW_DETAIL = 4
@@ -333,6 +335,65 @@ async def _flow_texts(flows: list[Flow], *, domain: str | None, method: str | No
     return texts
 
 
+def _body_text(message: Message) -> str | None:
+    """Return a message's decompressed body as text, if it can be read as text.
+
+    Not mitmproxy's get_text: without a charset it reads any bytes, images too, as Latin-1.
+
+    Args:
+        message: A message whose body was recorded.
+
+    Returns:
+        The text in the charset of the content-type header, or in UTF-8 without
+        one; None if the body cannot be decompressed or decoded.
+    """
+    from mitmproxy.net.http.headers import parse_content_type
+
+    charset = "utf-8"
+    content_type = parse_content_type(message.headers["content-type"]) if "content-type" in message.headers else None
+    if content_type is not None:
+        for name, value in content_type[2].items():
+            if name.lower() == "charset":
+                charset = value.strip("\"'")
+    try:
+        content: bytes | None = message.content
+        if content is None:
+            return None
+        text = content.decode(charset)
+        # Some charsets decode to lone surrogates, which UTF-8 cannot hold
+        text.encode("utf-8")
+    except (LookupError, ValueError):
+        # Not lost: the caller writes the recorded bytes instead
+        return None
+    return text
+
+
+def _message_data(message: Message) -> dict[str, object]:
+    """Return the headers and body of a request or response as export writes them.
+
+    Args:
+        message: The request or response.
+
+    Returns:
+        headers (a [name, value] list per header line), body and body_encoding:
+        "text", "base64" for the recorded bytes (before decompression) of a body
+        that cannot be read as text, or None when no body was recorded.
+    """
+    body: str | None = None
+    body_encoding: str | None = None
+    if message.raw_content is not None:
+        body = _body_text(message)
+        body_encoding = "text"
+        if body is None:
+            body = base64.b64encode(message.raw_content).decode("ascii")
+            body_encoding = "base64"
+    return {
+        "headers": [[name, value] for name, value in message.headers.items(multi=True)],
+        "body": body,
+        "body_encoding": body_encoding,
+    }
+
+
 @app.command()
 def export(
     file: Annotated[
@@ -361,9 +422,10 @@ def export(
     """Export captured traffic to JSON format.
 
     Converts mitmproxy .flow format to readable JSON for further analysis.
+    A body that is not text is written in base64, with body_encoding "base64".
 
     Example:
-        uv run python -m note_mcp.investigator export traffic.flow -o api_calls.json
+        uv run python -m note_mcp.investigator export traffic.flow -o citation.traffic.json
     """
     if not file.exists():
         typer.echo(f"❌ File not found: {file}", err=True)
@@ -394,23 +456,24 @@ def export(
             "request": {
                 "method": flow.request.method,
                 "url": flow.request.url,
-                "headers": dict(flow.request.headers),
-                "body": flow.request.get_text(strict=False),
+                **_message_data(flow.request),
             },
         }
 
         if flow.response:
             flow_data["response"] = {
                 "status_code": flow.response.status_code,
-                "headers": dict(flow.response.headers),
-                "body": flow.response.get_text(strict=False),
+                **_message_data(flow.response),
             }
 
         flows_data.append(flow_data)
 
+    # mitmproxy reads a byte of a URL or header that is not UTF-8 as a lone surrogate, which UTF-8 cannot hold;
+    # backslashreplace writes it as \udcXX, which is JSON's own escape for it
+    text = json.dumps(flows_data, indent=2, ensure_ascii=False).encode("utf-8", "backslashreplace").decode("utf-8")
     # Headers hold login cookies, so only the owner may read the file
     with replace_with_private_file(output) as out:
-        json.dump(flows_data, out, indent=2, ensure_ascii=False)
+        out.write(text)
 
     typer.echo(f"✅ Exported {len(flows_data)} request(s) to: {output}")
 
