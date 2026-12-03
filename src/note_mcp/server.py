@@ -84,7 +84,7 @@ _FAILED_EMBED_HEADER = "⚠️ 埋め込みのキー取得に失敗しました�
 
 
 def _failed_embed_lines(failed_urls: list[str], indent: str = "") -> list[str]:
-    """Format embed URLs whose key could not be fetched (FR-007)."""
+    """Format embed URLs whose key could not be fetched."""
     if not failed_urls:
         return []
     return [

@@ -875,7 +875,7 @@ class TestResolveEmbedKeys:
             assert 'embedded-content-key="embrandom1"' in result  # unchanged
             assert 'embedded-content-key="embserverkey2"' in result  # replaced
             assert mock_fetch.call_count == 2
-            # The failed URL is reported to the caller (FR-007)
+            # The failed URL is reported to the caller
             assert resolution.failed_urls == ["https://note.com/user/n/nfailarticle"]
 
     @pytest.mark.asyncio
@@ -3194,7 +3194,7 @@ class TestResolveEmbedKeysConnpass:
 
 
 class TestResolveEmbedKeysFailedUrls:
-    """resolve_embed_keys が失敗した URL をすべて返す（Issue #282、FR-007）."""
+    """resolve_embed_keys が失敗した URL をすべて返す（Issue #282）."""
 
     @staticmethod
     def _figure(url: str, key: str) -> str:

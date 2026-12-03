@@ -1,7 +1,7 @@
 """Contract tests for Python paths imported directly by known consumers.
 
 note-writing (.claude/skills/note-article/scripts/update_body.py) imports
-these five paths. See specs/280-resilient-architecture/contracts/python-api.md.
+these five paths, so their names and signatures must not change.
 """
 
 from __future__ import annotations

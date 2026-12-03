@@ -264,7 +264,7 @@ class TestCreateNoteStatus:
         assert result.data.to_article().status == ArticleStatus.DRAFT
 
     def test_recorded_create_response_has_empty_status(self) -> None:
-        # note.com returns status "" for a new draft (FR-005)
+        # note.com returns status "" for a new draft
         assert _fixture("create_note.json")["data"]["status"] == ""
 
     def test_other_status_is_rejected(self) -> None:

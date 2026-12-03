@@ -128,6 +128,17 @@ class NoteAPIClient:
 
 記事キー（例: `n1234567890ab`）と数字の ID の判定は `note_ids.py` にだけ置きます。GET `/v3/notes/{key}` は記事キーしか受け付けないので、数字の ID を渡すと `INVALID_INPUT` になります。
 
+次のエンドポイントは、調べたときに使えませんでした。
+
+| エンドポイント | 用途 | 結果 |
+|---|---|---|
+| GET `/api/v1/stats/pv` | ユーザー情報の取得 | HTTP 400（`filter is missing`、2026-11-30） |
+| GET `/api/v2/self` | ユーザー情報の取得 | HTTP 404（2026-11-30） |
+| DELETE `/v3/notes/{id}` | 記事の削除 | HTTP 404（2026-01-13） |
+| DELETE `/v1/text_notes/{id}` | 記事の削除 | HTTP 405（2026-01-13） |
+
+ユーザー情報は、GET `/api/v1/current_user` から取得します。`/api/v2/current_user` も使えますが、メールアドレスも返すので使いません。
+
 #### 応答の検証（契約層）
 
 note.com の応答は、読む前に `api/responses.py` のモデルで検証します。note.com 側で応答の形が変わると、どこを直せばよいかが分かるエラーで止まります。

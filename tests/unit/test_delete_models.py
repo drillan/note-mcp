@@ -24,7 +24,7 @@ from note_mcp.models import (
 
 
 class TestArticleSummary:
-    """T004: Unit tests for ArticleSummary model."""
+    """Unit tests for ArticleSummary model."""
 
     def test_valid_article_summary(self) -> None:
         """Test creating a valid ArticleSummary."""
@@ -53,7 +53,7 @@ class TestArticleSummary:
 
 
 class TestFailedArticle:
-    """T005: Unit tests for FailedArticle model."""
+    """Unit tests for FailedArticle model."""
 
     def test_valid_failed_article(self) -> None:
         """Test creating a valid FailedArticle."""
@@ -79,7 +79,7 @@ class TestFailedArticle:
 
 
 class TestDeleteResult:
-    """T006: Unit tests for DeleteResult model."""
+    """Unit tests for DeleteResult model."""
 
     def test_valid_delete_result_success(self) -> None:
         """Test creating a successful DeleteResult."""
@@ -117,7 +117,7 @@ class TestDeleteResult:
 
 
 class TestDeletePreview:
-    """T007: Unit tests for DeletePreview model."""
+    """Unit tests for DeletePreview model."""
 
     def test_valid_delete_preview(self) -> None:
         """Test creating a valid DeletePreview."""
@@ -147,7 +147,7 @@ class TestDeletePreview:
 
 
 class TestBulkDeletePreview:
-    """T008: Unit tests for BulkDeletePreview model."""
+    """Unit tests for BulkDeletePreview model."""
 
     def test_valid_bulk_delete_preview(self) -> None:
         """Test creating a valid BulkDeletePreview."""
@@ -185,7 +185,7 @@ class TestBulkDeletePreview:
 
 
 class TestBulkDeleteResult:
-    """T009: Unit tests for BulkDeleteResult model."""
+    """Unit tests for BulkDeleteResult model."""
 
     def test_valid_bulk_delete_result_all_success(self) -> None:
         """Test BulkDeleteResult with all successful deletions."""

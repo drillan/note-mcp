@@ -341,7 +341,7 @@ class TestParseCreateResponse:
 
 
 class TestCreateDraftResponses:
-    """create_draft reads both responses through the contract (FR-005)."""
+    """create_draft reads both responses through the contract."""
 
     @staticmethod
     def _session() -> Session:
@@ -906,7 +906,7 @@ class TestUpdateArticleIdResolution:
             # Result is constructed from input with key preserved
             assert result.key == "n12345abcdef"
             assert result.title == "Test Article"
-            # Failed embed URLs are reported on the result (Issue #282, FR-007)
+            # Failed embed URLs are reported on the result (Issue #282)
             assert result.failed_embed_urls == ["https://www.youtube.com/watch?v=failed"]
 
 

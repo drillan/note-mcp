@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run the e2e tests against the dev account's file session, to notice changes
-# on note.com early (spec FR-022). Never runs on the keyring (production) session.
+# on note.com early. Never runs on the keyring (production) session.
 #
 # Usage:
 #   NOTE_MCP_E2E_DEV_USER=<dev urlname> scripts/run_e2e_dev.sh [DATA_DIR] [pytest args...]

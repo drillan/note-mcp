@@ -313,7 +313,7 @@ class LoginError(Exception):
 # Issue #141: Delete Draft Models
 # =============================================================================
 
-# Delete operation error messages (T020)
+# Delete operation error messages
 DELETE_ERROR_PUBLISHED_ARTICLE = "公開済み記事は削除できません。下書きのみ削除可能です。"
 DELETE_ERROR_NOT_DRAFT = "下書き以外の記事は削除できません（ステータス: {status}）。"
 DELETE_ERROR_NO_ACCESS = "この記事へのアクセス権がありません。"

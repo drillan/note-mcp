@@ -1,4 +1,4 @@
-"""Golden tests: each conversion rule keeps producing its recorded output (FR-019, SC-008)."""
+"""Golden tests: each conversion rule keeps producing its recorded output."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import pytest
 from note_mcp.utils.html_to_markdown import html_to_markdown
 from tests.golden.golden import CONVERSIONS, GoldenCase, cases, convert_markdown, run
 
-# Boundary inputs behind the 2026-11-30 fixes (spec SC-008): they must stay covered
+# Boundary inputs behind the 2026-11-30 fixes: they must stay covered
 _REQUIRED_CASES = {
     "markdown_to_html": {"loose_list", "image_caption", "image_path_with_space", "list_item_code_block"},
     "html_to_markdown": {"list_then_embed"},

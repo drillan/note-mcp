@@ -22,7 +22,7 @@ class TestPreviewPerformance:
     async def test_get_preview_html_performance(self) -> None:
         """Measure get_preview_html execution time.
 
-        Target: < 5 seconds (spec requirement)
+        Target: < 5 seconds
         Expected: < 1 second with API approach (vs 10-15 seconds with editor approach)
         """
         from note_mcp.api.preview import get_preview_html
@@ -82,7 +82,7 @@ class TestPreviewPerformance:
     async def test_show_preview_performance(self) -> None:
         """Measure show_preview execution time.
 
-        Target: < 3 seconds (spec requirement)
+        Target: < 3 seconds
         Expected: < 1 second with API approach (vs 10-15 seconds with editor approach)
         """
         from note_mcp.browser.preview import show_preview
@@ -143,7 +143,7 @@ class TestPerformanceComparison:
 
         Improvement: (15 - 2) / 15 * 100 = 86.7% faster
         """
-        # Reference values from PR #131 and spec
+        # Reference values from PR #131
         old_approach_time_seconds = 12.5  # Average of 10-15 seconds
         new_approach_time_seconds = 2.0  # Conservative estimate
 
@@ -156,7 +156,7 @@ class TestPerformanceComparison:
         print(f"  New approach (API): ~{new_approach_time_seconds}s")
         print(f"  Improvement: {improvement_percentage:.1f}%")
 
-        # SC-002 requirement: 80% or more improvement
+        # The API approach was adopted for an improvement of 80% or more
         assert improvement_percentage >= 80, (
-            f"Performance improvement {improvement_percentage:.1f}% does not meet SC-002 requirement of 80%"
+            f"Performance improvement {improvement_percentage:.1f}% does not meet the required 80%"
         )
