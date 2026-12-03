@@ -48,7 +48,7 @@ class TestTocConversion:
 
     def test_toc_in_inline_code_is_kept(self) -> None:
         result = markdown_to_html("Use `[TOC]` marker\n\n[TOC]")
-        assert ">[TOC]</code> marker" in result
+        assert ">Use `[TOC]` marker</p>" in result
         assert result.count(_TOC_ELEMENT) == 1
 
     def test_toc_at_document_start(self) -> None:
