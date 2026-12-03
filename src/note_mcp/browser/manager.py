@@ -6,14 +6,24 @@ Provides singleton browser instance management with page reuse.
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, ClassVar
+from collections.abc import Generator
+from contextlib import contextmanager
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from playwright.async_api import Page, async_playwright
 
+from note_mcp.models import ErrorCode, NoteAPIError
 from note_mcp.utils.cleanup import CloseStep, close_all
 
 if TYPE_CHECKING:
     from playwright.async_api import Browser, BrowserContext, Playwright
+
+
+def _login_in_progress_error() -> NoteAPIError:
+    return NoteAPIError(
+        code=ErrorCode.LOGIN_IN_PROGRESS,
+        message="ログイン中のため、ブラウザを使えません。ログインが終わってから、もう一度実行してください。",
+    )
 
 
 class BrowserManager:
@@ -29,6 +39,7 @@ class BrowserManager:
         _context: Browser context
         _page: Reusable page instance
         _lock: Async lock for thread-safe access
+        _login_task: The task logging in, which has the browser to itself
     """
 
     _instance: ClassVar[BrowserManager | None] = None
@@ -37,6 +48,7 @@ class BrowserManager:
     _context: BrowserContext | None = None
     _page: Page | None = None
     _lock: asyncio.Lock | None = None
+    _login_task: asyncio.Task[Any] | None = None
 
     def __init__(self) -> None:
         """Initialize browser manager.
@@ -56,6 +68,26 @@ class BrowserManager:
             cls._instance = cls()
             cls._lock = asyncio.Lock()
         return cls._instance
+
+    @classmethod
+    @contextmanager
+    def reserved_for_login(cls) -> Generator[None]:
+        """Keep the browser for the login of the current task.
+
+        Until the block ends, get_page() of any other task and a second login are refused. They
+        do not wait for the login, which may take minutes. close() is not refused, because the
+        server closes the browser when it stops.
+
+        Raises:
+            NoteAPIError: LOGIN_IN_PROGRESS if a login has the browser already
+        """
+        if cls._login_task is not None:
+            raise _login_in_progress_error()
+        cls._login_task = asyncio.current_task()
+        try:
+            yield
+        finally:
+            cls._login_task = None
 
     @classmethod
     async def _async_cleanup(cls) -> None:
@@ -127,6 +159,11 @@ class BrowserManager:
 
         Returns:
             Playwright Page instance
+
+        Raises:
+            NoteAPIError: LOGIN_IN_PROGRESS if another task is logging in
+            Exception: If what is left of a crashed browser cannot be closed; the next call
+                launches a new browser (see _async_cleanup)
         """
         if self._lock is None:
             self.__class__._lock = asyncio.Lock()
@@ -134,6 +171,14 @@ class BrowserManager:
         assert lock is not None
 
         async with lock:
+            # Checked with the lock held: a preview waiting for it could otherwise open the browser the login gets
+            if self._login_task is not None and self._login_task is not asyncio.current_task():
+                raise _login_in_progress_error()
+
+            # A crashed browser opens no page any more, so it is dropped with its context
+            if self._browser is not None and not self._browser.is_connected():
+                await self._async_cleanup()
+
             # Check if existing page is still valid
             if self._page is not None and not self._page.is_closed():
                 return self._page

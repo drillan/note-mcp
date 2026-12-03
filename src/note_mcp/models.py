@@ -221,6 +221,7 @@ class ErrorCode(StrEnum):
     UPLOAD_FAILED = "upload_failed"
     INVALID_INPUT = "invalid_input"
     SESSION_CORRUPTED = "session_corrupted"
+    LOGIN_IN_PROGRESS = "login_in_progress"
     CONVERSION_FAILED = "conversion_failed"
 
 

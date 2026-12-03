@@ -394,7 +394,8 @@ async def login_with_browser(
         TimeoutError: If login is not completed within timeout
         ValueError: If required cookies are not found
         LoginError: If automatic login encounters obstacles (reCAPTCHA, 2FA, invalid credentials)
-        NoteAPIError: If reading the logged-in user fails
+        NoteAPIError: If reading the logged-in user fails, or LOGIN_IN_PROGRESS if another login
+            is under way, which is left alone
         httpx2.HTTPError: If the transfer fails while reading the logged-in user
         Exception: If closing the browser fails. After a failed login the login's
             exception is raised instead, with the close failure in its notes; after
@@ -402,20 +403,21 @@ async def login_with_browser(
     """
     manager = BrowserManager.get_instance()
 
-    # Close existing browser to ensure fresh context
-    logger.info("Closing existing browser...")
-    await manager.close()
+    with BrowserManager.reserved_for_login():
+        # Close existing browser to ensure fresh context
+        logger.info("Closing existing browser...")
+        await manager.close()
 
-    # Closed on failure too: a headed window left open would also be reused by the next preview,
-    # which then ignores NOTE_MCP_TEST_HEADLESS (Issue #343)
-    try:
-        session = await _login_in_new_browser(manager, timeout, credentials)
-    except BaseException as login_error:
+        # Closed on failure too: a headed window left open would also be reused by the next preview,
+        # which then ignores NOTE_MCP_TEST_HEADLESS (Issue #343)
+        try:
+            session = await _login_in_new_browser(manager, timeout, credentials)
+        except BaseException as login_error:
+            logger.info("Closing login browser...")
+            await close_all([("Closing the browser", manager.close)], error=login_error)
+            raise
         logger.info("Closing login browser...")
-        await close_all([("Closing the browser", manager.close)], error=login_error)
-        raise
-    logger.info("Closing login browser...")
-    await manager.close()
+        await manager.close()
     # close() finishes although the request is cancelled; returned then, the session would still be saved
     await anyio.lowlevel.checkpoint_if_cancelled()
     return session
