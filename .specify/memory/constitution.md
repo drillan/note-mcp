@@ -1,8 +1,8 @@
 <!--
 Sync Impact Report
 ===================
-Version Change: 1.0.0 → 1.0.1
-Reason: SpecKit and specs/ were removed (#510). No principle changes.
+Version Change: 1.0.0 → 1.1.0
+Reason: SpecKit and specs/ were removed (#510). MINOR: Article 2 gains a definition, and a naming rule is removed.
 
 Modified Sections:
 - Article 2: says where the specification is
@@ -323,4 +323,4 @@ def create_draft(content):  # 型注釈なし
 
 ---
 
-**Version**: 1.0.1 | **Ratified**: 2025-12-20 | **Last Amended**: 2026-12-03
+**Version**: 1.1.0 | **Ratified**: 2025-12-20 | **Last Amended**: 2026-12-03
