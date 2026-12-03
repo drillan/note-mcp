@@ -159,8 +159,12 @@ _FURTHER_EMBED_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"https://(?:vimeo\.com|player\.vimeo\.com/video)/\d+" + _OPTIONAL_QUERY), "vimeo"),
     (re.compile(r"https://www\.nicovideo\.jp/watch/\w+" + _OPTIONAL_QUERY), "niconico"),
     # Not /{user}, which cannot be told from pages such as /discover, and not
-    # /pages/contact, which failed with 500 and can be registered as a card
-    (re.compile(r"https://soundcloud\.com/(?!pages/)[\w-]+/(?!sets(?:\?|$))[\w-]+" + _OPTIONAL_QUERY), "soundcloud"),
+    # /pages/contact (500) and /search/sounds?q=a (404), which can be registered as
+    # cards. /charts/top failed both ways, so it is left here (dev account, 2026-12-03)
+    (
+        re.compile(r"https://soundcloud\.com/(?!(?:pages|search)/)[\w-]+/(?!sets(?:\?|$))[\w-]+" + _OPTIONAL_QUERY),
+        "soundcloud",
+    ),
     # A query was not tried here
     (re.compile(r"https://soundcloud\.com/[\w-]+/sets/[\w-]+$"), "soundcloud"),
     # The editor asks check_type first, which answers Oembed, not its own "spotify"
@@ -519,13 +523,15 @@ async def resolve_embed_keys(
     # Find all embed figures in the HTML
     matches = list(EMBED_FIGURE_PATTERN.finditer(html_body))
 
-    result = html_body
+    # The HTML between the keys. Keys are replaced by position: figures copied as
+    # raw HTML may have the same one (Issue #475)
+    parts: list[str] = []
+    position = 0
     failed_urls: list[str] = []
 
     # Process each embed figure
     for match in matches:
         data_src = match.group(1)
-        old_key = match.group(2)
 
         # Unescape the URL (it was escaped when generating HTML)
         url = html.unescape(data_src)
@@ -544,15 +550,12 @@ async def resolve_embed_keys(
         # Fetch server-registered key with error handling (Issue #121)
         try:
             server_key, _ = await fetch_embed_key(session, url, article_key)
-
-            # Replace the old key with the server key
-            result = result.replace(
-                f'embedded-content-key="{old_key}"',
-                f'embedded-content-key="{server_key}"',
-            )
+            parts += [html_body[position : match.start(2)], server_key]
+            position = match.end(2)
         except NoteAPIError as e:
             # Keep the placeholder key and report the URL; other embeds still resolve.
             logger.warning("Embed key fetch failed for %s: %s", url, e.message)
             failed_urls.append(url)
 
-    return EmbedResolution(html=result, failed_urls=failed_urls)
+    parts.append(html_body[position:])
+    return EmbedResolution(html="".join(parts), failed_urls=failed_urls)

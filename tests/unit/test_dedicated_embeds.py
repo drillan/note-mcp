@@ -109,6 +109,8 @@ class TestStaysCard:
             "https://soundcloud.com/freeambientmusic/sets/ambient-music?si=1",
             "https://soundcloud.com/pages/contact",
             "https://soundcloud.com/pages/contact?si=1",
+            # 404 as soundcloud, registered as a card (dev account, 2026-12-03, Issue #475)
+            "https://soundcloud.com/search/sounds?q=a",
             "https://m.soundcloud.com/spitbox/sets/ambient",
             "https://open.spotify.com/",
             _APPLE_PODCASTS.replace("/us/", "/"),

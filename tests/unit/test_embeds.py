@@ -1105,6 +1105,39 @@ class TestEmbedFigurePattern:
         assert match.group(1) == "https://www.youtube.com/watch?v=abc&amp;feature=share"
 
 
+class TestResolveEmbedKeysWithTheSameKey:
+    """Figures with the same key get the key of their own URL (Issue #475)."""
+
+    @pytest.mark.asyncio
+    async def test_each_figure_gets_its_own_key(self) -> None:
+        import time
+        from unittest.mock import patch
+
+        from note_mcp.api.embeds import resolve_embed_keys
+        from note_mcp.models import ErrorCode, NoteAPIError, Session
+
+        session = Session(cookies={"XSRF-TOKEN": "test"}, user_id="1", username="u", created_at=int(time.time()))
+
+        def figure(url: str, key: str) -> str:
+            attributes = f'embedded-service="external-article" embedded-content-key="{key}"'
+            return f'<figure data-src="{url}" {attributes}></figure>'
+
+        async def fetch(session: Session, url: str, article_key: str) -> tuple[str, str]:
+            if url.endswith("/failing"):
+                raise NoteAPIError(code=ErrorCode.API_ERROR, message="failed")
+            return f"emb-{url[-1]}", ""
+
+        urls = ["https://example.com/1", "https://example.com/failing", "https://example.com/2"]
+        html_body = "<p>a</p>".join(figure(url, "same") for url in urls)
+
+        with patch("note_mcp.api.embeds.fetch_embed_key", side_effect=fetch):
+            resolution = await resolve_embed_keys(session, html_body, "n1234567890ab")
+
+        keys = ["emb-1", "same", "emb-2"]
+        assert resolution.html == "<p>a</p>".join(figure(url, key) for url, key in zip(urls, keys, strict=True))
+        assert resolution.failed_urls == [urls[1]]
+
+
 class TestResolveEmbedKeysWithEscapedUrl:
     """Tests for resolve_embed_keys with HTML-escaped URLs."""
 
