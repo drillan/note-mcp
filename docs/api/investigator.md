@@ -15,7 +15,7 @@ uv sync --group dev
 uv run playwright install chromium
 ```
 
-mitmdump は、note-mcp を動かしている Python と同じ環境に入っているコマンドを直接起動します（`uv run` は通しません）。無ければ `mitmproxy is not installed. Run: uv sync --group dev` のエラーになります。
+mitmdump を起動するときは、note-mcp を動かしている Python と同じ環境に入っているコマンドを直接使います（`uv run` は通しません）。無ければ `mitmproxy is not installed. Run: uv sync --group dev` のエラーになります。
 
 ### 有効化
 
@@ -45,8 +45,8 @@ uv run python -m note_mcp
 ```
 
 - `USE_FILE_SESSION=1` と空でない `NOTE_MCP_DATA_DIR` がそろっていなければ、investigator モードの MCP サーバー（`--investigator` または `INVESTIGATOR_MODE=1`）は起動しません。`RuntimeError` が送出され、メッセージに足りない変数と設定の例が入ります。こうしておくと、`note_login` を含む `note_*` のツールも、ファイルのセッションだけを読み書きします
-- `NOTE_MCP_DATA_DIR` のディレクトリやセッションのファイルがあるかは確かめません。セッションが見つからなければ、ログインしていない状態でキャプチャが始まります
-- プロキシ（mitmdump）は `127.0.0.1` だけで待ち受けます（`--set listen_host=127.0.0.1`）。ブラウザも `127.0.0.1` のプロキシを使うので、同じ LAN のほかの機械からはプロキシを使えません
+- `NOTE_MCP_DATA_DIR` のディレクトリやセッションのファイルがあるかは確認しません。セッションが見つからなければ、ログインしていない状態でキャプチャが始まります
+- プロキシ（mitmdump）は `127.0.0.1` だけで待ち受けます（`--set listen_host=127.0.0.1`）。ブラウザも `127.0.0.1` のプロキシを使うので、同じ LAN のほかの端末からはプロキシを使えません
 
 `--http` を付けて起動するときの待ち受けるアドレスと注意は、[HTTPで起動する](../guide/http.md)を参照してください。
 
@@ -174,7 +174,7 @@ Capture session stopped
 
 **MCP サーバーの停止時**
 
-キャプチャ中に MCP サーバーが止まると（クライアントが stdio を閉じたとき、HTTP サーバーの停止、SIGTERM、Ctrl-C（SIGINT））、`investigator_stop_capture` と同じようにブラウザを閉じ、プロキシを停止します。`.flow` ファイルは残ります。SIGTERM・SIGINT のときは閉じてから同じ信号で終わり（終了コードは SIGTERM で 143、SIGINT で 130）、閉じる処理が止まったら 2 回目の同じ信号で終わります。ただし `--http` で起動したときは、HTTP サーバーが止まったあとの 2 回目の信号が効かないため、SIGKILL で終わらせます。SIGKILL で終わったときは閉じません。
+キャプチャ中に MCP サーバーが止まると（クライアントが stdio を閉じたとき、HTTP サーバーの停止、SIGTERM、Ctrl-C（SIGINT））、`investigator_stop_capture` と同じようにブラウザを閉じ、プロキシを停止します。`.flow` ファイルは残ります。SIGTERM・SIGINT のときは閉じてから同じシグナルで終わり（終了コードは SIGTERM で 143、SIGINT で 130）、閉じる処理が止まったら 2 回目の同じシグナルで終わります。ただし `--http` で起動したときは、HTTP サーバーが止まったあとの 2 回目のシグナルが効かないため、SIGKILL で終わらせます。SIGKILL で終わったときは閉じません。
 
 ---
 
@@ -276,7 +276,7 @@ input[name="email"] に test@example.com を入力してください
 
 **動作**
 
-Playwright の `fill` で、入力欄にテキストを丸ごと流し込みます。題の `textarea` などに使えます。キーごとの入力が要る要素（本文の `div.ProseMirror` など）には `investigator_type_keys` を使います。`fill` が ProseMirror のエディタに効くかは確かめていません。
+Playwright の `fill` で、入力欄にテキスト全体を一度に入力します。タイトルの `textarea` などに使えます。キーごとの入力が要る要素（本文の `div.ProseMirror` など）には `investigator_type_keys` を使います。`fill` が ProseMirror のエディタに効くかは未確認です。
 
 **戻り値**
 
@@ -416,7 +416,7 @@ PNG の画像 1 つを、MCP の画像（`ImageContent`、MIME タイプは `ima
 ]
 ```
 
-`url` は切らずに全部返し、`pattern` は URL 全体から探します（大文字・小文字を区別します）。対象のメソッドは GET・POST・PUT・DELETE・PATCH です。応答もエラーも記録されていないリクエストは含みません。ファイルは mitmdump を起動せずに mitmproxy の Python API で読むので、端末の幅や mitmdump の設定ファイル `~/.mitmproxy/config.yaml` によって結果は変わりません。
+`url` は切り詰めずに全体を返し、`pattern` は URL 全体から探します（大文字・小文字を区別します）。対象のメソッドは GET・POST・PUT・DELETE・PATCH です。応答もエラーも記録されていないリクエストは含みません。ファイルは mitmdump を起動せずに mitmproxy の Python API で読むので、端末の幅や mitmdump の設定ファイル `~/.mitmproxy/config.yaml` によって結果は変わりません。
 
 キャプチャの途中でも呼べます。ファイルの末尾のフローが書きかけのときは、途中までの一覧ではなくエラーを返すので、もう一度呼んでください。
 
