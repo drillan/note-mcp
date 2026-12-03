@@ -75,9 +75,7 @@ issue対応時は以下のワークフローに従う。
 | 6 | レビューコメント対応 | `/review-pr-comments` |
 | 7 | PRマージ | `/merge-pr <PR番号>` |
 
-**ブランチ・コミット・worktree命名規則:**
-
-@.claude/git-conventions.md
+**ブランチ・コミット・worktree命名規則:** ブランチ・コミット・worktree を作る前に、`.claude/git-conventions.md` を読む。
 
 **進捗記録（issue-reporter）:**
 
