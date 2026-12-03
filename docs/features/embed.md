@@ -45,13 +45,15 @@ SlideShareやStackBlitzなど、表に無いサービスのURLは記事カード
 | Docswell | `https://www.docswell.com/s/{ユーザー}/{ID}`（`www.` が必要） | 可 |
 | Vimeo | `https://vimeo.com/{数字}`、`https://player.vimeo.com/video/{数字}` | 可 |
 | ニコニコ動画 | `https://www.nicovideo.jp/watch/{ID}` | 可 |
-| SoundCloud（曲など） | `https://soundcloud.com/{ユーザー}/{曲}`（`tracks`・`likes` などのユーザーのページも可、`/pages/…` と `/{ユーザー}/sets` は不可） | 可 |
+| SoundCloud（曲など） | `https://soundcloud.com/{ユーザー}/{曲}`（`tracks`・`likes` などのユーザーのページも可、`/pages/…`・`/search/…`・`/{ユーザー}/sets` は不可） | 可 |
 | SoundCloud（sets） | `https://soundcloud.com/{ユーザー}/sets/{名前}` | 不可 |
 | Spotify | `https://open.spotify.com/{種類}/{ID}`（種類は `track`・`album`・`playlist`・`artist`・`episode`） | 可 |
 | Apple Podcasts | `https://podcasts.apple.com/{国}/podcast/{番組名}/id{数字}`（`{番組名}/` は省略可） | 可 |
 | Bluesky | `https://bsky.app/profile/{ハンドルまたはdid:plc:…}`、その後に `/post/{ID}` が付いた投稿 | 不可 |
 
 これ以外の形は記事カードになります。末尾に `/` やフラグメント（`#…`）が付いたURL、`http://` のURL、クエリが「不可」の形にクエリを付けたURLも同じです。note.comに専用の種類で登録できると確認した形に絞り、記事カードで登録できるページを登録の失敗に変えないためです。
+
+SoundCloudの `/search/sounds?q=a` は、`soundcloud` では登録できず（404）、記事カードでは登録できました。`/charts/top` はどちらでも登録できませんでした（開発用アカウント、2026-12-03）。
 
 登録は開発用アカウントの下書きで確認しました（2026-12-02）。プレビューでは、8サービスとも1つずつのURLで表示を確認しました。ただし、ブラウザの画面を出さないheadlessのプレビュー（`note_show_preview` の既定）では、codepen.ioが403を返し、CodePenの埋め込みが空になりました。画面を出したChromiumでは表示されました。
 
