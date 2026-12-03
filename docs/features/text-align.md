@@ -97,7 +97,7 @@ note-mcpでは、段落のテキスト配置（中央寄せ、右寄せ、左寄
 
 ### HTMLへの変換
 
-配置記法はnote.comのエディタに送信する際、以下のHTMLに変換されます：
+配置記法は、note.comのAPIに送信する前に、以下のHTMLに変換されます：
 
 - 中央寄せ: `<p style="text-align: center">テキスト</p>`
 - 右寄せ: `<p style="text-align: right">テキスト</p>`

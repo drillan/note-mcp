@@ -99,7 +99,7 @@ API経由で画像を挿入します（ブラウザ不要）:
 
 ## 幅の小さい画像
 
-`width` が 620 未満か無い画像は、`note_get_article` の本文では 1 行の HTML になります。その行を残して保存すると、幅も残ります。規則は[記事操作](articles.md#small-image)にあります。
+`width` が 620 未満の画像と、`width` が無い画像は、`note_get_article` の本文では 1 行の HTML になります。その行を残して保存すると、幅も残ります。規則は[記事操作](articles.md#small-image)にあります。
 
 ## 画像操作の比較
 
