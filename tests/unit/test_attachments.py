@@ -393,10 +393,11 @@ class TestHtmlToMarkdown:
         assert markdown == _figure(f'<a href="{_URL}">a"b\'c.txt</a>')
 
     @pytest.mark.parametrize("service", ["note-slide", "youtube"])
-    def test_other_services_are_converted_as_before(self, service: str) -> None:
-        figure = _figure("", f'embedded-service="{service}" embedded-content-key="{_KEY}"')
+    def test_other_services_without_a_url_stay_html(self, service: str) -> None:
+        """They vanished from the Markdown before (Issue #475)."""
+        attributes = f'embedded-service="{service}" embedded-content-key="{_KEY}"'
 
-        assert html_to_markdown(f"<p>a</p>{figure}") == "a"
+        assert html_to_markdown(f"<p>a</p>{_figure('', attributes)}") == f"a\n\n<figure {attributes}></figure>"
 
 
 _NEIGHBOURS = {

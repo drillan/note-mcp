@@ -21,6 +21,7 @@ from functools import cache
 
 from markdown_it import MarkdownIt
 
+from note_mcp.models import ErrorCode, NoteAPIError
 from note_mcp.utils.whitespace import DROPPED_CLASS, trim
 
 _TAG_PATTERN = re.compile(r"<(?P<close>/?)(?P<name>[a-zA-Z][a-zA-Z0-9-]*)(?P<attributes>[^>]*)>")
@@ -55,6 +56,14 @@ _LINE_BREAK_BEFORE_DASH = "<br />"
 # first; deciding each symbol by reading the whole block takes time that grows
 # with the square of its length
 _MAX_CHOICES_AT_ONCE = 32
+
+# Formatting tags nested deeper than this are refused: the conversion calls itself
+# for each level, and 600 levels ended in a RecursionError (400 took 3 s, 2026-12-03)
+_MAX_FORMATTING_LEVEL = 200
+
+# The size markdown_to_html writes for the image of a figure
+NOTE_IMAGE_WIDTH = 620
+NOTE_IMAGE_HEIGHT = 457
 
 THEMATIC_BREAK_PATTERN = re.compile(r"(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$")
 # Starts of a Markdown line that CommonMark reads as a block; a line of text
@@ -200,6 +209,9 @@ def _parse(content: str) -> "list[str | _Element]":
     """The text and inline elements of an HTML fragment; other tags are dropped, their text kept.
 
     "<" and ">" in an attribute have to be entities.
+
+    Raises:
+        NoteAPIError: CONVERSION_FAILED for elements nested too deeply (Issue #475).
     """
     root = _Element("")
     stack = [root]
@@ -237,6 +249,13 @@ def _parse(content: str) -> "list[str | _Element]":
             element = _Element(tag, html.unescape(href.group(1)) if href else "")
             stack[-1].children.append(element)
             stack.append(element)
+            # The root of the fragment is in the stack too
+            if len(stack) - 1 > _MAX_FORMATTING_LEVEL:
+                raise NoteAPIError(
+                    code=ErrorCode.CONVERSION_FAILED,
+                    message=f"書式のタグの入れ子が深すぎるため変換できません（{_MAX_FORMATTING_LEVEL} 階層まで）",
+                    details={"max_formatting_level": _MAX_FORMATTING_LEVEL},
+                )
     add_text(html.unescape(content[position:]))
     return root.children
 

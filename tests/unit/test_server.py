@@ -1292,6 +1292,49 @@ class TestCreateFromFileTags:
         assert "タグ" not in result
 
 
+class TestCreateFromFileReading:
+    """What the file parser refuses creates no draft, and images in code are not uploaded (Issue #475)."""
+
+    @pytest.mark.asyncio
+    async def test_invalid_front_matter_creates_no_draft(self, tmp_path: Path) -> None:
+        md = tmp_path / "a.md"
+        md.write_text("---\ntitle: a: b\n---\n\n# T\n\n本文\n", encoding="utf-8")
+        with (
+            patch("note_mcp.decorators._session_manager") as manager,
+            patch("note_mcp.server.create_draft", new_callable=AsyncMock) as create,
+        ):
+            manager.load.return_value = _valid_session()
+            result = await _tool_fn("note_create_from_file")(file_path=str(md))
+
+        assert result.startswith("ファイル解析エラー: 先頭のフロントマターを YAML として読めません")
+        create.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_only_the_image_outside_code_is_uploaded_and_replaced(self, tmp_path: Path) -> None:
+        (tmp_path / "a(1).png").write_bytes(b"\x89PNG")
+        md = tmp_path / "a.md"
+        md.write_text("# T\n\n`![](b.png)` `![](a(1).png)`\n\n![](a(1).png)\n", encoding="utf-8")
+        uploaded = Image(
+            key="k", url="https://assets.st-note.com/x.png", original_path="p", uploaded_at=1, image_type=ImageType.BODY
+        )
+        with (
+            patch("note_mcp.decorators._session_manager") as manager,
+            patch("note_mcp.server.create_draft", new_callable=AsyncMock) as create,
+            patch("note_mcp.server.upload_body_image", new_callable=AsyncMock) as upload,
+            patch("note_mcp.server.update_article", new_callable=AsyncMock) as update,
+        ):
+            manager.load.return_value = _valid_session()
+            create.return_value = _article_with_failed_embeds([])
+            upload.return_value = uploaded
+            update.return_value = _article_with_failed_embeds([])
+            await _tool_fn("note_create_from_file")(file_path=str(md))
+
+        upload.assert_awaited_once()
+        assert upload.call_args[0][1] == str(tmp_path / "a(1).png")
+        expected = "`![](b.png)` `![](a(1).png)`\n\n![](https://assets.st-note.com/x.png)"
+        assert update.call_args[0][2].body.strip() == expected
+
+
 class TestDeleteAllDraftsInterrupted:
     """Issue #374: the tool shows the interrupted deletion's report as an error message."""
 

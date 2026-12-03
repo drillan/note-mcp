@@ -16,6 +16,7 @@ from note_mcp.utils.inline_markdown import (
     ALIGNED,
     HEADING,
     LIST_ITEM,
+    NOTE_IMAGE_WIDTH,
     PARAGRAPH,
     QUOTE,
     THEMATIC_BREAK_PATTERN,
@@ -24,7 +25,7 @@ from note_mcp.utils.inline_markdown import (
     image_to_markdown,
     inline_to_markdown,
 )
-from note_mcp.utils.whitespace import trim, trim_end
+from note_mcp.utils.whitespace import DROPPED_CLASS, trim, trim_end
 
 # Pre-compiled regex patterns for basic elements
 # Match <pre><code>...</code></pre> with or without class="codeBlock".
@@ -51,38 +52,29 @@ _PARAGRAPH_PATTERN = re.compile(
 _HR_PATTERN = re.compile(r"<hr[^>]*/?>", re.IGNORECASE)
 
 # Patterns for complex elements
-_BLOCKQUOTE_FIGURE_PATTERN = re.compile(
-    r"<figure[^>]*>\s*<blockquote[^>]*>(.*?)</blockquote>\s*"
-    r"<figcaption>(.*?)</figcaption>\s*</figure>",
-    re.DOTALL | re.IGNORECASE,
-)
-_IMAGE_FIGURE_PATTERN = re.compile(
-    r'<figure[^>]*>\s*<img[^>]*src="([^"]+)"[^>]*alt="([^"]*)"[^>]*>\s*'
-    r"<figcaption>(.*?)</figcaption>\s*</figure>",
-    re.DOTALL | re.IGNORECASE,
-)
-# Alternative pattern for img with alt before src
-_IMAGE_FIGURE_PATTERN_ALT = re.compile(
-    r'<figure[^>]*>\s*<img[^>]*alt="([^"]*)"[^>]*src="([^"]+)"[^>]*>\s*'
-    r"<figcaption>(.*?)</figcaption>\s*</figure>",
-    re.DOTALL | re.IGNORECASE,
-)
 # The attributes of a tag; a quoted value may hold ">"
 _ATTRIBUTES = r'(?:[^>"]|"[^"]*")*'
+_ATTRIBUTE_PATTERN = re.compile(r'\s([a-z-]+)="([^"]*)"', re.IGNORECASE)
 _IMAGE_TAG_PATTERN = re.compile(rf"<img(?=[\s/>]){_ATTRIBUTES}>", re.IGNORECASE)
-# The figure of an image that is a link (Issue #460), the attributes in any order
-_LINKED_IMAGE_FIGURE_PATTERN = re.compile(
-    rf'<figure[^>]*>\s*<a(?={_ATTRIBUTES}\shref="(?P<href>[^"]+)"){_ATTRIBUTES}>\s*'
-    rf'<img(?={_ATTRIBUTES}\ssrc="(?P<src>[^"]+)")(?=(?:{_ATTRIBUTES}\salt="(?P<alt>[^"]*)")?){_ATTRIBUTES}>\s*</a>'
-    r"\s*<figcaption>(?P<caption>.*?)</figcaption>\s*</figure>",
+# An opening tag has attributes, "" when it has none; a closing tag has None
+_FIGURE_TAG_PATTERN = re.compile(
+    rf"<figure(?=[\s>])(?P<attributes>{_ATTRIBUTES})>|</figure\s*>",
+    re.IGNORECASE,
+)
+# What the figures of a quote and of an image hold
+_FIGCAPTION = rf"(?:<figcaption(?=[\s>]){_ATTRIBUTES}>(?P<caption>.*?)</figcaption>\s*)?"
+_FIGCAPTION_TAG_PATTERN = re.compile(rf"<(/?)figcaption(?=[\s>]){_ATTRIBUTES}>", re.IGNORECASE)
+_QUOTE_CONTENT_PATTERN = re.compile(
+    rf"\s*<blockquote(?=[\s>]){_ATTRIBUTES}>(?P<body>.*)</blockquote>\s*{_FIGCAPTION}", re.DOTALL | re.IGNORECASE
+)
+_IMAGE_CONTENT_PATTERN = re.compile(
+    rf"\s*(?P<link><a(?=[\s>]){_ATTRIBUTES}>)?\s*(?P<image><img(?=[\s/>]){_ATTRIBUTES}>)\s*(?(link)</a>)\s*{_FIGCAPTION}",
     re.DOTALL | re.IGNORECASE,
 )
-# An attached file (Issue #462), the attributes in any order
-_ATTACHMENT_FIGURE_PATTERN = re.compile(
-    rf'<figure(?={_ATTRIBUTES}\sembedded-service="attachment")'
-    rf'(?={_ATTRIBUTES}\sembedded-content-key="(?P<key>[^"]+)"){_ATTRIBUTES}>(?P<content>.*?)</figure>',
-    re.DOTALL | re.IGNORECASE,
-)
+# Elements that hold something other than their text
+_MEDIA_PATTERN = re.compile(r"<(?:img|iframe|video|audio|object|embed|svg|canvas)[\s/>]", re.IGNORECASE)
+_EMBED_ATTRIBUTES = {"data-src", "embedded-service", "embedded-content-key"}
+_LINE_BREAKS_PATTERN = re.compile(rf"{DROPPED_CLASS}*\n{DROPPED_CLASS}*")
 _ATTACHMENT_LINK_PATTERN = re.compile(
     rf'<a(?={_ATTRIBUTES}\shref="(?P<href>[^"]+)"){_ATTRIBUTES}>(?P<content>.*?)</a>', re.DOTALL | re.IGNORECASE
 )
@@ -99,6 +91,14 @@ _PLACEHOLDER = _MARK * 2 + "{}" + _MARK * 2
 # Boundaries of the paragraphs inside a list item or quote, and the
 # placeholders of converted blocks between them, which are kept
 _PIECE_SPLIT_PATTERN = re.compile(rf"</?p\b[^>]*>|({_MARK}{{2}}[0-9]+{_MARK}{{2}})", re.IGNORECASE)
+# The tags that are not part of a line of text, and the placeholders
+_BLOCK_SPLIT_PATTERN = re.compile(
+    r"(</?(?!(?:a|abbr|b|br|code|del|em|i|img|mark|rp|rt|ruby|s|small|span|strike|strong|sub|sup|u)[\s/>])[a-z]"
+    rf"[^>]*>|{_MARK}{{2}}[0-9]+{_MARK}{{2}})",
+    re.IGNORECASE,
+)
+# The elements whose images are converted with their text
+_TEXT_ELEMENT_PATTERN = re.compile(r"<(?P<close>/?)(?P<name>p|h[1-6]|li)[\s>]", re.IGNORECASE)
 # A newline before a line that is not empty
 _LINE_START_PATTERN = re.compile(r"\n(?!\n)")
 # Matches the opening tag of a list; used to check that list conversion makes progress
@@ -135,11 +135,6 @@ _TOC_CUSTOM_ELEMENT_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
-# Embeds are stored as empty figures carrying the source URL (Issue #295)
-_EMBED_FIGURE_PATTERN = re.compile(
-    r'<figure[^>]*\sdata-src="([^"]+)"[^>]*>\s*</figure>',
-    re.IGNORECASE,
-)
 # Stock notation is stored as an embed of these URLs (markdown_to_html._block_embed)
 _STOCK_JP_URL_PATTERN = re.compile(r"https://money\.note\.com/companies/(\d{4,5})")
 _STOCK_US_URL_PATTERN = re.compile(r"https://money\.note\.com/us-companies/([A-Z]+)")
@@ -156,6 +151,8 @@ _TEXT_ALIGN_P_PATTERN = re.compile(
 # note.com, and the alignment markers "<-" and "->" must survive (Issue #295).
 _TAG_PATTERN = re.compile(r"</?[a-zA-Z][^>]*>")
 _PLACEHOLDER_PATTERN = re.compile(rf"{_MARK}{{2}}([0-9]+){_MARK}{{2}}")
+# With the newlines _add_block puts around it
+_SEPARATED_PLACEHOLDER_PATTERN = re.compile(rf"\n\n{_PLACEHOLDER_PATTERN.pattern}\n\n")
 # A block's placeholder with the indentation and list markers before it, if
 # any; the block is indented to sit inside the list item
 _PLACEHOLDER_IN_LINE_PATTERN = re.compile(
@@ -191,17 +188,23 @@ class _ItemPiece:
         return self.block is not None and not self.block.startswith(("```", _QUOTE_PREFIX.strip()))
 
 
-def _block_extractor(blocks: list[str], convert: Callable[[re.Match[str]], str]) -> Callable[[re.Match[str]], str]:
-    """A replacement function that keeps convert's Markdown in blocks and returns its placeholder.
+def _add_block(blocks: list[str], markdown: str) -> str:
+    """Keep the Markdown of a code block or figure in blocks, and return its placeholder.
 
     The Markdown is restored at the very end, after tags are stripped and
     entities decoded, so "<" and ">" in code survive (Issue #295) and a
     figure inside a list item is not escaped as the item's text (Issue #449).
     """
+    blocks.append(markdown)
+    return f"\n\n{_PLACEHOLDER.format(len(blocks) - 1)}\n\n"
+
+
+def _code_block_extractor(blocks: list[str], sources: list[str]) -> Callable[[re.Match[str]], str]:
+    """A replacement function that keeps a code block's Markdown in blocks and its HTML in sources."""
 
     def extract(match: re.Match[str]) -> str:
-        blocks.append(convert(match))
-        return f"\n\n{_PLACEHOLDER.format(len(blocks) - 1)}\n\n"
+        sources.append(match.group())
+        return _add_block(blocks, _convert_code_block(match))
 
     return extract
 
@@ -268,9 +271,9 @@ def _convert_text_align_paragraph(match: re.Match[str]) -> str:
     return alignment_formats.get(alignment, f"{content}\n\n")
 
 
-def _convert_embed_figure(match: re.Match[str]) -> str:
-    """Convert an embed figure to its URL line, or a stock embed to stock notation."""
-    url = html.unescape(match.group(1))
+def _convert_embed(data_src: str) -> str:
+    """The URL line of an embed, or the stock notation of a stock embed."""
+    url = html.unescape(data_src)
     if jp := _STOCK_JP_URL_PATTERN.fullmatch(url):
         return f"^{jp.group(1)}"
     if us := _STOCK_US_URL_PATTERN.fullmatch(url):
@@ -280,14 +283,14 @@ def _convert_embed_figure(match: re.Match[str]) -> str:
     return url if unescapeAll(url) == url else url.replace("&", "&amp;")
 
 
-def _convert_attachment_figure(match: re.Match[str]) -> str:
-    """Convert the figure of an attached file to one line of HTML, which markdown_to_html keeps as it is.
+def _convert_attachment(key: str, content: str) -> str:
+    """The figure of an attached file (Issue #462) as one line of HTML, which markdown_to_html keeps as it is.
 
     Markdown has no notation for an attachment. note.com shows the card for
     the key alone (dev account, 2026-12-02, Issue #462); the link tells the
     reader of the Markdown which file it is.
     """
-    link = _ATTACHMENT_LINK_PATTERN.search(match["content"])
+    link = _ATTACHMENT_LINK_PATTERN.search(content)
     line = ""
     if link is not None:
         # note.com's own HTML has the name in <strong>, followed by the size and other text
@@ -296,7 +299,7 @@ def _convert_attachment_figure(match: re.Match[str]) -> str:
         # A blank line would end the HTML block
         text = html.escape(" ".join(trim(text).splitlines()), quote=False)
         line = f'<a href="{link["href"]}">{text}</a>'
-    return f'<figure embedded-service="attachment" embedded-content-key="{match["key"]}">{line}</figure>'
+    return f'<figure embedded-service="attachment" embedded-content-key="{key}">{line}</figure>'
 
 
 def _restore_blocks(markdown: str, blocks: list[str]) -> str:
@@ -345,8 +348,8 @@ def _quote_lines(markdown: str) -> str:
     return "\n".join(_QUOTE_PREFIX + line if line else trim_end(_QUOTE_PREFIX) for line in markdown.split("\n"))
 
 
-def _blockquote_converter(blocks: list[str]) -> Callable[[re.Match[str]], str]:
-    """A function that converts a blockquote figure, its code blocks taken from blocks."""
+def _convert_quote(body: str, caption: str, blocks: list[str]) -> str:
+    """Convert a quote with its citation, its code blocks and figures taken from blocks."""
 
     def convert_piece(piece: str, figcaption: str) -> str:
         """Convert a paragraph or placeholder, followed by the citation line if figcaption is not empty."""
@@ -378,10 +381,7 @@ def _blockquote_converter(blocks: list[str]) -> Callable[[re.Match[str]], str]:
         # An empty quote line separates the paragraphs (Issue #409)
         return "\n\n".join(converted)
 
-    def convert(match: re.Match[str]) -> str:
-        return _quote_lines(convert_body(match.group(1), trim(match.group(2))))
-
-    return convert
+    return _quote_lines(convert_body(body, trim(caption)))
 
 
 def _caption_text(caption: str) -> str:
@@ -393,23 +393,149 @@ def _caption_text(caption: str) -> str:
     return html.unescape(trim(_TAG_PATTERN.sub("", _convert_inline_elements(caption))))
 
 
-def _convert_image_figure(match: re.Match[str], alt_first: bool = False) -> str:
-    """Convert image figure to Markdown format."""
-    if alt_first:
-        alt, src, caption = match.groups()
-    else:
-        src, alt, caption = match.groups()
-    return image_to_markdown(html.unescape(alt), html.unescape(src), _caption_text(caption))
+def _attributes_of(tag: str) -> dict[str, str]:
+    """The attributes of a tag, their values as HTML text."""
+    return {name.lower(): value for name, value in _ATTRIBUTE_PATTERN.findall(tag)}
 
 
-def _convert_linked_image_figure(match: re.Match[str]) -> str:
-    """Convert the figure of a linked image to Markdown format."""
-    return image_to_markdown(
-        html.unescape(match["alt"] or ""),
-        html.unescape(match["src"]),
-        _caption_text(match["caption"]),
-        link=html.unescape(match["href"]),
-    )
+def _convert_image(image: dict[str, str], href: str | None, caption: str) -> str:
+    """The Markdown of an image's figure, or the figure on one line of HTML when Markdown would enlarge the image.
+
+    note.com shows the image in the width of its attribute, whatever the
+    height is (dev account, 2026-12-03, Issue #475), and markdown_to_html
+    writes NOTE_IMAGE_WIDTH for every image.
+
+    Args:
+        image: The attributes of the <img>, with a src.
+        href: The URL of the link around the image as HTML text, None without one.
+        caption: The HTML inside the figcaption.
+    """
+    if "width" in image and image["width"].isdecimal() and int(image["width"]) >= NOTE_IMAGE_WIDTH:
+        return image_to_markdown(
+            # An image without the attribute and one with an empty one have the same Markdown
+            html.unescape(image["alt"]) if "alt" in image else "",
+            html.unescape(image["src"]),
+            _caption_text(caption),
+            link=None if href is None else html.unescape(href),
+        )
+    kept = " ".join(f'{name}="{image[name]}"' for name in ("src", "alt", "width", "height") if name in image)
+    tag = f"<img {kept}>"
+    if href is not None:
+        tag = f'<a href="{href}" target="_blank" rel="noopener">{tag}</a>'
+    # A blank line would end the HTML block
+    return _LINE_BREAKS_PATTERN.sub(" ", f"<figure>{tag}<figcaption>{trim(caption)}</figcaption></figure>")
+
+
+def _convert_figure(figure: dict[str, str], content: str, blocks: list[str]) -> str | None:
+    """The Markdown of a figure with these attributes, None when it is not a form that has one."""
+    service = figure.get("embedded-service")
+    if service == "attachment" and figure.get("embedded-content-key"):
+        return _convert_attachment(figure["embedded-content-key"], content)
+    # What an embed's figure holds is made by note.com from the URL
+    if figure.get("data-src") and (service is not None or not trim(content)):
+        return _convert_embed(figure["data-src"])
+    if quote := _QUOTE_CONTENT_PATTERN.fullmatch(content):
+        return _convert_quote(quote["body"], quote["caption"] or "", blocks)
+    if image := _IMAGE_CONTENT_PATTERN.fullmatch(content):
+        attributes = _attributes_of(image["image"])
+        if attributes.get("src"):
+            href = _attributes_of(image["link"]).get("href") if image["link"] else None
+            return _convert_image(attributes, href, image["caption"] or "")
+    return None
+
+
+def _figure_line(source: str, code_sources: list[str]) -> str:
+    """A figure as one line of HTML, without the generated IDs, which markdown_to_html keeps as it is.
+
+    A blank line would end the HTML block. The newlines of code are written as
+    character references, because a space would change the code.
+    """
+
+    def restore_code(match: re.Match[str]) -> str:
+        return code_sources[int(match.group(1))].replace("\n", "&#10;")
+
+    line = _SEPARATED_PLACEHOLDER_PATTERN.sub(restore_code, source)
+    line = _TAG_PATTERN.sub(lambda tag: _UUID_ATTR_PATTERN.sub("", tag.group()), line)
+    return _LINE_BREAKS_PATTERN.sub(" ", line)
+
+
+@dataclass
+class _OpenFigure:
+    """A figure whose closing tag is still to come, with its content converted so far."""
+
+    start: int
+    attributes: str
+    content: str = ""
+
+
+def _convert_figures(html_content: str, blocks: list[str], code_sources: list[str]) -> str:
+    """Replace every figure by the placeholder of its Markdown, the inner ones first.
+
+    A figure of text only is replaced by its text. Any other figure without
+    Markdown, a slide for example, stays a line of HTML, so that saving the
+    article again keeps it (Issue #475).
+
+    Args:
+        html_content: HTML with the placeholders of the code blocks
+        blocks: The Markdown the placeholders stand for
+        code_sources: The HTML of the code blocks, with the indexes of blocks
+
+    Raises:
+        NoteAPIError: CONVERSION_FAILED for a figure that is not closed.
+    """
+
+    def convert(figure: _OpenFigure, end: int) -> str:
+        attributes = _attributes_of(figure.attributes)
+        markdown = _convert_figure(attributes, figure.content, blocks)
+        if markdown is not None:
+            return _add_block(blocks, markdown)
+        # An image in a paragraph is converted with the paragraph
+        outside = _PARAGRAPH_PATTERN.sub(lambda p: _IMAGE_TAG_PATTERN.sub("", p.group()), figure.content)
+        if attributes.keys() & _EMBED_ATTRIBUTES or _MEDIA_PATTERN.search(outside):
+            return _add_block(blocks, _figure_line(html_content[figure.start : end], code_sources))
+        return _FIGCAPTION_TAG_PATTERN.sub(r"<\1p>", figure.content)
+
+    # The first one stands for the article
+    open_figures = [_OpenFigure(0, "")]
+    position = 0
+    for tag in _FIGURE_TAG_PATTERN.finditer(html_content):
+        open_figures[-1].content += html_content[position : tag.start()]
+        position = tag.end()
+        if tag["attributes"] is not None:
+            open_figures.append(_OpenFigure(tag.start(), tag["attributes"]))
+        elif len(open_figures) > 1:
+            figure = open_figures.pop()
+            open_figures[-1].content += convert(figure, tag.end())
+    if len(open_figures) > 1:
+        start = open_figures[-1].start
+        fragment = html_content[start : start + _ERROR_FRAGMENT_LENGTH]
+        raise NoteAPIError(
+            code=ErrorCode.CONVERSION_FAILED,
+            message=f"閉じていない figure を Markdown に変換できません（位置 {start}）: {fragment}",
+            details={"position": start, "fragment": fragment},
+        )
+    return open_figures[0].content + html_content[position:]
+
+
+def _wrap_outside_images(html_content: str) -> str:
+    """Put the text around an image that is in no paragraph, heading or list item in a paragraph.
+
+    Only these are converted with their images; elsewhere the tag was stripped (Issue #475).
+    """
+    parts: list[str] = []
+    is_in_text = False
+    list_item_depth = 0
+    for part in _BLOCK_SPLIT_PATTERN.split(html_content):
+        if element := _TEXT_ELEMENT_PATTERN.match(part):
+            is_open = not element["close"]
+            if element["name"].lower() == "li":
+                list_item_depth += 1 if is_open else -1
+            else:
+                is_in_text = is_open
+        elif not is_in_text and list_item_depth <= 0 and _IMAGE_TAG_PATTERN.search(part):
+            part = f"<p>{part}</p>"
+        parts.append(part)
+    return "".join(parts)
 
 
 def _find_matching_tags(
@@ -722,9 +848,11 @@ def html_to_markdown(html_content: str) -> str:
     result = html_content.replace(_MARK, _ESCAPED_MARK)
 
     # 1. コードブロック（プレースホルダーで保護）
-    result = _CODE_BLOCK_PATTERN.sub(_block_extractor(blocks, _convert_code_block), result)
+    code_sources: list[str] = []
+    extract_code_block = _code_block_extractor(blocks, code_sources)
+    result = _CODE_BLOCK_PATTERN.sub(extract_code_block, result)
     # Also handle <pre> without <code> tag (some note.com formats)
-    result = _PRE_ONLY_PATTERN.sub(_block_extractor(blocks, _convert_code_block), result)
+    result = _PRE_ONLY_PATTERN.sub(extract_code_block, result)
 
     # 画像の属性の "<" と ">" を、ほかのタグのパターンに読まれない形にする
     result = _IMAGE_TAG_PATTERN.sub(_escape_image_attributes, result)
@@ -735,15 +863,9 @@ def html_to_markdown(html_content: str) -> str:
     result = _TOC_CUSTOM_ELEMENT_PATTERN.sub("[TOC]\n\n", result)
 
     # 3. figure要素（添付、埋め込み、image、blockquote。プレースホルダーで保護）
-    # 引用の中の画像を引用の変換で落とさないため、blockquote は最後
-    result = _ATTACHMENT_FIGURE_PATTERN.sub(_block_extractor(blocks, _convert_attachment_figure), result)
-    result = _EMBED_FIGURE_PATTERN.sub(_block_extractor(blocks, _convert_embed_figure), result)
-    result = _IMAGE_FIGURE_PATTERN.sub(_block_extractor(blocks, _convert_image_figure), result)
-    result = _IMAGE_FIGURE_PATTERN_ALT.sub(
-        _block_extractor(blocks, lambda m: _convert_image_figure(m, alt_first=True)), result
-    )
-    result = _LINKED_IMAGE_FIGURE_PATTERN.sub(_block_extractor(blocks, _convert_linked_image_figure), result)
-    result = _BLOCKQUOTE_FIGURE_PATTERN.sub(_block_extractor(blocks, _blockquote_converter(blocks)), result)
+    # 引用の中の画像を引用の変換で落とさないため、内側の figure から変換する
+    result = _convert_figures(result, blocks, code_sources)
+    result = _wrap_outside_images(result)
 
     # 4. 見出し
     result = _HEADING_PATTERN.sub(_convert_heading, result)

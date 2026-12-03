@@ -104,6 +104,10 @@ API経由で画像を挿入します（ブラウザ不要）:
 
 `note_create_from_file` に渡すファイルでは、画像 URL の代わりにローカルのパスを書けます。`note_insert_body_image` にはリンク先の引数がありません。規則は[記事操作](articles.md#linked-image)にあります。
 
+## 幅の小さい画像
+
+`width` が 620 未満か無い画像は、`note_get_article` の本文では 1 行の HTML になります。その行を残して保存すると、幅も残ります。規則は[記事操作](articles.md#small-image)にあります。
+
 ## 画像操作の比較
 
 | ツール | 用途 | 方法 |

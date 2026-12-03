@@ -1141,8 +1141,8 @@ class TestBlockNotationWithoutBlankLine:
         ("markdown", "expected"),
         [
             ("~~~\n[TOC]\n->中央<-\n~~~\n", '<pre class="codeBlock"><code>[TOC]\n-&gt;中央&lt;-\n</code></pre>'),
-            ("<div>\n[TOC]\n->中央<-\n</div>\n", "<div>[TOC]->中央<-</div>"),
-            ("<!--\n[TOC]\n-->\n", "<!--[TOC]-->"),
+            ("<div>\n[TOC]\n->中央<-\n</div>\n", "<div>[TOC] ->中央<-</div>"),
+            ("<!--\n[TOC]\n-->\n", "<!-- [TOC] -->"),
         ],
     )
     def test_notation_in_code_and_html_blocks_is_kept_as_text(self, markdown: str, expected: str) -> None:
@@ -1249,8 +1249,8 @@ class TestEmbedLineWithoutBlankLine:
             ("~~~\n^7203\n$AAPL\n~~~\n", '<pre class="codeBlock"><code>^7203\n$AAPL\n</code></pre>'),
             ("```\n^7203\n$AAPL\n```\n", '<pre class="codeBlock"><code>^7203\n$AAPL\n</code></pre>'),
             ("    ^7203\n", '<pre class="codeBlock"><code>^7203\n</code></pre>'),
-            ("<div>\n^7203\n$AAPL\n</div>\n", "<div>^7203$AAPL</div>"),
-            ("<!--\n^7203\n-->\n", "<!--^7203-->"),
+            ("<div>\n^7203\n$AAPL\n</div>\n", "<div>^7203 $AAPL</div>"),
+            ("<!--\n^7203\n-->\n", "<!-- ^7203 -->"),
             (f"~~~\n{_YOUTUBE}\n~~~\n", f'<pre class="codeBlock"><code>{_YOUTUBE}\n</code></pre>'),
         ],
     )
@@ -1375,3 +1375,59 @@ class TestNestedBlockquote:
     )
     def test_only_outermost_quote_is_wrapped(self, markdown: str, expected: str) -> None:
         assert _strip_ids(markdown_to_html(markdown)) == expected
+
+
+class TestAlignedUrl:
+    """A URL in an aligned line stays text, so its alignment is kept (Issue #475)."""
+
+    @pytest.mark.parametrize("url", ["https://example.com/a", "https://www.youtube.com/watch?v=NMHcEDcympM"])
+    @pytest.mark.parametrize(
+        ("notation", "alignment"), [("->{}<-", "center"), ("->{}", "right"), ("<-{}", "left")], ids=str
+    )
+    def test_alignment_is_kept(self, url: str, notation: str, alignment: str) -> None:
+        html = re.sub(r'\s(?:name|id)="[^"]*"', "", markdown_to_html(notation.format(url)))
+
+        assert html == f'<p style="text-align: {alignment}">{url}</p>'
+        assert html_to_markdown(html) == notation.format(url)
+
+
+class TestNewlineInTag:
+    """A newline between a tag's name and attributes separates them (Issue #475)."""
+
+    @pytest.mark.parametrize(
+        ("markdown", "expected"),
+        [
+            ('a <span\nclass="x">b</span>', '<p>a <span class="x">b</span></p>'),
+            ('<div\nclass="x"\n>\nb\n</div>', '<div class="x" >b</div>'),
+            ('<div title="a > b\nc">d</div>', '<div title="a > b c">d</div>'),
+            ("<div title='a > b\nc'>d</div>", "<div title='a > b c'>d</div>"),
+        ],
+    )
+    def test_becomes_a_space(self, markdown: str, expected: str) -> None:
+        assert re.sub(r'\s(?:name|id)="[^"]*"', "", markdown_to_html(markdown)) == expected
+
+
+class TestNewlineInHtmlBlock:
+    """A newline between two characters of text separates words (Issue #475)."""
+
+    @pytest.mark.parametrize(
+        ("markdown", "expected"),
+        [
+            ("<div>a\nb\nc</div>", "<div>a b c</div>"),
+            ("<div>\na\n</div>\n<div>b</div>", "<div>a</div><div>b</div>"),
+            ("<div>a\n<p>b</p>\nc</div>", "<div>a<p>b</p>c</div>"),
+        ],
+    )
+    def test_between_text_becomes_a_space(self, markdown: str, expected: str) -> None:
+        assert re.sub(r'\s(?:name|id)="[^"]*"', "", markdown_to_html(markdown)) == expected
+
+    def test_code_blocks_stay_next_to_each_other(self) -> None:
+        html = re.sub(r'\s(?:name|id)="[^"]*"', "", markdown_to_html("```\na\nb\n```\n\n```\nc\n```"))
+
+        assert html == ('<pre class="codeBlock"><code>a\nb\n</code></pre><pre class="codeBlock"><code>c\n</code></pre>')
+
+    def test_text_like_a_placeholder_is_text(self) -> None:
+        html = markdown_to_html("__PRE_BLOCK_0__ \\_\\_PRE_BLOCK_0\\_\\_\n\n```\na\n```")
+
+        assert html.count("<pre") == 1
+        assert "__PRE_BLOCK_0__" in html
