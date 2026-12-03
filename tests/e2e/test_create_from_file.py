@@ -372,7 +372,7 @@ class TestCreateFromFile:
             # Validate preview page
             async with preview_page_context(real_session, article_key) as preview_page:
                 validator = PreviewValidator(preview_page)
-                toc_result = await validator.validate_toc()
+                toc_result = await validator.validate_toc(["Section 1", "Section 2", "Section 3"])
                 assert toc_result.success, f"TOC validation failed: {toc_result.message}"
         finally:
             await delete_draft_with_retry(real_session, article_key)
@@ -533,7 +533,7 @@ class TestCreateFromFile:
                 image_validator = ImageValidator(preview_page)
 
                 # Verify TOC is displayed
-                toc_result = await preview_validator.validate_toc()
+                toc_result = await preview_validator.validate_toc(["Section 1", "Section 2", "Section 3"])
                 assert toc_result.success, f"TOC validation failed: {toc_result.message}"
 
                 # Verify image is displayed

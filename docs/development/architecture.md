@@ -179,12 +179,14 @@ html = markdown_to_html("# タイトル\n本文")
 ```
 Markdown入力: [TOC]
     ↓
-HTML変換: note.com目次用のiframe埋め込みHTML
+HTML変換: <table-of-contents> 要素
     ↓
-API経由で記事に保存
+API経由で記事に保存・公開（index: true）
 ```
 
-目次はAPI経由でHTML形式で直接送信されます。
+note.comは、保存と公開のリクエストの `index` が `true` のときだけ目次を表示します。`index` の値は、送る本文に `<table-of-contents>` 要素があるかで決めます。判定は `utils/table_of_contents.py` の `has_table_of_contents` にあり、保存（`api/articles.py`）と公開（`api/publishing.py`）の両方が使います。
+
+詳しくは[目次機能](../features/toc.md)を参照してください。
 
 #### 埋め込み（Embed）機能
 
