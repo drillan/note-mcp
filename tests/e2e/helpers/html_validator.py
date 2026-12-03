@@ -95,35 +95,23 @@ class HtmlValidator:
             text: Expected bold text
 
         Returns:
-            ValidationResult with success=True if <strong> or <b> contains text
+            ValidationResult with success=True if <strong> contains text
         """
-        # Try <strong> first
-        strong_elements = self._find_elements_with_text("strong", text)
-        if strong_elements:
-            actual_text = strong_elements[0].get_text().strip()
+        elements = self._find_elements_with_text("strong", text)
+
+        if elements:
+            actual_text = elements[0].get_text().strip()
             return ValidationResult(
                 success=True,
                 expected=f"<strong> containing '{text}'",
                 actual=actual_text,
                 message=f"Found: {actual_text}",
             )
-
-        # Fallback to <b>
-        b_elements = self._find_elements_with_text("b", text)
-        if b_elements:
-            actual_text = b_elements[0].get_text().strip()
-            return ValidationResult(
-                success=True,
-                expected=f"<b> containing '{text}'",
-                actual=actual_text,
-                message=f"[FALLBACK] Found <b> instead of <strong>: {actual_text}",
-            )
-
         return ValidationResult(
             success=False,
-            expected=f"<strong> or <b> containing '{text}'",
+            expected=f"<strong> containing '{text}'",
             actual=None,
-            message=f"No element found matching: <strong> or <b> containing '{text}'",
+            message=f"No element found matching: <strong> containing '{text}'",
         )
 
     async def validate_strikethrough(self, text: str) -> ValidationResult:

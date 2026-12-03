@@ -68,6 +68,19 @@ class TestRegisterInvestigatorTools:
         assert callable(register_investigator_tools)
 
 
+class TestStartCaptureDescription:
+    @pytest.mark.asyncio
+    async def test_domain_example_is_the_host_of_the_api(self) -> None:
+        """note.com's API is at https://note.com/api/…, which api.note.com does not record (Issue #504)."""
+        mcp = FastMCP("test")
+        register_investigator_tools(mcp)
+
+        tool = await mcp.get_tool("investigator_start_capture")
+
+        assert tool is not None
+        assert "（例: note.com）" in tool.parameters["properties"]["domain"]["description"]
+
+
 class TestStartCaptureWithoutAppDataDir:
     """investigator_start_capture reports a missing APP_DATA_DIR as a failed start."""
 

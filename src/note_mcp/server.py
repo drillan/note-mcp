@@ -203,9 +203,11 @@ async def note_set_username(
     session: Session,
     username: Annotated[str, "note.comのユーザー名（URLに表示される名前、例: your_username）"],
 ) -> str:
-    """ユーザー名を手動で設定します。
+    """保存済みのセッションのユーザー名を手動で書き換えます。
 
-    ログイン時にユーザー名の自動取得に失敗した場合に使用します。
+    通常は使いません。note_loginがユーザー名を自動で取得し、取得に失敗すると
+    ログイン自体が失敗してセッションを保存しないためです。ユーザーがユーザー名の
+    書き換えを明示的に求めたときだけ使ってください。ログイン中のアカウントは変わりません。
     ユーザー名はnote.comのプロフィールURLから確認できます。
     例: https://note.com/your_username → your_username
 

@@ -60,14 +60,13 @@ class TestHtmlValidatorBold:
         assert result.success
         assert "strong" in result.expected.lower()
 
-    async def test_b_tag_fallback(self) -> None:
-        """Test <b> tag as fallback."""
+    async def test_b_tag_is_not_bold(self) -> None:
+        """Test that <b> without <strong> fails."""
         html = "<html><body><p>通常 <b>太字テキスト</b> 後続</p></body></html>"
         validator = HtmlValidator(html)
         result = await validator.validate_bold("太字テキスト")
 
-        assert result.success
-        assert "[FALLBACK]" in result.message
+        assert not result.success
 
     async def test_bold_not_found(self) -> None:
         """Test when bold text is not present."""

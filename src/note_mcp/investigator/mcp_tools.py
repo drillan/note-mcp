@@ -50,7 +50,7 @@ def register_investigator_tools(mcp: FastMCP) -> None:
 
     @mcp.tool()
     async def investigator_start_capture(
-        domain: Annotated[str, "キャプチャ対象ドメイン（例: api.note.com）"],
+        domain: Annotated[str, "キャプチャ対象ドメイン（例: note.com）"],
         port: Annotated[int, "プロキシポート"] = 8080,
     ) -> str:
         """キャプチャセッションを開始します。

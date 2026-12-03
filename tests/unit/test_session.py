@@ -292,6 +292,17 @@ class TestSetupInstructions:
         assert "keyrings.alt" not in instructions
         assert "USE_FILE_SESSION=1" in instructions
 
+    def test_linux_suggests_only_a_backend_that_works_with_the_dependencies(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """keyring の libsecret バックエンドには、依存に入っていない PyGObject も要る（Issue #504）."""
+        monkeypatch.setattr("platform.system", lambda: "Linux")
+
+        instructions = "\n".join(_get_setup_instructions())
+
+        assert "sudo apt install gnome-keyring" in instructions
+        assert "libsecret" not in instructions
+
 
 class TestKeyringError:
     """Tests for KeyringError exception."""
