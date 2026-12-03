@@ -180,8 +180,8 @@ def _login_page() -> MagicMock:
     page.context.add_cookies = AsyncMock()
     page.context.cookies = AsyncMock(
         return_value=[
-            {"name": "_note_session_v5", "value": _SESSION_VALUE},
-            {"name": "XSRF-TOKEN", "value": _XSRF_VALUE},
+            {"name": "_note_session_v5", "value": _SESSION_VALUE, "domain": ".note.com"},
+            {"name": "XSRF-TOKEN", "value": _XSRF_VALUE, "domain": ".note.com"},
         ]
     )
     return page
@@ -438,7 +438,7 @@ class TestLoginXsrfToken:
         get_current_user = AsyncMock(return_value=_LOGGED_IN_USER)
 
         session = await self._login(
-            [{"name": "_note_session_v5", "value": _SESSION_VALUE}],
+            [{"name": "_note_session_v5", "value": _SESSION_VALUE, "domain": ".note.com"}],
             get_current_user,
             events,
         )
@@ -454,7 +454,10 @@ class TestLoginXsrfToken:
         get_current_user = AsyncMock(return_value=_LOGGED_IN_USER)
 
         session = await self._login(
-            [{"name": "_note_session_v5", "value": _SESSION_VALUE}, {"name": "XSRF-TOKEN", "value": _XSRF_VALUE}],
+            [
+                {"name": "_note_session_v5", "value": _SESSION_VALUE, "domain": ".note.com"},
+                {"name": "XSRF-TOKEN", "value": _XSRF_VALUE, "domain": ".note.com"},
+            ],
             get_current_user,
             events,
         )

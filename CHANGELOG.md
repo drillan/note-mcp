@@ -30,6 +30,8 @@ note-mcp の利用者に影響する変更を記録します。書き方とバ�
 - `note_list_articles` の `page` は、`status` で絞り込んだ記事を `limit` 件ずつに分けたページの番号になりました。以前は note.com の一覧のページの番号でした。一覧を最後のページまで読めないときはエラーを返します。(#465)
 - `note_create_from_file` と、`file_path` を渡した `note_publish_article` は、先頭のフロントマターが YAML として読めないか「キー: 値」の形でないとエラーを返します。以前はフロントマターを捨てて続けていました。(#475)
 - 同じ 2 つのツールは、フロントマターの `tags` に文字列でない値（`2026`、`yes`、マッピングなど）があるとエラーを返します。`"2026"` のように引用符で囲んでください。以前は、配列の中の数値などを文字列に変え、配列の外の値は捨てていました。(#475)
+- `note_check_auth` は、保存済みのセッションが受け付けられるかを note.com に問い合わせます。受け付けられないときは再ログインを案内し、確認できないときはエラー（`api_error`）を返します。表示するユーザー名は、保存された名前ではなく note.com が返した名前です。(#476)
+- `note_show_preview` と `note_logout` は、ログイン中はエラー（`login_in_progress`）を返します。ログイン中の 2 つ目の `note_login` も同じです。(#476)
 
 #### 記事の本文（Markdown）
 
@@ -102,6 +104,10 @@ note-mcp の利用者に影響する変更を記録します。書き方とバ�
 - `note_get_article` の本文では、記法として読まれる記号に `\` を付けます。保存し直しても同じ記事になるようにするためです。(#415, #449)
 - `note_delete_draft` は、公開済みの記事だけでなく、下書き以外の記事をすべて拒否します。(#465)
 - ログインが終わると、成功しても失敗してもブラウザを閉じます。(#343)
+- `note_list_articles` は、下書きと公開済みのほかのステータスを `[公開済み]` と表示せず、note.com の値（`private`・`deleted`）で表示します。(#476)
+- `note_show_preview` の説明に、既定では画面に何も表示されないことを書きました。記事を指定する引数の説明も、記事キーと数字の ID のどちらを使えるかに合わせて直しました。(#476)
+- キーリングが使えないときの案内を、`keyrings.alt` から `USE_FILE_SESSION=1` に変えました。(#476)
+- ログインしているユーザーの取得の待ち時間の上限を、5 秒から 30 秒に延ばしました。(#476)
 - Investigator の CLI の `analyze` は URL を省略せずに表示し、`--body` でヘッダーと本文も表示します。(#394, #401)
 
 ### 修正
@@ -128,6 +134,9 @@ note-mcp の利用者に影響する変更を記録します。書き方とバ�
 - `note_login` が空の `user_id` を保存することがある問題を直しました。(#283)
 - note.com が受け付けなくなったセッションが保存されていると、`note_login` がログインのページを開かずに失敗する問題を直しました。手動ログインの途中でログイン以外のページへ移っても、ログインするまで待ち続けます。ログインしていないという応答のエラーのコードは、`api_error` から `not_authenticated` に変わりました。(#469)
 - `python -m note_mcp` で起動したサーバーで、`note_create_draft` が `'module' object is not callable` で失敗する問題を直しました。(#451)
+- `note_show_preview` が、プレビューのページが HTTP のエラーを返しても「プレビューを表示しました」と返す問題を直しました。エラーを返します。(#476)
+- ブラウザかページが異常終了した後、サーバーを起動し直すまで `note_show_preview` が失敗し続ける問題を直しました。(#476)
+- `note_set_username` が、末尾に改行のある名前を保存する問題を直しました。(#476)
 
 #### Markdown から記事への変換
 
@@ -169,6 +178,7 @@ note-mcp の利用者に影響する変更を記録します。書き方とバ�
 #### サーバーの終了
 
 - サーバーの終了時に、ブラウザと Investigator のキャプチャを閉じるようにしました。`python -m note_mcp` で起動したサーバーは、SIGTERM と SIGINT（Ctrl-C）でも閉じてから終了します（Windows を除く）。(#351, #363, #364, #369)
+- ツールの呼び出しがクライアントに取り消されると、ブラウザや Investigator のプロキシ（mitmdump）を閉じる処理が途中で止まる問題を直しました。閉じ終えてから取り消しを伝えます。閉じる手順には、それぞれ 10 秒の上限があります（mitmdump の停止は、5 秒で強制終了して終わるまで待ちます）。ログインやプレビューのための Playwright の起動中に取り消されたときも、起動したプロセスを残しません。(#476)
 
 #### Investigator
 
@@ -186,7 +196,11 @@ note-mcp の利用者に影響する変更を記録します。書き方とバ�
 - HTTP サーバーは、既定で `127.0.0.1` だけで待ち受け、`Host` と `Origin` を検査します。外部のサイトが DNS rebinding で手元のサーバーを操作することを防ぐためです。`fastmcp run` での起動には適用されません。HTTP サーバーに認証はありません。(#309)
 - `note_login` が、全ライブラリの DEBUG ログを標準エラー出力と `/tmp/note_mcp_login.log` に書く設定をやめました。古いファイルには cookie が含まれている可能性があるので、残っていれば削除してください。(#344)
 - セッションのファイル `session.json` を、umask にかかわらず権限 600 で保存します。以前のファイルの権限は、次にセッションを保存するまで変わりません。`session.json` がシンボリックリンクのときは、通常のファイルに置き換わります。(#429)
-- `note_logout` は、キーリングの操作が失敗したときに、成功と表示せずエラーにします。キーリングが「削除できない」と答えたときは、これまでどおりセッションがないものとして扱います。(#282)
+- `note_logout` は、キーリングの操作が失敗したときに、成功と表示せずエラーにします。削除した後にセッションが残っていないことも確認し、残っているときと確認できないときはエラーにします。(#282, #476)
+- 保存済みのセッションが壊れているときのエラーとログに、保存された cookie の値が出る問題を直しました。(#476)
+- `note_show_preview` のエラーとログに、プレビュー用アクセスキー付きの URL が出る問題を直しました。(#476)
+- `note_login` は、note.com の cookie だけを保存します。以前は、ブラウザにあるほかのサイトの cookie でも、名前が同じなら保存して note.com に送ることがありました。(#476)
+- HTTP サーバーの説明（`--help` と `docs/guide/http.md`）に、ポートに届く端末からサーバー側のファイルを読み取れることを書きました。(#476)
 - Investigator のプロキシは `127.0.0.1` だけで待ち受けます。以前は LAN のほかの端末からも使える設定でした。(#405)
 - Investigator は、キーリングに保存したセッションを読みません。(#405)
 - Investigator のキャプチャのファイルと、CLI の `export` が書く JSON を、権限 600 で作ります。以前に作ったファイルの権限は変わりません。(#440)
@@ -197,4 +211,5 @@ note-mcp の利用者に影響する変更を記録します。書き方とバ�
 
 - Docker の構成（`Dockerfile`、`docker-compose.yml` など）を削除しました。Investigator は手元の PC で直接動かします。(#403)
 - `note_mcp.utils.logging`（`setup_logging`、`get_logger`、`CookieMaskingFilter`）を削除しました。(#348)
+- 使われていない `models.BrowserArticleResult`、`models.DeleteDraftInput`、`models.DeleteAllDraftsInput` と、モジュール `note_mcp.browser.url_helpers` を削除しました。(#476)
 - 次の関数と定数を削除しました: `models.from_api_response`、`auth.browser.get_user_from_browser`、`utils.markdown_to_html` の `has_embed_url` と `protected_content_transformer`、`api.images.IMAGE_UPLOAD_ENDPOINTS`、`api.articles.DELETE_ALL_DRAFTS_MAX_PAGES`（`api.listing.NOTE_LIST_MAX_PAGES` に置き換え）、`api.client` の `RATE_LIMIT_REQUESTS` と `RATE_LIMIT_WINDOW`（リクエストの数を実際には制限していませんでした）。(#283, #325, #333, #284, #465, #474)

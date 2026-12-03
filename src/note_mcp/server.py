@@ -10,6 +10,7 @@ import os
 from collections.abc import AsyncIterator
 from typing import Annotated, Any
 
+import httpx2
 from fastmcp import FastMCP
 from fastmcp.server.lifespan import lifespan
 
@@ -22,7 +23,7 @@ from note_mcp.api.images import insert_image_via_api, upload_body_image, upload_
 from note_mcp.api.listing import list_articles
 from note_mcp.api.preview import get_preview_html
 from note_mcp.api.publishing import publish_article
-from note_mcp.auth.browser import login_with_browser
+from note_mcp.auth.browser import login_with_browser, read_user
 from note_mcp.auth.session import SessionManager
 from note_mcp.browser.manager import BrowserManager
 from note_mcp.browser.preview import show_preview
@@ -92,6 +93,14 @@ def _failed_embed_lines(failed_urls: list[str], indent: str = "") -> list[str]:
     ]
 
 
+# private and deleted are shown as note.com names them: what they mean for an article was not measured
+_STATUS_LABELS = {
+    ArticleStatus.DRAFT: "下書き",
+    ArticleStatus.PUBLISHED: "公開済み",
+    ArticleStatus.PRIVATE: ArticleStatus.PRIVATE.value,
+    ArticleStatus.DELETED: ArticleStatus.DELETED.value,
+}
+
 _DRAFT_TAGS_REJECTED = (
     "下書きの作成・保存ではタグを付けられません（note.com が下書きにタグを保存しないため）。"
     "タグは note_publish_article の tags で付けてください。"
@@ -137,7 +146,8 @@ async def note_login(
 async def note_check_auth() -> str:
     """現在の認証状態を確認します。
 
-    保存されているセッション情報を確認し、有効かどうかを返します。
+    保存されているセッションがnote.comに受け付けられるかを問い合わせ、結果を返します。
+    ユーザー名には、note.comが返した名前を表示します。確認できなかったときはエラーを返します。
 
     Returns:
         認証状態のメッセージ
@@ -152,7 +162,20 @@ async def note_check_auth() -> str:
     if session.is_expired():
         return "セッションの有効期限が切れています。note_loginで再ログインしてください。"
 
-    return f"認証済みです。ユーザー名: {session.username}"
+    try:
+        user = await read_user(session.cookies)
+    except NoteAPIError as e:
+        if e.code != ErrorCode.NOT_AUTHENTICATED:
+            raise
+        return "保存済みのセッションは、note.comに受け付けられませんでした。note_loginで再ログインしてください。"
+    except httpx2.HTTPError as e:
+        raise NoteAPIError(
+            code=ErrorCode.API_ERROR,
+            message=f"認証状態をnote.comに確認できませんでした: {type(e).__name__}: {e}",
+            details={"cause_type": type(e).__name__},
+        ) from e
+
+    return f"認証済みです。ユーザー名: {user.urlname}"
 
 
 @mcp.tool()
@@ -161,10 +184,13 @@ async def note_logout() -> str:
     """note.comからログアウトします。
 
     保存されているセッション情報を削除します。
+    ログイン中は何も削除せず、エラー（login_in_progress）を返します。
 
     Returns:
         ログアウト結果のメッセージ
     """
+    # The login would save its session right after the logout
+    BrowserManager.require_no_login()
     _session_manager.clear()
     return "ログアウトしました。"
 
@@ -191,7 +217,7 @@ async def note_set_username(
     # Validate username format
     import re
 
-    if not re.match(r"^[a-zA-Z0-9_-]+$", username):
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+", username):
         return "無効なユーザー名です。英数字、アンダースコア、ハイフンのみ使用できます。"
 
     # Create updated session with new username
@@ -252,11 +278,11 @@ async def note_create_draft(
 @require_session
 async def note_get_article(
     session: Session,
-    article_id: Annotated[str, "取得する記事のID"],
+    article_id: Annotated[str, "取得する記事のキー（例: n1234567890ab）"],
 ) -> str:
     """記事の内容を取得します。
 
-    指定したIDの記事のタイトル、本文、ステータスを取得します。
+    指定したキーの記事のタイトル、本文、ステータスを取得します。
     記事を編集する前に既存内容を確認する際に使用します。
     公開済みの記事に note_update_article で保存した未公開の変更があるときは、
     公開中の内容ではなく、その変更（note_publish_article で公開される内容）を返します。
@@ -267,7 +293,7 @@ async def note_get_article(
     3. note_update_article で更新を保存
 
     Args:
-        article_id: 取得する記事のID
+        article_id: 取得する記事のキー（数字のIDはエラー）
 
     Returns:
         記事の内容（タイトル、本文、ステータス）
@@ -290,7 +316,9 @@ async def note_get_article(
 @require_session
 async def note_update_article(
     session: Session,
-    article_id: Annotated[str, "更新する記事のID"],
+    article_id: Annotated[
+        str, "更新する記事のキー（例: n1234567890ab）または数字のID。本文に埋め込みがあるときはキーが必要"
+    ],
     title: Annotated[str, "新しいタイトル"],
     body: Annotated[str, "新しい本文（Markdown形式）"],
     tags: Annotated[list[str] | None, _DRAFT_TAGS_ARG] = None,
@@ -304,7 +332,7 @@ async def note_update_article(
     タグは公開するときに note_publish_article の tags で付けます。
 
     Args:
-        article_id: 更新する記事のID
+        article_id: 更新する記事のキーまたは数字のID（本文に埋め込みがあるときはキー）
         title: 新しいタイトル
         body: 新しい本文（Markdown形式）
         tags: 指定しない。空でないタグを指定するとエラー（invalid_input）を返し、保存しない
@@ -327,7 +355,7 @@ async def note_update_article(
 async def note_upload_eyecatch(
     session: Session,
     file_path: Annotated[str, "アップロードする画像ファイルのパス"],
-    note_id: Annotated[str, "画像を関連付ける記事のID（数字のみ）"],
+    note_id: Annotated[str, "画像を関連付ける記事のキー（例: n1234567890ab）または数字のID"],
 ) -> str:
     """記事のアイキャッチ（見出し）画像をアップロードします。
 
@@ -339,7 +367,7 @@ async def note_upload_eyecatch(
 
     Args:
         file_path: アップロードする画像ファイルのパス
-        note_id: 画像を関連付ける記事のID
+        note_id: 画像を関連付ける記事のキーまたは数字のID
 
     Returns:
         アップロード結果（画像URLを含む）
@@ -382,22 +410,22 @@ async def note_upload_body_image(
 async def note_insert_body_image(
     session: Session,
     file_path: Annotated[str, "挿入する画像ファイルのパス"],
-    article_id: Annotated[str, "画像を挿入する記事のID（数値またはキー形式）"],
+    article_id: Annotated[str, "画像を挿入する記事のキー（例: n1234567890ab）"],
     caption: Annotated[str | None, "画像のキャプション（オプション）"] = None,
 ) -> str:
     """記事本文内に画像を直接挿入します。
 
-    API経由で画像をアップロードし、ProseMirrorで直接挿入します。
+    API経由で画像をアップロードし、本文の末尾に足して下書きとして保存します。
     JPEG、PNG、GIF形式の画像を挿入できます。
     最大ファイルサイズは10MBです。
     公開済みの記事に note_update_article で保存した未公開の変更があるときは、
     その変更の本文の末尾に画像を足して保存します。公開中の記事は変わりません。
 
-    note_list_articlesで記事一覧を取得し、IDを確認できます。
+    note_list_articlesで記事一覧を取得し、キーを確認できます。
 
     Args:
         file_path: 挿入する画像ファイルのパス
-        article_id: 画像を挿入する記事のID（数値またはキー形式）
+        article_id: 画像を挿入する記事のキー（数字のIDはエラー）
         caption: 画像のキャプション（オプション）
 
     Returns:
@@ -466,6 +494,11 @@ async def note_show_preview(
     API経由でプレビューアクセストークンを取得し、直接プレビューURLにアクセスします。
     エディターページを経由しないため、高速かつ安定しています。
 
+    既定ではブラウザをheadlessモードで開くため、画面には何も表示されません。
+    ウィンドウを表示するには、サーバーの環境変数にNOTE_MCP_TEST_HEADLESS=falseを設定します。
+    内容を読むだけならnote_get_preview_htmlを使います。
+    ログイン中はエラー（login_in_progress）を返します。
+
     Args:
         article_key: プレビューする記事のキー
 
@@ -503,7 +536,7 @@ async def note_get_preview_html(
 @require_session
 async def note_publish_article(
     session: Session,
-    article_id: Annotated[str | None, "公開する下書き記事のID（新規作成時は省略）"] = None,
+    article_id: Annotated[str | None, "公開する下書き記事のキー（例: n1234567890ab。新規作成時は省略）"] = None,
     file_path: Annotated[str | None, "タグを取得するMarkdownファイルのパス"] = None,
     title: Annotated[str | None, "記事タイトル（新規作成時は必須）"] = None,
     body: Annotated[str | None, "記事本文（Markdown形式、新規作成時は必須）"] = None,
@@ -528,7 +561,7 @@ async def note_publish_article(
     Markdownファイルのフロントマターからタグを取得します。
 
     Args:
-        article_id: 公開する下書き記事のID（新規作成時は省略）
+        article_id: 公開する下書き記事のキー（数字のIDはエラー。新規作成時は省略）
         file_path: タグを取得するMarkdownファイルのパス（既存下書き公開時のみ有効）
         title: 記事タイトル（新規作成時は必須）
         body: 記事本文（Markdown形式、新規作成時は必須）
@@ -623,7 +656,7 @@ async def note_list_articles(
     # Format article list
     lines = [f"記事一覧（{result.total}件中{len(result.articles)}件、ページ{result.page}）:"]
     for article in result.articles:
-        status_label = "下書き" if article.status == ArticleStatus.DRAFT else "公開済み"
+        status_label = _STATUS_LABELS[article.status]
         lines.append(f"  - [{status_label}] {article.title} (ID: {article.id}、キー: {article.key})")
 
     if result.has_more:

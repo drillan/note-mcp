@@ -44,7 +44,7 @@ class TestLoginFlow:
             mock_page.context = AsyncMock()
             mock_page.context.cookies = AsyncMock(
                 return_value=[
-                    {"name": "_note_session_v5", "value": "session456"},
+                    {"name": "_note_session_v5", "value": "session456", "domain": ".note.com"},
                 ]
             )
             mock_page.context.add_cookies = AsyncMock()
@@ -87,7 +87,7 @@ class TestLoginFlow:
             mock_page.context = AsyncMock()
             mock_page.context.cookies = AsyncMock(
                 return_value=[
-                    {"name": "_note_session_v5", "value": "session456"},
+                    {"name": "_note_session_v5", "value": "session456", "domain": ".note.com"},
                 ]
             )
             mock_page.context.add_cookies = AsyncMock()
@@ -130,8 +130,8 @@ class TestLoginFlow:
             mock_page.context = AsyncMock()
             mock_page.context.cookies = AsyncMock(
                 return_value=[
-                    {"name": "note_gql_auth_token", "value": "token123"},
-                    {"name": "_note_session_v5", "value": "session456"},
+                    {"name": "note_gql_auth_token", "value": "token123", "domain": ".note.com"},
+                    {"name": "_note_session_v5", "value": "session456", "domain": ".note.com"},
                 ]
             )
             mock_page.evaluate = AsyncMock(return_value=None)
@@ -170,8 +170,8 @@ class TestLoginFlow:
             mock_page.context = AsyncMock()
             mock_page.context.cookies = AsyncMock(
                 return_value=[
-                    {"name": "note_gql_auth_token", "value": "token123"},
-                    {"name": "_note_session_v5", "value": "session456"},
+                    {"name": "note_gql_auth_token", "value": "token123", "domain": ".note.com"},
+                    {"name": "_note_session_v5", "value": "session456", "domain": ".note.com"},
                 ]
             )
             mock_page.evaluate = AsyncMock(return_value=None)

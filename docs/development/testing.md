@@ -92,7 +92,7 @@ E2Eテストは実際のnote.com環境で記事操作とMarkdown変換を検証�
 
 3. `note-mcp-dev` の `note_login` を呼び、開いたブラウザで開発用アカウントにログインする（300 秒以内）。**`USE_FILE_SESSION=1` の無い普段のサーバーで呼ぶと、キーリングのセッションが開発用アカウントのもので上書きされる**ので、サーバーの名前を確かめてから呼ぶ
 4. `note-mcp-dev` の `note_check_auth` を呼び、`認証済みです。ユーザー名: <開発用アカウントのユーザー名>` が返ることと、データディレクトリに `session.json` ができたことを確かめる
-5. e2e を走らせる。最初は、記事を作らずに note.com の記事一覧を読むテスト 2 件で確かめられる（`note_check_auth` は保存されたファイルを読むだけで、note.com には問い合わせない）
+5. e2e を走らせる。最初は、記事を作らずに note.com の記事一覧を読むテスト 2 件で確かめられる
 
    ```bash
    NOTE_MCP_E2E_DEV_USER=<開発用アカウントのユーザー名> scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -k test_list_articles
@@ -104,7 +104,7 @@ E2Eテストは実際のnote.com環境で記事操作とMarkdown変換を検証�
 - `note_set_username` でユーザー名を合わせない。書き換わるのは保存された名前だけで、cookie は別のアカウントのまま残り、持ち主の確認が通ってしまう
 - 削除せずに `scripts/run_e2e_dev.sh` を走らせても、ユーザー名が `NOTE_MCP_E2E_DEV_USER` と違うので終了コード 2 で止まる
 
-**セッションが note.com 側で無効になった場合**も、`note_logout` のあとに手順 3 と 4 を行います。保存するセッションには有効期限が入らない（`expires_at` が `None`）ため、`note_check_auth` と e2e は無効になったことを事前に検出できず、note.com へのリクエストが失敗して初めて分かります。
+**セッションが note.com 側で無効になった場合**も、`note_logout` のあとに手順 3 と 4 を行います。保存するセッションには有効期限が入らない（`expires_at` が `None`）ため、e2e は無効になったことを事前に検出できず、note.com へのリクエストが失敗して初めて分かります。`note_check_auth` は note.com に問い合わせるので、走らせる前に確認できます。
 
 #### 自動ログインの認証情報（任意）
 

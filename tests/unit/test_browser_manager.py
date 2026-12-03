@@ -39,8 +39,9 @@ class TestBrowserManager:
 
         with patch("note_mcp.browser.manager.async_playwright") as mock_playwright:
             mock_browser = AsyncMock()
+            mock_browser.is_connected = MagicMock(return_value=True)
             mock_context = AsyncMock()
-            mock_page = AsyncMock()
+            mock_page = AsyncMock(on=MagicMock())
             mock_page.is_closed = MagicMock(return_value=False)
 
             mock_pw = AsyncMock()
@@ -69,7 +70,7 @@ class TestBrowserManager:
         mock_page = AsyncMock()
         mock_page.is_closed = MagicMock(return_value=False)
         manager._page = mock_page
-        manager._browser = AsyncMock()
+        manager._browser = AsyncMock(is_connected=MagicMock(return_value=True))
         manager._context = AsyncMock()
         manager._lock = asyncio.Lock()
 
@@ -125,7 +126,7 @@ class TestBrowserManagerHeadlessParameter:
         with patch("note_mcp.browser.manager.async_playwright") as mock_playwright:
             mock_browser = AsyncMock()
             mock_context = AsyncMock()
-            mock_page = AsyncMock()
+            mock_page = AsyncMock(on=MagicMock())
             mock_page.is_closed = MagicMock(return_value=False)
 
             mock_pw = AsyncMock()
@@ -149,7 +150,7 @@ class TestBrowserManagerHeadlessParameter:
         with patch("note_mcp.browser.manager.async_playwright") as mock_playwright:
             mock_browser = AsyncMock()
             mock_context = AsyncMock()
-            mock_page = AsyncMock()
+            mock_page = AsyncMock(on=MagicMock())
             mock_page.is_closed = MagicMock(return_value=False)
 
             mock_pw = AsyncMock()
@@ -175,7 +176,7 @@ class TestBrowserManagerHeadlessParameter:
         ):
             mock_browser = AsyncMock()
             mock_context = AsyncMock()
-            mock_page = AsyncMock()
+            mock_page = AsyncMock(on=MagicMock())
             mock_page.is_closed = MagicMock(return_value=False)
 
             mock_pw = AsyncMock()
@@ -202,7 +203,7 @@ class TestBrowserManagerHeadlessParameter:
         manager = BrowserManager.get_instance()
 
         # Set up existing browser and page
-        mock_browser = AsyncMock()
+        mock_browser = AsyncMock(is_connected=MagicMock(return_value=True))
         mock_page = AsyncMock()
         mock_page.is_closed = MagicMock(return_value=False)
 
@@ -248,7 +249,7 @@ class TestBrowserManagerLock:
             return mock_page
 
         manager._page = mock_page
-        manager._browser = AsyncMock()
+        manager._browser = AsyncMock(is_connected=MagicMock(return_value=True))
         manager._context = AsyncMock()
         manager._lock = asyncio.Lock()
 
@@ -345,7 +346,7 @@ class TestBrowserManagerCleanup:
         with pytest.raises(RuntimeError):
             await manager.close()
 
-        new_page = AsyncMock()
+        new_page = AsyncMock(on=MagicMock())
         new_page.is_closed = MagicMock(return_value=False)
         new_pw = AsyncMock()
         new_browser = AsyncMock()

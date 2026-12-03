@@ -90,7 +90,8 @@ class TestCloseAll:
         assert "RuntimeError: first failed" in caplog.text
 
     @pytest.mark.asyncio
-    async def test_cancellation_is_not_caught(self) -> None:
+    async def test_cancellation_is_raised_after_the_later_steps(self) -> None:
+        """Stopping at the cancellation left the later resources open (Issue #476)."""
         second = _Step()
 
         async def cancelled() -> None:
@@ -99,7 +100,7 @@ class TestCloseAll:
         with pytest.raises(asyncio.CancelledError):
             await close_all([("Closing the first", cancelled), ("Closing the second", second)])
 
-        assert not second.called
+        assert second.called
 
 
 class TestCloseNotingFailure:
