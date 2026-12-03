@@ -128,9 +128,11 @@ class TestResolveNumericId:
             assert await resolve_numeric_id(_session(), "n65f7c5929080") == str(body["data"]["id"])
 
     @pytest.mark.asyncio
-    async def test_invalid_format_is_rejected(self) -> None:
-        with pytest.raises(NoteAPIError) as exc_info:
-            await resolve_numeric_id(_session(), "not-an-id")
+    # str.isdigit() is also true for the full-width digits and the superscript (Issue #474)
+    @pytest.mark.parametrize("article_id", ["not-an-id", "１２３", "12²"])
+    async def test_invalid_format_is_rejected(self, article_id: str) -> None:
+        with pytest.raises(NoteAPIError, match="Invalid article ID format") as exc_info:
+            await resolve_numeric_id(_session(), article_id)
 
         assert exc_info.value.code == ErrorCode.INVALID_INPUT
 

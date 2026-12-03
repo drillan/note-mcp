@@ -887,6 +887,30 @@ _TAGS_IN_ADVICE = [
 ]
 
 
+class TestTagsWithoutAName:
+    """A tag without a name is refused before anything is sent; it was published as "#" (Issue #474)."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("tag", ["", "#", "##", " ", "# ", "　"])
+    @pytest.mark.parametrize("new_article", [True, False], ids=["new article", "existing draft"])
+    async def test_sends_nothing(self, tag: str, new_article: bool) -> None:
+        tags = ["python", tag]
+        article_input = ArticleInput(title="New", body="Content.", tags=tags) if new_article else None
+
+        with patch_api_client() as mock_client_class, pytest.raises(NoteAPIError) as exc_info:
+            await publish_article(
+                create_mock_session(),
+                article_id=None if new_article else _RECORDED_KEY,
+                article_input=article_input,
+                tags=None if new_article else tags,
+            )
+
+        assert exc_info.value.code == ErrorCode.INVALID_INPUT
+        assert repr(tag) in exc_info.value.message
+        assert exc_info.value.details["tags"] == tags
+        mock_client_class.assert_not_called()
+
+
 class TestPublishAgainAdviceKeepsTags:
     """Issue #470: tags are saved only by publishing, so the advised call must carry them."""
 
@@ -1024,15 +1048,20 @@ class TestPublishResultIsUnknown:
         assert exc_info.value.details["may_be_published"] is True
 
     @pytest.mark.asyncio
-    async def test_note_error_body_means_not_published(self) -> None:
-        """note.com answered that it failed. The body is made for this test, not recorded."""
+    @pytest.mark.parametrize(
+        ("note_error", "shown"),
+        [({"message": "公開できません"}, "公開できません"), ({"code": "invalid_param"}, "invalid_param")],
+        ids=["message", "code only"],
+    )
+    async def test_note_error_body_means_not_published(self, note_error: dict[str, str], shown: str) -> None:
+        """note.com answered that it failed. The bodies are made for this test, not recorded."""
         client = _mock_client(load_note_response("note_detail_draft_true_draft.json"))
-        client.put.return_value = {"error": {"message": "公開できません"}}
+        client.put.return_value = {"error": note_error}
 
         with pytest.raises(NoteAPIError) as exc_info:
             await _publish_existing(client)
 
-        assert "公開できません" in exc_info.value.message
+        assert shown in exc_info.value.message
         assert "分かりません" not in exc_info.value.message
 
     @pytest.mark.asyncio
