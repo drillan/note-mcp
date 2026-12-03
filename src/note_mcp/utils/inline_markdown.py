@@ -373,8 +373,9 @@ class _Block:
             return
         if tag == "code":
             if len(element.children) == 1 and isinstance(element.children[0], str):
-                text = element.children[0]
-                self._add(_code_span(text), f"<code>{escape_all(text)}</code>", self._new_choice(_Kind.ELEMENT))
+                # markdown_to_html writes a code span as text, so the safe form is that text (Issue #489)
+                code_span = _code_span(element.children[0])
+                self._add(code_span, escape_all(code_span), self._new_choice(_Kind.ELEMENT))
                 return
             self.add_fixed("<code>")
             self.add_nodes(element.children, element)

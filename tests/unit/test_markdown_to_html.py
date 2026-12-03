@@ -98,10 +98,9 @@ class TestMarkdownToHtml:
         assert "</p></li>" in result  # p closed before li
 
     def test_code_inline_conversion(self) -> None:
-        """Test converting inline code."""
+        """Inline code stays text with its backticks (Issue #489)."""
         result = markdown_to_html("Use `code` here.")
-        assert "<code " in result or "<code>" in result
-        assert "code" in result
+        assert ">Use `code` here.</p>" in result
 
     def test_code_block_conversion(self) -> None:
         """Test converting code blocks."""

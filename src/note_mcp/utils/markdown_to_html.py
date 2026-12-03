@@ -14,6 +14,7 @@ from markdown_it.common.utils import escapeHtml, isStrSpace, unescapeAll
 from markdown_it.renderer import RendererHTML
 from markdown_it.rules_block import StateBlock, heading, lheading, paragraph
 from markdown_it.rules_core import StateCore
+from markdown_it.rules_inline import StateInline, backtick
 from markdown_it.token import Token
 from markdown_it.utils import EnvType, OptionsDict
 
@@ -809,8 +810,30 @@ def _atx_heading(state: StateBlock, start_line: int, end_line: int, silent: bool
     return True
 
 
+def _code_span_as_text(state: StateInline, silent: bool) -> bool:
+    """markdown-it-py's code span rule, pushing the span as text with its backticks (Issue #489).
+
+    note.com's editor has no inline code and keeps the backticks typed, while
+    its stylesheet shows <code> as a block of its own.
+
+    Not a render rule: the token no longer has the spaces next to the backticks.
+    """
+    start = state.pos
+    if not backtick(state, silent):
+        return False
+    # No token is pushed for backticks without a closing run
+    if state.tokens and state.tokens[-1].type == "code_inline":
+        token = state.tokens[-1]
+        token.type, token.tag, token.markup = "text", "", ""
+        token.content = state.src[start : state.pos].replace("\n", " ")
+    return True
+
+
 def _create_markdown_parser() -> MarkdownIt:
-    """CommonMark parser with strikethrough, line breaks as <br>, the [TOC] and alignment notations and embed lines."""
+    """CommonMark parser with note.com's rules.
+
+    Strikethrough, line breaks as <br>, code spans as text, the [TOC] and alignment notations and embed lines.
+    """
     md = MarkdownIt(options_update={"maxNesting": _PARSER_MAX_NESTING}).enable("strikethrough")
     md.block.ruler.before("code", "refuse_deep_nesting", _refuse_deep_nesting)
     md.block.ruler.at("paragraph", _paragraph)
@@ -819,6 +842,7 @@ def _create_markdown_parser() -> MarkdownIt:
     # "**" and "~~" next to CJK characters and punctuation open and close (Issue #263, #169, #420)
     md.inline.ruler.at("emphasis", tokenize_emphasis)
     md.inline.ruler.at("strikethrough", tokenize_strikethrough)
+    md.inline.ruler.at("backticks", _code_span_as_text)
     md.add_render_rule("softbreak", _render_line_break)
     md.add_render_rule("hardbreak", _render_line_break)
     # Before lheading, so a notation or embed line followed by "===" is not a setext heading
