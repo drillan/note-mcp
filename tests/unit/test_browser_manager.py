@@ -203,7 +203,7 @@ class TestBrowserManagerHeadlessParameter:
         manager = BrowserManager.get_instance()
 
         # Set up existing browser and page
-        mock_browser = AsyncMock()
+        mock_browser = AsyncMock(is_connected=MagicMock(return_value=True))
         mock_page = AsyncMock()
         mock_page.is_closed = MagicMock(return_value=False)
 
