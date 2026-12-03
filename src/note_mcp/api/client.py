@@ -1,12 +1,11 @@
 """note.com API client using httpx2.
 
 Provides authenticated access to note.com API endpoints
-with rate limiting and error handling.
+with error handling.
 """
 
 from __future__ import annotations
 
-import time
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, Self
 
@@ -29,11 +28,8 @@ NOTE_EDITOR_REFERER = "https://editor.note.com/"
 # Common User-Agent string for API requests
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
 
-# Rate limiting configuration
-RATE_LIMIT_REQUESTS = 10  # Maximum requests per minute
-RATE_LIMIT_WINDOW = 60  # Window size in seconds
-
-# Default timeout for requests (seconds)
+# Timeout for requests (seconds), also for those sent without NoteAPIClient
+# (the image upload to S3, the preview page)
 DEFAULT_TIMEOUT = 30
 
 # Characters of a response body kept in error messages and details
@@ -74,7 +70,8 @@ def is_client_error(error: NoteAPIError) -> bool:
 class NoteAPIClient:
     """HTTP client for note.com API.
 
-    Provides authenticated requests with rate limiting and error handling.
+    Provides authenticated requests with error handling. The number of requests
+    is not limited here: note.com's HTTP 429 is raised as RATE_LIMITED.
     Use as async context manager for proper resource management.
 
     Attributes:
@@ -89,7 +86,6 @@ class NoteAPIClient:
         """
         self.session = session
         self._client: httpx2.AsyncClient | None = None
-        self._request_times: list[float] = []
 
     async def __aenter__(self) -> Self:
         """Enter async context manager."""
@@ -146,25 +142,6 @@ class NoteAPIClient:
 
         return headers
 
-    async def _check_rate_limit(self) -> None:
-        """Check and enforce rate limiting.
-
-        Cleans up old timestamps and checks if we've exceeded the limit.
-        """
-        now = time.time()
-        window_start = now - RATE_LIMIT_WINDOW
-
-        # Clean up old timestamps
-        self._request_times = [t for t in self._request_times if t > window_start]
-
-        # Note: We don't actively wait here, we just track
-        # The actual rate limit error will come from the server
-        # This is mainly for client-side tracking
-
-    def _track_request(self) -> None:
-        """Track a request for rate limiting."""
-        self._request_times.append(time.time())
-
     async def _request(
         self,
         method: str,
@@ -178,7 +155,7 @@ class NoteAPIClient:
     ) -> dict[str, Any]:
         """Make an HTTP request to the API.
 
-        Centralizes: init check, rate limit, tracking, headers, error handling.
+        Centralizes: init check, headers, error handling.
 
         Args:
             method: HTTP method (GET, POST, PUT, DELETE)
@@ -198,9 +175,6 @@ class NoteAPIClient:
         """
         if self._client is None:
             raise RuntimeError("Client not initialized. Use 'async with' context manager.")
-
-        await self._check_rate_limit()
-        self._track_request()
 
         headers = self._build_headers(include_xsrf=include_xsrf)
 
