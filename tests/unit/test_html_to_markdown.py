@@ -1005,8 +1005,7 @@ class TestInlineElementsInListItem:
                 id="bold-italic-br",
             ),
             pytest.param(
-                f'<ol {_attrs(1)}><li><p {_attrs(2)}><a href="{_GITHUB_URL}">x</a>'
-                " と <s>y</s> と <code>z</code></p></li></ol>",
+                f'<ol {_attrs(1)}><li><p {_attrs(2)}><a href="{_GITHUB_URL}">x</a> と <s>y</s> と `z`</p></li></ol>',
                 f"1. [x]({_GITHUB_URL}) と ~~y~~ と `z`",
                 id="ordered-link-strike-code",
             ),
@@ -1017,7 +1016,7 @@ class TestInlineElementsInListItem:
                 id="nested",
             ),
             pytest.param(
-                f"<ol {_attrs(1)}><li><p {_attrs(2)}>a</p><p {_attrs(3)}><em>b</em> と <code>c</code></p></li></ol>",
+                f"<ol {_attrs(1)}><li><p {_attrs(2)}>a</p><p {_attrs(3)}><em>b</em> と `c`</p></li></ol>",
                 "1. a\n\n   *b* と `c`",
                 id="second-paragraph",
             ),
@@ -1058,7 +1057,7 @@ class TestInlineElementsInListItem:
                 id="bold-ordered-marker",
             ),
             pytest.param(
-                f"<ol {_attrs(1)}><li><p {_attrs(2)}><code>&gt; a</code></p></li></ol>",
+                f"<ol {_attrs(1)}><li><p {_attrs(2)}>`&gt; a`</p></li></ol>",
                 "1. `> a`",
                 id="code-quote-marker",
             ),
@@ -1162,7 +1161,6 @@ _TEXT_SYMBOLS = [
     pytest.param("x **a** y", "x \\*\\*a** y", id="strong"),
     pytest.param("x _a_ y", "x \\_a_ y", id="underscore"),
     pytest.param("x ~~a~~ y", "x \\~~a~~ y", id="strikethrough"),
-    pytest.param("x `a` y", "x \\`a` y", id="code"),
     pytest.param("a\\*b", "a\\\\*b", id="backslash"),
     pytest.param("x [a](http://x) y", "x \\[a](http://x) y", id="link"),
     pytest.param("x ![a](http://x) y", "x !\\[a](http://x) y", id="image"),
@@ -1187,6 +1185,9 @@ _PLAIN_TEXTS = [
     "a [b] (c) ! &amp; #d",
     "AT&amp;T",
     "__「掴んだ」__い",
+    # A code span is saved as the text it is (Issue #489)
+    "x `a` y",
+    "x `*a*` y",
 ]
 
 
@@ -1238,9 +1239,6 @@ class TestTextSymbolsAreEscaped:
     @pytest.mark.parametrize(
         ("html", "markdown"),
         [
-            pytest.param("<p><code>a`b</code></p>", "``a`b``", id="backtick-in-code"),
-            pytest.param("<p><code>`a`</code></p>", "`` `a` ``", id="code-in-backticks"),
-            pytest.param("<p><code>a*b* &amp;lt; &lt;b&gt; \\</code></p>", "`a*b* &lt; <b> \\`", id="symbols-in-code"),
             pytest.param('<p><a href="https://note.com">a]b</a></p>', "[a\\]b](https://note.com)", id="link-text"),
             pytest.param(
                 '<p><a href="https://example.com/a_b_c?x=*y*&amp;z=1">a</a></p>',
@@ -1331,7 +1329,7 @@ class TestTextSymbolsAreEscaped:
         [
             pytest.param("<p>a *b</p>", "c* d", "> a \\*b\n> — c* d", id="emphasis"),
             pytest.param("<p>a `b</p>", "c` d", "> a \\`b\n> — c` d", id="code"),
-            pytest.param("<p>a `b</p>", "<code>c</code>", "> a \\`b\n> — `c`", id="code-element"),
+            pytest.param("<p>a `b</p>", "`c`", "> a \\`b\n> — `c`", id="code-in-citation"),
             pytest.param("<p>x</p><p>a *b<br></p>", "c* d", "> x\n>\n> a \\*b<br>\n> — c* d", id="last-paragraph"),
             pytest.param(
                 "<p>x</p><blockquote><p>a *b</p></blockquote>", "c*", "> x\n>\n> > a \\*b\n> > — c*", id="nested"
@@ -1409,7 +1407,7 @@ class TestTextIsNeverReadAsPlaceholder:
             "<ol><li><p>a</p><p>{}</p></li></ol>",
             '<p style="text-align: center">{}</p>',
             "<p>a<br><strong>{}</strong></p>",
-            "<p><code>{}</code></p>",
+            "<p>`{}`</p>",
             '<p><a href="https://example.com">{}</a></p>',
             _CODE,
             _quote_figure("<p>{}</p>"),
