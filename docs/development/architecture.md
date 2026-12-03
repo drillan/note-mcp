@@ -101,11 +101,12 @@ class NoteClient:
 
 - `responses.py`: なし（`models` だけ）
 - `client.py`: `responses.py`
-- `note_ids.py`・`embeds.py`・`listing.py`・`preview.py`: `client.py`、`responses.py`
+- `note_ids.py`・`embeds.py`・`listing.py`: `client.py`、`responses.py`
+- `preview.py`: `client.py`・`responses.py` に加えて `note_ids.py`
 - `articles.py`: `client.py`・`responses.py` に加えて `note_ids.py`、`embeds.py`
   - `utils/markdown_to_html.py` とは互いに import します（`markdown_to_html.py` が `embeds.py` を使うため）。どちらが先に読み込まれても動くように、`articles.py` は関数ではなくモジュールを import します。`utils/__init__.py` では、サブモジュールと同じ名前の関数を公開しません
 - `publishing.py`・`images.py`: `client.py`・`responses.py` に加えて `articles.py`、`note_ids.py`
-- `attachments.py`: `client.py`・`responses.py` に加えて `articles.py`、`utils/html_to_markdown.py`
+- `attachments.py`: `client.py`・`responses.py` に加えて `articles.py`
 - `deletion.py`: `client.py`・`responses.py` に加えて `listing.py`、`note_ids.py`
 
 記事キー（例: `n1234567890ab`）と数字の ID の判定は `note_ids.py` にだけ置きます。GET `/v3/notes/{key}` は記事キーしか受け付けないので、数字の ID を渡すと `INVALID_INPUT` になります。

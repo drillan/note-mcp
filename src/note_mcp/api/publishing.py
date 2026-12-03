@@ -95,11 +95,11 @@ async def publish_article(
         NoteAPIError: INVALID_INPUT, before any request, for a tag without a
             name (empty, whitespace or only "#"); INVALID_INPUT if the existing
             draft has no title (neither in the draft edits nor in the article),
-            API_ERROR if the body has an
-            embed that is not registered (nothing is published or changed; the
-            URLs are in details["failed_embed_urls"] and the key in
-            details["article_key"], Issue #457), if the publish response's status
-            is not published, or if API request fails.
+            API_ERROR if the body has an embed that is not registered (nothing
+            is published or changed; the URLs are in
+            details["failed_embed_urls"] and the key in details["article_key"],
+            Issue #457), if the publish response's status is not published, or
+            if API request fails.
             A failure after the publish request was sent that does not tell
             whether note.com published the article (a timeout, HTTP 5xx, a
             response of another shape) has details["may_be_published"] and
