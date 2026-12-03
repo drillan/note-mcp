@@ -17,6 +17,7 @@ from note_mcp.auth.browser import NOTE_CURRENT_USER_URL, get_current_user
 from note_mcp.models import Session
 from note_mcp.server import note_check_auth
 from tests.fixtures import load_note_response
+from tests.tool_error import tool_error
 
 _USER = load_note_response("current_user.json")
 
@@ -60,14 +61,14 @@ class TestCheckAuth:
 
     @pytest.mark.asyncio
     async def test_http_error_is_an_error(self, manager: MagicMock) -> None:
-        result = await _check(AsyncMock(return_value=_response(503, {})))
+        result = await tool_error(_check(AsyncMock(return_value=_response(503, {}))))
 
         assert result.startswith("エラー [api_error]: ")
         assert "503" in result
 
     @pytest.mark.asyncio
     async def test_failed_transfer_is_an_error(self, manager: MagicMock) -> None:
-        result = await _check(AsyncMock(side_effect=httpx2.ConnectTimeout("slow")))
+        result = await tool_error(_check(AsyncMock(side_effect=httpx2.ConnectTimeout("slow"))))
 
         assert result == "エラー [api_error]: 認証状態をnote.comに確認できませんでした: ConnectTimeout: slow"
 

@@ -26,6 +26,7 @@ import anyio
 
 from note_mcp.auth.file_session import DATA_DIR_ENV
 from note_mcp.auth.session import USE_FILE_SESSION_ENV
+from note_mcp.browser.manager import start_playwright
 from note_mcp.investigator.filters import domain_filter_expression
 from note_mcp.investigator.flow_file import read_flows
 from note_mcp.utils.cleanup import CloseStep, close_all, close_noting_failure
@@ -388,6 +389,7 @@ class CaptureSession:
             RuntimeError: If restore_session is true and the file session's
                 location is not given (require_file_session); nothing is
                 started then.
+            TimeoutError: If Playwright does not start in time (start_playwright)
         """
         if restore_session:
             require_file_session()
@@ -398,7 +400,7 @@ class CaptureSession:
         # Start browser with proxy settings
         from playwright.async_api import async_playwright
 
-        self._playwright = await async_playwright().start()
+        self._playwright = await start_playwright(async_playwright().start)
         # Use Playwright's bundled Chromium with certificate bypass flags
         # This avoids certificate trust issues with mitmproxy
         self._browser = await self._playwright.chromium.launch(

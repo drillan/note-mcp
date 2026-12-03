@@ -6,7 +6,7 @@ Provides singleton browser instance management with page reuse.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Generator
+from collections.abc import Awaitable, Callable, Generator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -23,6 +23,27 @@ if TYPE_CHECKING:
 # Limit of starting Playwright's driver, since a cancellation does not end it. Chosen here, not
 # measured: Playwright has no limit for this step (its 3 minutes are for launching a browser)
 PLAYWRIGHT_START_TIMEOUT_SEC = 30.0
+
+
+async def start_playwright(start: Callable[[], Awaitable[Playwright]]) -> Playwright:
+    """Start Playwright, shielded from the cancellation of the caller's scope.
+
+    Cut in the middle, the driver would run on with nothing left to stop it. A cancellation is
+    raised by the caller's next await, when the returned object can stop the driver.
+
+    Args:
+        start: The start method of async_playwright()
+
+    Returns:
+        The started Playwright; the caller must keep it before its next await
+
+    Raises:
+        TimeoutError: If Playwright does not start within PLAYWRIGHT_START_TIMEOUT_SEC; its
+            driver process may remain then
+    """
+    with anyio.move_on_after(PLAYWRIGHT_START_TIMEOUT_SEC, shield=True):
+        return await start()
+    raise TimeoutError(f"Playwright did not start within {PLAYWRIGHT_START_TIMEOUT_SEC} seconds")
 
 
 def _login_in_progress_error() -> NoteAPIError:
@@ -150,12 +171,7 @@ class BrowserManager:
             TimeoutError: If Playwright does not start within PLAYWRIGHT_START_TIMEOUT_SEC
         """
         if self._playwright is None:
-            # Shielded: cut in the middle, the driver would run on with nothing left to stop it.
-            # A cancellation is raised by the next await, when close() can stop it
-            with anyio.move_on_after(PLAYWRIGHT_START_TIMEOUT_SEC, shield=True) as limit:
-                self.__class__._playwright = await async_playwright().start()
-            if limit.cancelled_caught:
-                raise TimeoutError(f"Playwright did not start within {PLAYWRIGHT_START_TIMEOUT_SEC} seconds")
+            self.__class__._playwright = await start_playwright(async_playwright().start)
         playwright = self._playwright
         assert playwright is not None
 

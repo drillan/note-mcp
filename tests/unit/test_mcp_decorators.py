@@ -11,6 +11,7 @@ from unittest.mock import patch
 import pytest
 
 from note_mcp.models import ErrorCode, NoteAPIError, Session
+from tests.tool_error import tool_error
 
 
 class TestRequireSessionDecorator:
@@ -62,7 +63,7 @@ class TestRequireSessionDecorator:
 
     @pytest.mark.asyncio
     async def test_require_session_with_no_session(self) -> None:
-        """When session is None, should return error message."""
+        """When session is None, should raise the error message."""
         from note_mcp.decorators import require_session
 
         @require_session
@@ -72,13 +73,13 @@ class TestRequireSessionDecorator:
         with patch("note_mcp.decorators._session_manager") as mock_manager:
             mock_manager.load.return_value = None
 
-            result = await mock_handler("test_value")
+            result = await tool_error(mock_handler("test_value"))
 
         assert result == "セッションが無効です。note_loginでログインしてください。"
 
     @pytest.mark.asyncio
     async def test_require_session_with_expired_session(self, expired_session: Session) -> None:
-        """When session is expired, should return error message."""
+        """When session is expired, should raise the error message."""
         from note_mcp.decorators import require_session
 
         @require_session
@@ -88,7 +89,7 @@ class TestRequireSessionDecorator:
         with patch("note_mcp.decorators._session_manager") as mock_manager:
             mock_manager.load.return_value = expired_session
 
-            result = await mock_handler("test_value")
+            result = await tool_error(mock_handler("test_value"))
 
         assert result == "セッションが無効です。note_loginでログインしてください。"
 
@@ -111,14 +112,14 @@ class TestHandleApiErrorDecorator:
 
     @pytest.mark.asyncio
     async def test_handle_api_error_on_note_api_error(self) -> None:
-        """When NoteAPIError is raised, should return error message."""
+        """When NoteAPIError is raised, should raise the formatted message."""
         from note_mcp.decorators import handle_api_error
 
         @handle_api_error
         async def mock_handler(arg1: str) -> str:
             raise NoteAPIError(code=ErrorCode.API_ERROR, message="API failed")
 
-        result = await mock_handler("test_value")
+        result = await tool_error(mock_handler("test_value"))
 
         assert result == "エラー [api_error]: API failed"
 
@@ -179,7 +180,7 @@ class TestCombinedDecorators:
         with patch("note_mcp.decorators._session_manager") as mock_manager:
             mock_manager.load.return_value = valid_session
 
-            result = await mock_handler("test_value")
+            result = await tool_error(mock_handler("test_value"))
 
         assert result == "エラー [upload_failed]: Upload failed"
 
@@ -196,7 +197,7 @@ class TestCombinedDecorators:
         with patch("note_mcp.decorators._session_manager") as mock_manager:
             mock_manager.load.return_value = None
 
-            result = await mock_handler("test_value")
+            result = await tool_error(mock_handler("test_value"))
 
         assert result == "セッションが無効です。note_loginでログインしてください。"
 
@@ -216,9 +217,9 @@ class TestCombinedDecorators:
         with patch("note_mcp.decorators._session_manager") as mock_manager:
             mock_manager.load.return_value = valid_session
 
-            result = await mock_handler("test_value")
+            result = await tool_error(mock_handler("test_value"))
 
-        # Should get the error message, not raise an exception
+        # The formatted message, not the NoteAPIError itself
         assert result == "エラー [api_error]: Test error"
 
 

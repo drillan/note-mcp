@@ -12,6 +12,7 @@ from typing import Annotated, Any
 
 import httpx2
 from fastmcp import FastMCP
+from fastmcp.exceptions import ToolError
 from fastmcp.server.lifespan import lifespan
 
 from note_mcp import __version__
@@ -218,7 +219,7 @@ async def note_set_username(
     import re
 
     if not re.fullmatch(r"[a-zA-Z0-9_-]+", username):
-        return "無効なユーザー名です。英数字、アンダースコア、ハイフンのみ使用できます。"
+        raise ToolError("無効なユーザー名です。英数字、アンダースコア、ハイフンのみ使用できます。")
 
     # Create updated session with new username
     updated_session = Session(
@@ -595,10 +596,10 @@ async def note_publish_article(
             try:
                 parsed = parse_markdown_file(Path(file_path))
                 publish_tags = parsed.tags if parsed.tags else []
-            except FileNotFoundError:
-                return f"ファイルが見つかりません: {file_path}"
+            except FileNotFoundError as e:
+                raise ToolError(f"ファイルが見つかりません: {file_path}") from e
             except ValueError as e:
-                return f"ファイル解析エラー: {e}"
+                raise ToolError(f"ファイル解析エラー: {e}") from e
 
         article = await publish_article(session, article_id=article_id, tags=publish_tags)
     elif title is not None and body is not None:
@@ -610,7 +611,7 @@ async def note_publish_article(
         )
         article = await publish_article(session, article_input=article_input)
     else:
-        return "article_idまたは（titleとbody）のいずれかを指定してください。"
+        raise ToolError("article_idまたは（titleとbody）のいずれかを指定してください。")
 
     url_info = f"、URL: {article.url}" if article.url else ""
     return f"記事を公開しました。ID: {article.id}{url_info}"
@@ -645,8 +646,8 @@ async def note_list_articles(
     if status is not None and status != "all":
         try:
             status_filter = ArticleStatus(status)
-        except ValueError:
-            return f"無効なステータスです: {status}。draft/published/allのいずれかを指定してください。"
+        except ValueError as e:
+            raise ToolError(f"無効なステータスです: {status}。draft/published/allのいずれかを指定してください。") from e
 
     result = await list_articles(session, status=status_filter, page=page, limit=limit)
 
@@ -740,10 +741,10 @@ async def note_create_from_file(
 
     try:
         parsed = parse_markdown_file(Path(file_path))
-    except FileNotFoundError:
-        return f"ファイルが見つかりません: {file_path}"
+    except FileNotFoundError as e:
+        raise ToolError(f"ファイルが見つかりません: {file_path}") from e
     except ValueError as e:
-        return f"ファイル解析エラー: {e}"
+        raise ToolError(f"ファイル解析エラー: {e}") from e
 
     # The front matter tags are set by note_publish_article(file_path=...), not here (Issue #324)
     article_input = ArticleInput(title=parsed.title, body=parsed.body)
@@ -908,6 +909,9 @@ async def note_delete_all_drafts(
     エラーを返します。エラーには、それまでに削除した下書き（タイトルとキー）、削除に
     失敗した下書き、中断した下書き（削除されたか不明）、削除していない件数が並びます。
 
+    note.com が一部の下書きの削除だけを拒否したときは、削除できた下書きと失敗した下書きを
+    結果として返します。1 件も削除できなかったときは、失敗した下書きをエラーで返します。
+
     Args:
         confirm: 削除を実行する場合はTrue（デフォルトはFalse）
 
@@ -952,7 +956,11 @@ async def note_delete_all_drafts(
             for failed in result.failed_articles:
                 lines.append(f"  - {failed.title}: {failed.error}")
 
-        return "\n".join(lines)
+        text = "\n".join(lines)
+        if result.failed_count > 0 and result.deleted_count == 0:
+            raise ToolError(text)
+        # Not an error when some were deleted: a client may drop or retry a failed call as if nothing was done
+        return text
 
     return str(result)
 

@@ -18,6 +18,7 @@ from note_mcp.browser.manager import BrowserManager
 from note_mcp.browser.preview import show_preview
 from note_mcp.models import ErrorCode, NoteAPIError, Session
 from note_mcp.server import note_logout
+from tests.tool_error import tool_error
 
 # The same for the preview, the second login and the logout, which uses no browser
 _LOGIN_IN_PROGRESS = "ログイン中のため、実行できません。ログインが終わってから、もう一度実行してください。"
@@ -207,7 +208,7 @@ class TestLoginInProgress:
         login, done = await self._start_login(chromium)
 
         with patch("note_mcp.server._session_manager") as manager:
-            result = await note_logout()
+            result = await tool_error(note_logout())
 
             assert result == f"エラー [login_in_progress]: {_LOGIN_IN_PROGRESS}"
             manager.clear.assert_not_called()

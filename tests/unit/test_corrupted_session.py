@@ -13,6 +13,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
+from fastmcp.exceptions import ToolError
 
 from note_mcp.auth.file_session import FileBasedSessionManager
 from note_mcp.auth.session import SessionManager
@@ -110,12 +111,13 @@ class TestCorruptedSessionDoesNotLeak:
             load()
             return "loaded"
 
-        with caplog.at_level(logging.DEBUG):
-            result = await tool()
+        with caplog.at_level(logging.DEBUG), pytest.raises(ToolError) as exc_info:
+            await tool()
 
-        assert result.startswith("エラー [session_corrupted]: ")
+        assert str(exc_info.value).startswith("エラー [session_corrupted]: ")
         assert "Traceback" in caplog.text
-        assert _SECRET not in result
+        # fastmcp gets the exception with its whole chain (Issue #482)
+        assert _SECRET not in _shown(exc_info.value)
         assert _SECRET not in caplog.text
 
     def test_undecodable_file_does_not_leak(self, tmp_path: Path) -> None:

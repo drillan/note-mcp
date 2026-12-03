@@ -7,6 +7,7 @@ note-mcpの内部アーキテクチャと主要コンポーネントについて
 ```
 src/note_mcp/
 ├── server.py          # MCPサーバーエントリーポイント
+├── decorators.py      # セッションの確認と、失敗の ToolError への変換
 ├── models.py          # データモデル定義
 ├── api/               # note.com API通信
 │   ├── client.py      # HTTPクライアント
@@ -53,6 +54,8 @@ async def note_login(timeout: int = 300) -> str:
     """note.comにログインします。"""
     ...
 ```
+
+ツールの失敗は、文字列で返さずに `fastmcp.exceptions.ToolError` を送出します。fastmcp は、その文言を変えずに `isError: true` の結果にします。セッションが無い・期限切れのときと `NoteAPIError` は、`decorators.py` の `require_session` と `handle_api_error` が `ToolError` に変えます。一部だけ失敗した結果（登録できなかった埋め込み、アップロードできなかった画像など）は、通常の結果として返します。失敗と通常の結果の区別は `tests/unit/test_tool_errors.py` が確かめます。
 
 ### 認証システム
 

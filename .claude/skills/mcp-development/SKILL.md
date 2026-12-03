@@ -69,29 +69,24 @@ class ArticleContent(BaseModel):
 
 ### エラーレスポンス
 
-MCPエラーは適切な形式で返す必要があります：
+ツールの失敗は、文字列で返さずに fastmcp の `ToolError` を送出します。fastmcp は、その文言を変えずに `isError: true` の結果にします：
 
 ```python
-from mcp.types import TextContent, ErrorData
-from mcp.shared.exceptions import McpError
+from fastmcp.exceptions import ToolError
 
-class NoteApiError(McpError):
-    """note.com API関連のエラー"""
-    pass
-
-class AuthenticationError(NoteApiError):
-    """認証エラー"""
-    def __init__(self, message: str = "認証が必要です"):
-        super().__init__(ErrorData(code=-32001, message=message))
-
-class SessionExpiredError(NoteApiError):
-    """セッション期限切れエラー"""
-    def __init__(self):
-        super().__init__(ErrorData(
-            code=-32002,
-            message="セッションの有効期限が切れました。再ログインしてください。"
-        ))
+@mcp.tool()
+@handle_api_error   # NoteAPIError を ToolError("エラー [コード]: 説明") に変える
+@require_session    # セッションが無い・期限切れなら ToolError を送出する
+async def note_list_articles(session: Session, status: str | None = None) -> str:
+    """記事一覧を取得します。"""
+    if status not in (None, "draft", "published", "all"):
+        raise ToolError(f"無効なステータスです: {status}。draft/published/allのいずれかを指定してください。")
+    ...
 ```
+
+- `handle_api_error` と `require_session` は `src/note_mcp/decorators.py` にあります
+- 一部だけ失敗した結果（アップロードできなかった画像など）は、通常の結果として返し、失敗した項目を書き足します
+- 失敗と通常の結果の区別は、`tests/unit/test_tool_errors.py` のように fastmcp の `Client` で `is_error` と文言を確かめます
 
 ## Playwright統合
 
@@ -204,23 +199,13 @@ def load_session() -> Session | None:
 
 ### セッション期限切れ処理
 
+`require_session` が、ツールの本体を呼ぶ前に確認します：
+
 ```python
-async def execute_with_session(self, operation: Callable) -> Any:
-    """セッションを確認して操作を実行"""
-    session = load_session()
-
-    if session is None:
-        raise AuthenticationError("ログインが必要です")
-
-    if not session.is_valid():
-        raise SessionExpiredError()
-
-    try:
-        return await operation()
-    except SessionExpiredError:
-        # セッションをクリアして再認証を促す
-        keyring.delete_password(SERVICE_NAME, "session")
-        raise
+session = _session_manager.load()
+if session is None or session.is_expired():
+    raise ToolError("セッションが無効です。note_loginでログインしてください。")
+return await func(session, *args, **kwargs)
 ```
 
 ## 実装チェックリスト
@@ -230,7 +215,7 @@ async def execute_with_session(self, operation: Callable) -> Any:
 - [ ] Pydanticモデルで入力を定義
 - [ ] Fieldに説明を付与
 - [ ] ツール定義にdescriptionを記載
-- [ ] 適切なエラーレスポンスを実装
+- [ ] 失敗は `ToolError` を送出（文字列で返さない）
 
 ### Playwright統合時
 

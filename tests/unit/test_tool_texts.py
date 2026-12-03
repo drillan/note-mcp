@@ -8,6 +8,7 @@ import pytest
 
 from note_mcp.models import Article, ArticleListResult, ArticleStatus, Session
 from note_mcp.server import mcp, note_list_articles, note_set_username
+from tests.tool_error import tool_error
 
 _SESSION = Session(cookies={"_note_session_v5": "s"}, user_id="1", username="u", created_at=1)
 
@@ -46,7 +47,7 @@ class TestSetUsername:
             patch("note_mcp.server._session_manager") as manager,
         ):
             decorator_manager.load.return_value = _SESSION
-            text = await note_set_username(username)
+            text = await tool_error(note_set_username(username))
 
         assert text == "無効なユーザー名です。英数字、アンダースコア、ハイフンのみ使用できます。"
         manager.save.assert_not_called()
