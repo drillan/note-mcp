@@ -56,10 +56,10 @@ def extract_note_error(body: object) -> str | None:
     if isinstance(error, str) and error:
         return error
     if isinstance(error, dict):
-        for text in (error.get("message"), error.get("code")):
-            if isinstance(text, str) and text:
-                return text
-    return None
+        message = error.get("message")
+        if isinstance(message, str) and message:
+            return message
+    return extract_note_error_code(body) or None
 
 
 def extract_note_error_code(body: object) -> str | None:
