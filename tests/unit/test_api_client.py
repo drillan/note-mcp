@@ -261,6 +261,49 @@ class TestNoteAPIClientErrorBody:
         assert "filter is missing" in exc_info.value.message
 
     @pytest.mark.asyncio
+    async def test_error_string_in_data_is_included(self) -> None:
+        # Recorded from POST /api/v2/attachments/upload at the daily limit (Issue #500)
+        body = '{"data":{"error":"1日にアップロードできるのは10回までです"}}'.encode()
+        with patch.object(httpx2.AsyncClient, "post", return_value=_real_response(500, body)):
+            async with NoteAPIClient(create_mock_session()) as client:
+                with pytest.raises(NoteAPIError) as exc_info:
+                    await client.post("/test-endpoint")
+
+        assert exc_info.value.code == ErrorCode.API_ERROR
+        assert exc_info.value.message == (
+            "Server error. Please try again later. (note.com: 1日にアップロードできるのは10回までです)"
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "body",
+        [
+            b'{"data": "text"}',
+            b'{"data": null}',
+            b'{"data": [{"error": "in a list"}]}',
+            b'{"data": {}}',
+            b'{"data": {"error": ""}}',
+            b'{"data": {"error": null}}',
+            b'{"data": {"error": 1}}',
+            b'{"data": {"error": {"message": "not recorded"}}}',
+            b'["data"]',
+        ],
+    )
+    async def test_data_without_an_error_string_keeps_status_code_error(self, body: bytes) -> None:
+        with patch.object(httpx2.AsyncClient, "get", return_value=_real_response(500, body)):
+            async with NoteAPIClient(create_mock_session()) as client:
+                with pytest.raises(NoteAPIError) as exc_info:
+                    await client.get("/test-endpoint")
+
+        assert exc_info.value.message == "Server error. Please try again later."
+
+    @pytest.mark.asyncio
+    async def test_error_string_in_data_of_a_success_is_not_an_error(self) -> None:
+        with patch.object(httpx2.AsyncClient, "get", return_value=_real_response(200, b'{"data": {"error": "a"}}')):
+            async with NoteAPIClient(create_mock_session()) as client:
+                assert await client.get("/test-endpoint") == {"data": {"error": "a"}}
+
+    @pytest.mark.asyncio
     async def test_non_json_error_body_keeps_status_code_error(self) -> None:
         html = b"<!DOCTYPE html><title>not found</title>"
         with patch.object(httpx2.AsyncClient, "get", return_value=_real_response(404, html, "text/html")):

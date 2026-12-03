@@ -4,7 +4,7 @@ tests/fixtures/note_responses/attachment_upload.json was recorded from the dev
 account on 2026-12-02 (the upload of check.pdf), with attachment_key and
 embedded_content_key replaced by made-up values. The other upload responses,
 the errors of note.com and the file names with symbols below are made up,
-except for the file name whose test says that note.com returned it.
+except for those whose test says that note.com returned them.
 """
 
 from __future__ import annotations
@@ -271,24 +271,18 @@ class TestInsertAttachment:
         assert exc_info.value.details["article_key"] == _ARTICLE_KEY
         assert note_com.calls == [_GET_ARTICLE, _POST_UPLOAD]
 
-    @pytest.mark.parametrize("status", [200, 400, 422, 429])
-    async def test_daily_limit_message_of_note_com_reaches_the_user(
-        self, note_com: _NoteCom, pdf: Path, status: int
-    ) -> None:
-        """The text is the one in the editor's JavaScript.
-
-        The response at the limit is not recorded: the shape here is that of
-        note.com's other errors, with several possible statuses.
-        """
-        message = "１日にアップロードできるのは１０回までです。"
-        note_com.upload = httpx2.Response(status, json={"error": {"code": "invalid", "message": message}})
+    async def test_daily_limit_message_of_note_com_reaches_the_user(self, note_com: _NoteCom, pdf: Path) -> None:
+        """The status and the body are those note.com returned at the limit (dev account, 2026-12-03, Issue #500)."""
+        message = "1日にアップロードできるのは10回までです"
+        note_com.upload = httpx2.Response(500, json={"data": {"error": message}})
 
         with patch("note_mcp.decorators._session_manager") as manager:
             manager.load.return_value = _session()
             result = await tool_error(_TOOL(str(pdf), _ARTICLE_KEY))
 
-        assert result.startswith("エラー [")
+        assert result.startswith("エラー [api_error]")
         assert message in result
+        # Not tried again, and the body is not saved
         assert note_com.calls == [_GET_ARTICLE, _POST_UPLOAD]
 
 

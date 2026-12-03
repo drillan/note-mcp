@@ -172,6 +172,10 @@ class TestRaiseForNoteError:
     def test_recorded_create_body_passes(self) -> None:
         raise_for_note_error(_fixture("create_note.json"), OPERATION)
 
+    def test_error_string_in_data_passes(self) -> None:
+        """In a successful body, data.error may be a field of the result (Issue #500)."""
+        raise_for_note_error({"data": {"error": "a"}}, OPERATION)
+
     def test_error_body_raises(self) -> None:
         with pytest.raises(NoteAPIError) as exc_info:
             raise_for_note_error({"error": {"message": "削除できません"}}, OPERATION)
