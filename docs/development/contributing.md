@@ -118,7 +118,7 @@ note-mcp/
 ├── src/note_mcp/      # ソースコード
 ├── tests/             # テストコード
 ├── docs/              # ドキュメント
-├── scripts/           # 開発用スクリプト（scripts/run_e2e_dev.sh など）
+├── scripts/           # 開発用スクリプト（scripts/run_e2e_dev.sh、scripts/merge-pr.sh など）
 ├── CHANGELOG.md       # 利用者に影響する変更の履歴
 ├── pyproject.toml     # プロジェクト設定（バージョンもここだけに書く）
 └── uv.lock            # 依存関係ロック
@@ -164,6 +164,40 @@ git commit -m "feat: add your feature"
 - プルリクエストを作成
 - レビューを待つ
 - 必要に応じて修正
+
+### 6. マージ（メンテナー）
+
+```bash
+scripts/merge-pr.sh <PR番号>
+```
+
+CI の完了を待ち、成功したら squash マージします。その後、手元の `main` を更新し、PR の worktree とブランチ（手元とリモート）を削除します。次のときはマージせずに止まります。
+
+- CI が失敗したか、PR にチェックがない
+- PR が下書き、フォークからの PR、`main` 以外へのマージのどれか
+- PR の head が、手元のブランチか、スクリプトが最初に読んだコミットと違う
+- 主のチェックアウトか PR の worktree に、未コミットの変更がある
+- 主のチェックアウトのブランチが `main` でない
+
+git の管理外のファイル（`.gitignore` に当たるもの）は、worktree と一緒に消えます。マージの後の片付けに失敗すると、そこで止まり、0 以外の終了コードで終わります。
+
+## Claude Code での開発
+
+issue の着手からマージまでの手順は `CLAUDE.md` の「Issue Workflow」にあります。手順が使うコマンドとスキルは次のとおりです。
+
+| 名前 | 提供元 |
+|------|--------|
+| `/start-issue`、`/merge-pr`、`issue-reporter`、`refactor-scan` | このリポジトリの `.claude/skills/` |
+| `/ship`、`/code-review` | Claude Code の標準機能 |
+| `superpowers:` で始まるスキル | プラグイン [superpowers](https://github.com/obra/superpowers) |
+
+superpowers は、Claude Code の公式マーケットプレイスから導入します。
+
+```bash
+claude plugin install superpowers@claude-plugins-official
+```
+
+`/ship` は PR を作り、レビューの指摘や CI の失敗に対応し続けますが、マージはしません。重複コードを調べる `refactor-scan` には `similarity-py`（`cargo install similarity-py`）も必要です。
 
 ## コミットメッセージ
 
