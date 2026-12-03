@@ -91,6 +91,14 @@ _PLACEHOLDER = _MARK * 2 + "{}" + _MARK * 2
 # Boundaries of the paragraphs inside a list item or quote, and the
 # placeholders of converted blocks between them, which are kept
 _PIECE_SPLIT_PATTERN = re.compile(rf"</?p\b[^>]*>|({_MARK}{{2}}[0-9]+{_MARK}{{2}})", re.IGNORECASE)
+# The tags that are not part of a line of text, and the placeholders
+_BLOCK_SPLIT_PATTERN = re.compile(
+    r"(</?(?!(?:a|abbr|b|br|code|del|em|i|img|mark|rp|rt|ruby|s|small|span|strike|strong|sub|sup|u)[\s/>])[a-z]"
+    rf"[^>]*>|{_MARK}{{2}}[0-9]+{_MARK}{{2}})",
+    re.IGNORECASE,
+)
+# The elements whose images are converted with their text
+_TEXT_ELEMENT_PATTERN = re.compile(r"<(?P<close>/?)(?P<name>p|h[1-6]|li)[\s>]", re.IGNORECASE)
 # A newline before a line that is not empty
 _LINE_START_PATTERN = re.compile(r"\n(?!\n)")
 # Matches the opening tag of a list; used to check that list conversion makes progress
@@ -509,6 +517,27 @@ def _convert_figures(html_content: str, blocks: list[str], code_sources: list[st
     return open_figures[0].content + html_content[position:]
 
 
+def _wrap_outside_images(html_content: str) -> str:
+    """Put the text around an image that is in no paragraph, heading or list item in a paragraph.
+
+    Only these are converted with their images; elsewhere the tag was stripped (Issue #475).
+    """
+    parts: list[str] = []
+    is_in_text = False
+    list_item_depth = 0
+    for part in _BLOCK_SPLIT_PATTERN.split(html_content):
+        if element := _TEXT_ELEMENT_PATTERN.match(part):
+            is_open = not element["close"]
+            if element["name"].lower() == "li":
+                list_item_depth += 1 if is_open else -1
+            else:
+                is_in_text = is_open
+        elif not is_in_text and list_item_depth <= 0 and _IMAGE_TAG_PATTERN.search(part):
+            part = f"<p>{part}</p>"
+        parts.append(part)
+    return "".join(parts)
+
+
 def _find_matching_tags(
     html_content: str,
     tag_name: str,
@@ -836,6 +865,7 @@ def html_to_markdown(html_content: str) -> str:
     # 3. figure要素（添付、埋め込み、image、blockquote。プレースホルダーで保護）
     # 引用の中の画像を引用の変換で落とさないため、内側の figure から変換する
     result = _convert_figures(result, blocks, code_sources)
+    result = _wrap_outside_images(result)
 
     # 4. 見出し
     result = _HEADING_PATTERN.sub(_convert_heading, result)

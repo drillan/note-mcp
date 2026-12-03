@@ -113,8 +113,10 @@ _CITATION_SOURCE_PATTERN = re.compile(r"(?:\n|<br>)—\s+?(?P<text>[^\n]+)\Z", r
 # parenthesis follows the link (Issue #454).
 _CITATION_URL_PATTERN = re.compile(rf"^(.+?)(?:{DROPPED_CLASS}+|(?:(?!{DROPPED_CLASS})\s)+)\((\S+)\)(\s*)$")
 
-# A tag, whose quoted attribute values may hold ">"
+# A newline between two characters of text
+_NEWLINE_IN_TEXT_PATTERN = re.compile(r"(?<=[^>\s])\n(?=[^<\s])")
 _FIGURE_TAG_PATTERN = re.compile(r"<(/?)figure[\s>]", re.IGNORECASE)
+# A tag, whose quoted attribute values may hold ">"
 _WHOLE_TAG_PATTERN = re.compile(r"""</?[a-zA-Z](?:[^>"']|"[^"]*"|'[^']*')*>""")
 
 # The level at which nested content is refused; a list adds two levels, a quote
@@ -484,9 +486,10 @@ def _convert_code_blocks_to_note_format(html: str) -> str:
         return f'<pre name="{element_id}" id="{element_id}" class="codeBlock">{content}</pre>'
 
     def remove_newlines(text: str) -> str:
-        # Inside a tag a newline separates the attributes, so it becomes a space (Issue #475)
+        # Inside a tag a newline separates the attributes, and between two
+        # characters of text words, so it becomes a space (Issue #475)
         text = _WHOLE_TAG_PATTERN.sub(lambda tag: tag.group().replace("\n", " "), text)
-        return text.replace("\n", "")
+        return _NEWLINE_IN_TEXT_PATTERN.sub(" ", text).replace("\n", "")
 
     parts: list[str] = []
     position = 0

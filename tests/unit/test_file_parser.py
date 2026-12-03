@@ -609,6 +609,60 @@ Body content.
         assert article.eyecatch == eyecatch_path
 
 
+class TestTags:
+    """Tags that are no strings were dropped or changed without a word (Issue #475)."""
+
+    @pytest.mark.parametrize(
+        "tags", ["2026", "0", "false", "{a: b}", "{}", "2026-01-01", "[2026]", "[a, yes]", "[[a]]"]
+    )
+    def test_other_values_are_an_error(self, tmp_path: Path, tags: str) -> None:
+        from note_mcp.utils.file_parser import parse_markdown_file
+
+        md_file = tmp_path / "test.md"
+        md_file.write_text(f"---\ntitle: T\ntags: {tags}\n---\nbody", encoding="utf-8")
+
+        with pytest.raises(ValueError, match="引用符で囲んで"):
+            parse_markdown_file(md_file)
+
+    @pytest.mark.parametrize(
+        ("tags", "expected"),
+        [("", []), ("[]", []), ('""', []), ("a", ["a"]), ('"2026"', ["2026"]), ('["2026", a, ""]', ["2026", "a"])],
+    )
+    def test_strings_are_kept(self, tmp_path: Path, tags: str, expected: list[str]) -> None:
+        from note_mcp.utils.file_parser import parse_markdown_file
+
+        md_file = tmp_path / "test.md"
+        md_file.write_text(f"---\ntitle: T\ntags: {tags}\n---\nbody", encoding="utf-8")
+
+        assert parse_markdown_file(md_file).tags == expected
+
+
+class TestBodyAroundTitle:
+    """The body keeps its first indentation and its paragraphs (Issue #475)."""
+
+    @pytest.mark.parametrize(
+        ("content", "body"),
+        [
+            ("---\ntitle: T\n---\n\n    a\n    b\n\nc\n", "    a\n    b\n\nc"),
+            ("# T\n\n    a\n\nc\n", "    a\n\nc"),
+            ("# T\n \t\n\ta\n", "\ta"),
+            ("a\n# T\nb\n", "a\n\nb"),
+            ("a\n\n# T\nb\n", "a\n\nb"),
+            ("- a\n# T\n\nb\n", "- a\n\nb"),
+            ("a\n# T", "a"),
+        ],
+    )
+    def test_body(self, tmp_path: Path, content: str, body: str) -> None:
+        from note_mcp.utils.file_parser import parse_markdown_file
+
+        md_file = tmp_path / "test.md"
+        md_file.write_text(content, encoding="utf-8")
+
+        result = parse_markdown_file(md_file)
+
+        assert (result.title, result.body) == ("T", body)
+
+
 class TestTitleOutsideCode:
     """A line in a code block or HTML block is not the title (Issue #475)."""
 

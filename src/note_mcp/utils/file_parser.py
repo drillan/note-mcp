@@ -18,7 +18,7 @@ from markdown_it.token import Token
 
 from note_mcp.utils.inline_markdown import escape_all
 from note_mcp.utils.markdown_to_html import _create_markdown_parser
-from note_mcp.utils.whitespace import DROPPED_CLASS, trim
+from note_mcp.utils.whitespace import DROPPED_CLASS, trim_end
 
 
 @dataclass
@@ -192,7 +192,8 @@ def parse_markdown_file(file_path: Path | str) -> ParsedArticle:
 
     Raises:
         FileNotFoundError: If the file does not exist
-        ValueError: If no title can be extracted, or the frontmatter is not a YAML mapping
+        ValueError: If no title can be extracted, or the frontmatter is not a YAML mapping,
+            or a tag is not a string
         NoteAPIError: CONVERSION_FAILED if lists or quotes are nested too deeply to convert
     """
     path = Path(file_path) if isinstance(file_path, str) else file_path
@@ -214,7 +215,9 @@ def parse_markdown_file(file_path: Path | str) -> ParsedArticle:
         if heading is None:
             raise ValueError(f"タイトルが見つかりません: {path}")
         title, start, end = heading
-        body = body[:start] + body[end:]
+        # The heading separated the paragraphs around it (Issue #475)
+        before = trim_end(body[:start])
+        body = f"{before}\n\n{body[end:]}" if before else body[end:]
 
     # Get tags from frontmatter
     tags = _get_tags(frontmatter_data)
@@ -225,8 +228,8 @@ def parse_markdown_file(file_path: Path | str) -> ParsedArticle:
     # Detect local images
     local_images = _detect_local_images(body, path.parent)
 
-    # Normalize body whitespace
-    body = trim(body)
+    # Not trim: the indentation of the first line may be that of code (Issue #475)
+    body = _drop_blank_lines_at_start(trim_end(body))
 
     return ParsedArticle(
         title=title,
@@ -305,8 +308,7 @@ def _find_title_heading(body: str) -> tuple[str, int, int] | None:
 
     Returns:
         The title and the start and end of what is removed from the body: the
-        heading's line and the whitespace after it, but not the full-width
-        space indenting the next paragraph. None if there is no such heading.
+        heading's line and the blank lines after it. None if there is no such heading.
     """
     verbatim_lines = {
         number
@@ -319,14 +321,14 @@ def _find_title_heading(body: str) -> tuple[str, int, int] | None:
         for number, line in enumerate(body.split("\n")):
             match = None if number in verbatim_lines else pattern.fullmatch(line)
             if match is not None and (title := match.group(1).strip()):
-                line_end = start + len(line)
-                return title, start, line_end + len(body[line_end:]) - len(_trim_start(body[line_end:]))
+                rest = _drop_blank_lines_at_start(body[start + len(line) :])
+                return title, start, len(body) - len(rest)
             start += len(line) + 1
     return None
 
 
-def _trim_start(text: str) -> str:
-    return re.sub(rf"\A{DROPPED_CLASS}+", "", text)
+def _drop_blank_lines_at_start(text: str) -> str:
+    return re.sub(rf"\A{DROPPED_CLASS}*\n", "", text)
 
 
 def _get_tags(frontmatter: dict[str, Any]) -> list[str]:
@@ -339,16 +341,23 @@ def _get_tags(frontmatter: dict[str, Any]) -> list[str]:
 
     Returns:
         List of tags (empty list if none)
+
+    Raises:
+        ValueError: If a tag is not a string: YAML has already changed what was
+            written, 1.10 to 1.1 and yes to True for example (Issue #475)
     """
-    tags = frontmatter.get("tags", [])
+    if "tags" not in frontmatter or frontmatter["tags"] is None:
+        return []
 
-    if isinstance(tags, str):
-        return [tags] if tags.strip() else []
-
-    if isinstance(tags, list):
-        return [str(tag).strip() for tag in tags if tag]
-
-    return []
+    value = frontmatter["tags"]
+    tags = value if isinstance(value, list) else [value]
+    for tag in tags:
+        if tag is not None and not isinstance(tag, str):
+            raise ValueError(
+                f"フロントマターの tags に文字列でない値があります: {tag!r}。"
+                'タグは引用符で囲んで書いてください（例: tags: ["2026", "Python"]）'
+            )
+    return [tag.strip() for tag in tags if tag and tag.strip()]
 
 
 def _get_eyecatch(frontmatter: dict[str, Any], base_dir: Path) -> Path | None:

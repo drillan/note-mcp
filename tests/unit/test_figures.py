@@ -135,6 +135,27 @@ class TestKeptAsHtml:
         assert html_to_markdown(html) == "```\n<figure><video>\n```"
 
 
+class TestImageOutsideParagraph:
+    @pytest.mark.parametrize(
+        ("html", "expected"),
+        [
+            (f"<div>{_IMG}</div><p>b</p>", f"![a]({_IMAGE})\n\nb"),
+            (f"<p>b</p>{_IMG}<p>c</p>", f"b\n\n![a]({_IMAGE})\n\nc"),
+            (f'<div><a href="{_LINK}">{_IMG}</a></div>', f"[![a]({_IMAGE})]({_LINK})"),
+            (f"<div>b <strong>c</strong> {_IMG} d*e*</div>", f"b **c** ![a]({_IMAGE}) d\\*e*"),
+            (f"<ul><li><div>{_IMG}</div></li></ul>", f"- ![a]({_IMAGE})"),
+            (f"<blockquote><div>{_IMG}</div></blockquote>", f"![a]({_IMAGE})"),
+            (
+                f"<figure><blockquote><div>{_IMG}</div></blockquote><figcaption></figcaption></figure>",
+                f"> ![a]({_IMAGE})",
+            ),
+            (f"<figure><p>b {_IMG}</p></figure>", f"b ![a]({_IMAGE})"),
+        ],
+    )
+    def test_is_kept(self, html: str, expected: str) -> None:
+        assert html_to_markdown(html) == expected
+
+
 _SMALL = 'width="300" height="900"'
 
 
