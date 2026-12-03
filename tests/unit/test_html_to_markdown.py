@@ -429,7 +429,7 @@ y = 2
 
 
 class TestListConversionCompleteness:
-    """リストの数による上限を設けず、進まないときは例外で止める（Issue #282、FR-008）."""
+    """リストの数による上限を設けず、進まないときは例外で止める（Issue #282）."""
 
     def test_more_than_100_top_level_lists_are_all_converted(self) -> None:
         html = "".join(f"<ul><li>item{i}</li></ul>" for i in range(105))

@@ -73,10 +73,9 @@ grep -rn '= "default"\|= "none"' --include="*.py" src/
 grep -rn "def .*(" --include="*.py" src/ | grep -v ":"
 ```
 
-#### Article 11: SpecKit Naming Convention
+#### Article 11: Naming Convention Compliance
 
-- [ ] ディレクトリ名が `<3桁番号>-<name>` 形式か
-- [ ] ブランチ名が同一の命名規則に従っているか
+- [ ] ブランチ名、コミットメッセージ、worktree のディレクトリ名が `.claude/git-conventions.md` に従っているか
 
 ### 推奨チェック項目
 
@@ -128,7 +127,7 @@ uv run pytest
 - [✓] Article 6: Data Accuracy Mandate
 - [✓] Article 7: DRY Principle
 - [✓] Article 9: Python Type Safety Mandate
-- [✓] Article 11: SpecKit Naming Convention
+- [✓] Article 11: Naming Convention Compliance
 
 ### 推奨項目
 - [✓] Article 2: Documentation Integrity

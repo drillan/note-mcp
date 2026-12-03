@@ -15,7 +15,7 @@ LIST_ARTICLES_MAX_LIMIT: int = 10
 
 
 async def fetch_all_notes(client: NoteAPIClient, *, unfinished_note: str = "") -> list[NoteListItem]:
-    """Read the article list to the page marked last. The only caller of the endpoint (FR-015).
+    """Read the article list to the page marked last. The only caller of the endpoint.
 
     The list mixes drafts and published articles; callers select by each item's status.
 
@@ -24,7 +24,7 @@ async def fetch_all_notes(client: NoteAPIClient, *, unfinished_note: str = "") -
         unfinished_note: Text added to the error for a list that cannot be read to its end
 
     Returns:
-        Every article, in note.com's order. An item without id or key raises (FR-010).
+        Every article, in note.com's order. An item without id or key raises.
 
     Raises:
         NoteAPIError: If a request fails, a response does not match NoteListResponse,

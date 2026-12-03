@@ -77,6 +77,8 @@ issue対応時は以下のワークフローに従う。
 
 `superpowers` はプラグインです。導入方法: `docs/development/contributing.md`
 
+設計と計画は issue に書き、リポジトリにファイルを残しません。`superpowers` の既定の保存先（`docs/superpowers/`）も使いません。仕様は `docs/` と対象の issue にあります。
+
 **ブランチ・コミット・worktree命名規則:** ブランチ・コミット・worktree を作る前に、`.claude/git-conventions.md` を読む。
 
 **進捗記録（issue-reporter）:**

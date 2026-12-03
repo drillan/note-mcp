@@ -45,7 +45,7 @@ class TestLoginArticle6Compliance:
 
 
 class TestLoginWithCorruptedSession:
-    """壊れたセッションでログインは止まり、復旧の手順を示す（Issue #282、FR-009）."""
+    """壊れたセッションでログインは止まり、復旧の手順を示す（Issue #282）."""
 
     @pytest.mark.asyncio
     async def test_login_raises_session_corrupted(self) -> None:
@@ -76,7 +76,7 @@ def _json_response(status: int, body: object) -> httpx2.Response:
 
 
 class TestGetCurrentUser:
-    """Login reads the user from GET /api/v1/current_user only (data-model.md, Article 6 #8)."""
+    """Login reads the user from GET /api/v1/current_user only, without trying other sources."""
 
     @staticmethod
     def _recorded() -> dict[str, Any]:

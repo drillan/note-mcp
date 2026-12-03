@@ -104,7 +104,7 @@ class TestFileBasedSessionManager:
         ids=["invalid-json", "invalid-fields", "not-an-object"],
     )
     def test_load_corrupted_file_raises_with_location(self, tmp_path: Path, content: str) -> None:
-        """壊れたファイルは未ログインにせず、場所と復旧の手順を示す例外にする（Issue #282、FR-009）."""
+        """壊れたファイルは未ログインにせず、場所と復旧の手順を示す例外にする（Issue #282）."""
         manager = FileBasedSessionManager(data_dir=tmp_path)
         session_file = tmp_path / "session.json"
         session_file.write_text(content, encoding="utf-8")

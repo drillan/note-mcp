@@ -1,7 +1,12 @@
 """Contract tests for Python paths imported directly by known consumers.
 
 note-writing (.claude/skills/note-article/scripts/update_body.py) imports
-these five paths. See specs/280-resilient-architecture/contracts/python-api.md.
+these five paths, so their names and signatures must not change. Adding an
+optional field to Article is not a contract change.
+
+note-writing passes numeric IDs to update_article, so it must keep accepting
+them. SessionManager().load() returns None only when no session is stored; it
+raises NoteAPIError (SESSION_CORRUPTED) for a broken one.
 """
 
 from __future__ import annotations

@@ -292,7 +292,7 @@ async def _list_all_drafts(client: NoteAPIClient) -> list[ArticleSummary]:
 
 
 async def _delete_note(client: NoteAPIClient, article_key: str) -> None:
-    """Delete an article. The only caller of the endpoint (FR-015).
+    """Delete an article. The only caller of the endpoint.
 
     The delete endpoint needs "/n/" before the key.
 

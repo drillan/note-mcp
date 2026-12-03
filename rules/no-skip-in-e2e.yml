@@ -4,7 +4,7 @@ severity: error
 message: e2e で skip しないでください。失敗は例外としてテストのエラーにします
 note: |
   skip は終了コードを 0 のままにするため、e2e が全件 skip でも scripts/run_e2e_dev.sh は成功で終わり、
-  note.com の変化に気づけなくなります（spec FR-022、Issue #306）。
+  note.com の変化に気づけなくなります（Issue #306）。
 rule:
   any:
     - pattern: pytest.skip($$$)

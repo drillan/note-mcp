@@ -1,38 +1,18 @@
 <!--
 Sync Impact Report
 ===================
-Version Change: 0.0.0 → 1.0.0
-Reason: Initial constitution creation for note-mcp project
+Version Change: 1.0.0 → 1.0.1
+Reason: SpecKit and specs/ were removed (#510). No principle changes.
 
-Modified Principles:
-- NEW: Article 1: Test-First Imperative
-- NEW: Article 2: Documentation Integrity
-- NEW: Article 3: MCP Protocol Compliance
-- NEW: Article 4: Simplicity
-- NEW: Article 5: Code Quality Standards
-- NEW: Article 6: Data Accuracy Mandate
-- NEW: Article 7: DRY Principle
-- NEW: Article 8: Refactoring Policy
-- NEW: Article 9: Python Type Safety Mandate
-- NEW: Article 10: Python Docstring Standards
-- NEW: Article 11: SpecKit Naming Convention
+Modified Sections:
+- Article 2: says where the specification is
+- Article 11: the naming rule for SpecKit directories is removed
+- Amendment Procedure: the impact analysis covers the files that refer to the constitution, not the SpecKit templates
 
-Added Sections:
-- Core Principles (Articles 1-4)
-- Quality Assurance & Constraints (Articles 5-8)
-- Project Standards (Articles 9-11)
-- Governance
-
-Removed Sections:
-- N/A (initial creation)
-
-Templates Requiring Updates:
-- ✅ .specify/templates/plan-template.md - Constitution Check section exists
-- ✅ .specify/templates/spec-template.md - Aligned with requirements structure
-- ✅ .specify/templates/tasks-template.md - Aligned with task structure
-
-Follow-up TODOs:
-- None
+Updated Files:
+- CLAUDE.md
+- .claude/skills/constitution-checker/SKILL.md
+- .claude/skills/start-issue/SKILL.md
 -->
 
 # note-mcp Constitution
@@ -66,6 +46,8 @@ Follow-up TODOs:
 2. ドキュメント変更時はユーザー承認を取得しなければならない（MUST）
 3. ドキュメント更新完了後に実装着手しなければならない（MUST）
 4. 仕様が曖昧な場合は実装を停止し、明確化を要求しなければならない（MUST）
+
+**仕様の所在**: 仕様とは、`docs/` の文書と、対象の issue の本文・コメントを指す。
 
 **実施プロトコル**:
 - **仕様曖昧性検出**: 複数解釈可能な記述を特定し報告する
@@ -289,15 +271,6 @@ def create_draft(content):  # 型注釈なし
 - 識別性: 名前から目的が明確にわかる
 - トレーサビリティ: issueとの関連付けが可能
 
-**補足: SpecKitディレクトリ命名**
-
-SpecKitで生成されるディレクトリ（`specs/`配下）は、以下の形式に従う:
-- 形式: `<issue-number>-<name>`
-- issue番号: 3桁ゼロパディング（001、002、003...）
-- 例: `001-note-mcp`, `002-auth`, `003-article-management`
-
-注: Gitブランチはゼロパディングなし（`.claude/git-conventions.md` 参照）
-
 **理由**: プロジェクトの一貫性と識別性を保証
 
 ## Governance
@@ -307,7 +280,7 @@ SpecKitで生成されるディレクトリ（`specs/`配下）は、以下の�
 この憲法の改正は、以下のプロセスに従わなければならない（MUST）:
 
 1. **改正提案**: 文書化された改正案を作成し、変更理由を明記する
-2. **影響分析**: 依存テンプレート（plan.md、spec.md、tasks.md）への影響を評価する
+2. **影響分析**: 憲法を参照するファイル（`CLAUDE.md`、`.claude/` の文書とスキル）への影響を評価する
 3. **承認**: プロジェクトオーナーまたは指定された承認者の承認を取得する
 4. **移行計画**: 既存コードへの影響がある場合、段階的移行計画を立案する
 5. **バージョン更新**: セマンティックバージョニングに従ってバージョンを更新する
@@ -350,4 +323,4 @@ SpecKitで生成されるディレクトリ（`specs/`配下）は、以下の�
 
 ---
 
-**Version**: 1.0.0 | **Ratified**: 2025-12-20 | **Last Amended**: 2025-12-20
+**Version**: 1.0.1 | **Ratified**: 2025-12-20 | **Last Amended**: 2026-12-03

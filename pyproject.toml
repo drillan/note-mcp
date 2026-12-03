@@ -58,7 +58,7 @@ exclude = ["tests/manual"]
 extend-exclude = ["*.md"]
 
 [tool.ruff.lint]
-# BLE/TRY/RET catch swallowed failures and defaults (spec FR-021, research.md R5)
+# BLE/TRY/RET catch swallowed failures and defaults
 select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM", "BLE", "TRY", "RET"]
 # TRY003 (long messages built outside the exception class) is unrelated to
 # swallowing failures and would only reword existing messages

@@ -312,7 +312,7 @@ class TestCreateDraftWithEmbeds:
             article = await create_draft(session, article_input)
 
             assert article.id == "123456"
-            # Failed embed URLs are reported on the result (Issue #282, FR-007)
+            # Failed embed URLs are reported on the result (Issue #282)
             assert article.failed_embed_urls == ["https://www.youtube.com/watch?v=dQw4w9WgXcQ"]
             # Verify both create and draft_save were called
             assert mock_client.post.call_count == 2

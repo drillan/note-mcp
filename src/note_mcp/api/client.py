@@ -221,7 +221,7 @@ class NoteAPIClient:
             response: HTTP response object
 
         The message carries note.com's own error message when the body has
-        one (FR-004), e.g. the eyecatch aspect-ratio error.
+        one, e.g. the eyecatch aspect-ratio error.
 
         Raises:
             NoteAPIError: With appropriate error code

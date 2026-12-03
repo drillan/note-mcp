@@ -1,4 +1,4 @@
-"""Tests for article ID handling (api/note_ids.py) and the API layer's structure (FR-015, FR-016)."""
+"""Tests for article ID handling (api/note_ids.py) and the API layer's structure."""
 
 from __future__ import annotations
 
@@ -169,7 +169,7 @@ def _string_literals(tree: ast.AST) -> list[str]:
     return literals
 
 
-# research.md R3, with the user endpoint decided in stage 3
+# Endpoints that must be called from one place, so a change on note.com is fixed once
 _ENDPOINTS = {
     "GET /v3/notes/{key}": r"/v3/notes/\{\}",
     "POST /v1/text_notes/draft_save": r"/v1/text_notes/draft_save\?.*",

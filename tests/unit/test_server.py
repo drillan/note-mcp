@@ -936,7 +936,7 @@ def _article_with_failed_embeds(urls: list[str]) -> Article:
 
 
 class TestFailedEmbedReporting:
-    """埋め込みのキー取得の失敗を、ツールの結果に 1 行ずつ書く（FR-007）."""
+    """埋め込みのキー取得の失敗を、ツールの結果に 1 行ずつ書く."""
 
     URLS = ["https://www.youtube.com/watch?v=a", "https://x.com/u/status/1"]
 
@@ -1023,7 +1023,7 @@ class TestFailedEmbedReporting:
 
 
 class TestCreateFromFileImageFailures:
-    """画像の失敗のあとも記事を作り、失敗を結果に書く（FR-025、今の振る舞いの固定）."""
+    """画像の失敗のあとも記事を作り、失敗を結果に書く（今の振る舞いの固定）."""
 
     @pytest.mark.asyncio
     async def test_body_image_upload_failure_is_listed(self, tmp_path: Path) -> None:

@@ -2,9 +2,8 @@
 
 Every response body is validated here before the API layer reads it, so a
 change on note.com's side fails at the boundary with the operation name and
-the path of the field that changed (spec FR-001 to FR-006). Field names and
-types follow responses recorded from the dev account on 2026-11-30
-(tests/fixtures/note_responses/).
+the path of the field that changed. Field names and types follow responses
+recorded from the dev account on 2026-11-30 (tests/fixtures/note_responses/).
 
 Common rules:
     - Unknown fields are ignored, so note.com may add fields freely.
@@ -285,7 +284,7 @@ class CreateNote(_Contract):
     id: int
     key: str = Field(min_length=1)
     name: str | None = None
-    # note.com returns "" for a newly created draft (FR-005); absent or null
+    # note.com returns "" for a newly created draft; absent or null
     # means the same. Any other state would not be a new draft.
     status: Literal["draft", ""] | None = None
 

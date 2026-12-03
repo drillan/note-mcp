@@ -93,7 +93,7 @@ class TestSessionManager:
     )
     @patch("note_mcp.auth.session.keyring")
     def test_load_corrupted_session_raises(self, mock_keyring: MagicMock, stored: str) -> None:
-        """壊れた値は未ログインにせず、場所と復旧の手順を示す例外にする（Issue #282、FR-009）."""
+        """壊れた値は未ログインにせず、場所と復旧の手順を示す例外にする（Issue #282）."""
         manager = SessionManager()
         mock_keyring.get_password.return_value = stored
 

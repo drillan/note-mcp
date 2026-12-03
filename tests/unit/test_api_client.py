@@ -235,7 +235,7 @@ def _real_response(status: int, content: bytes, content_type: str = "application
 
 
 class TestNoteAPIClientErrorBody:
-    """HTTP 4xx/5xx bodies carrying {"error": ...} pass their message on (FR-004)."""
+    """HTTP 4xx/5xx bodies carrying {"error": ...} pass their message on."""
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("status", [400, 403, 404, 422, 500])

@@ -1,4 +1,4 @@
-"""scripts/run_e2e_dev.sh runs e2e only against the dev account's file session (FR-022)."""
+"""scripts/run_e2e_dev.sh runs e2e only against the dev account's file session."""
 
 from __future__ import annotations
 

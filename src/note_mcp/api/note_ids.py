@@ -7,8 +7,8 @@ note.com identifies an article in two forms, and each endpoint accepts one:
     - numeric ID (e.g. "194292461"): draft_save, PUT /v1/text_notes/{id},
       image uploads
 
-Every check of the form and every GET /v3/notes/{key} lives here (FR-015,
-FR-016), so a change to either is fixed in one place.
+Every check of the form and every GET /v3/notes/{key} lives here, so a change
+to either is fixed in one place.
 """
 
 from __future__ import annotations

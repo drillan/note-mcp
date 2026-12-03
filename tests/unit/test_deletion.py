@@ -52,7 +52,7 @@ def create_mock_article_data(
 
 
 class TestDeleteDraftConfirmFalse:
-    """T021: Unit tests for delete_draft with confirm=False."""
+    """Unit tests for delete_draft with confirm=False."""
 
     @pytest.mark.asyncio
     async def test_delete_draft_confirm_false_returns_preview(self) -> None:
@@ -101,7 +101,7 @@ class TestDeleteDraftConfirmFalse:
 
 
 class TestDeleteDraftConfirmTrue:
-    """T022: Unit tests for delete_draft with confirm=True."""
+    """Unit tests for delete_draft with confirm=True."""
 
     @pytest.mark.asyncio
     async def test_delete_draft_confirm_true_executes_deletion(self) -> None:
@@ -155,7 +155,7 @@ class TestDeleteDraftConfirmTrue:
 
 
 class TestDeleteDraftUnauthenticated:
-    """T023: Unit tests for delete_draft when unauthenticated."""
+    """Unit tests for delete_draft when unauthenticated."""
 
     @pytest.mark.asyncio
     async def test_delete_draft_unauthenticated_raises_error(self) -> None:
@@ -180,7 +180,7 @@ class TestDeleteDraftUnauthenticated:
 
 
 class TestDeleteDraftPublishedArticle:
-    """T028: Unit tests for delete_draft with published article."""
+    """Unit tests for delete_draft with published article."""
 
     @pytest.mark.asyncio
     async def test_delete_draft_published_article_raises_error(self) -> None:
@@ -286,7 +286,7 @@ class TestDeleteDraftDeletedArticle:
 
 
 class TestDeleteDraftNotFound:
-    """T039: Unit tests for delete_draft when article not found."""
+    """Unit tests for delete_draft when article not found."""
 
     @pytest.mark.asyncio
     async def test_delete_draft_not_found_raises_error(self) -> None:
@@ -311,7 +311,7 @@ class TestDeleteDraftNotFound:
 
 
 class TestDeleteDraftAccessDenied:
-    """T040: Unit tests for delete_draft when access denied."""
+    """Unit tests for delete_draft when access denied."""
 
     @pytest.mark.asyncio
     async def test_delete_draft_access_denied_raises_error(self) -> None:
@@ -384,7 +384,7 @@ def create_mock_draft_article(
 
 
 class TestDeleteAllDraftsConfirmFalse:
-    """T031: Unit tests for delete_all_drafts with confirm=False."""
+    """Unit tests for delete_all_drafts with confirm=False."""
 
     @pytest.mark.asyncio
     async def test_delete_all_drafts_confirm_false_returns_preview(self) -> None:
@@ -444,7 +444,7 @@ class TestDeleteAllDraftsConfirmFalse:
 
 
 class TestDeleteAllDraftsConfirmTrue:
-    """T032: Unit tests for delete_all_drafts with confirm=True."""
+    """Unit tests for delete_all_drafts with confirm=True."""
 
     @pytest.mark.asyncio
     async def test_delete_all_drafts_confirm_true_executes_bulk_deletion(self) -> None:
@@ -482,7 +482,7 @@ class TestDeleteAllDraftsConfirmTrue:
 
 
 class TestDeleteAllDraftsNoDrafts:
-    """T033: Unit tests for delete_all_drafts when no drafts exist."""
+    """Unit tests for delete_all_drafts when no drafts exist."""
 
     @pytest.mark.asyncio
     async def test_delete_all_drafts_no_drafts_returns_empty_preview(self) -> None:
@@ -527,7 +527,7 @@ class TestDeleteAllDraftsNoDrafts:
 
 
 class TestDeleteAllDraftsPartialFailure:
-    """T034: Unit tests for delete_all_drafts with partial failures."""
+    """Unit tests for delete_all_drafts with partial failures."""
 
     @pytest.mark.asyncio
     async def test_delete_all_drafts_partial_failure_returns_detailed_result(
@@ -611,7 +611,7 @@ class TestDeleteAllDraftsPartialFailure:
 
 
 class TestDeleteAllDraftsIncompleteListItem:
-    """FR-010: a list item without id or key stops the operation instead of being skipped."""
+    """A list item without id or key stops the operation instead of being skipped."""
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("missing", ["id", "key"])

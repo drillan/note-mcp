@@ -487,7 +487,7 @@ class EmbedResolution:
         html: HTML body with resolved keys. Embeds that failed keep their
             placeholder keys.
         failed_urls: URLs of embeds whose server key could not be fetched,
-            in body order. The caller must report them to the user (FR-007).
+            in body order. The caller must report them to the user.
     """
 
     html: str

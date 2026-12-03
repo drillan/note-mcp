@@ -123,7 +123,7 @@ def unsaved_upload_note(article_key: str, figure: str, *, uploaded: str, added: 
 async def _save_draft(session: Session, numeric_id: str, payload: dict[str, Any]) -> None:
     """Save a draft body with POST /v1/text_notes/draft_save.
 
-    The only caller of draft_save (FR-015). Issue #155: the response holds only
+    The only caller of draft_save. Issue #155: the response holds only
     the save result, not the article.
 
     Raises:

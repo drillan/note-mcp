@@ -246,10 +246,6 @@ Markdown変換テストは以下の要素を検証します：
 | 区切り線 | `---` | `<hr>`要素として変換される |
 | リンク | `[text](URL)` | `<a href="URL">`要素として変換される |
 
-### ネイティブHTML検証テスト
-
-エディタに Markdown を入力して note.com 自身が作る HTML を検証するテスト（ネイティブHTML検証）は、commit 3b46842 で削除され、今はありません。仕様は `specs/001-e2e-native-html-validation/` に残っています。
-
 ## ネットワークエラー時のリトライ
 
 E2Eテストは外部サービス（note.com）に依存するため、一時的なネットワークエラーでテストが失敗することがあります。`with_retry`ヘルパー関数を使用すると、一時的なエラーから自動的に回復できます。
@@ -602,6 +598,6 @@ open htmlcov/index.html
 
 GitHub Actionsでは以下の構成でテストが実行されます：
 
-- ユニットテスト（`tests/unit/`）・統合テスト（`tests/integration/`、`requires_auth` を除く）・契約テスト（`tests/contract/`）・ゴールデンテスト（`tests/golden/`）: main・`001-*` ブランチへの push と、main への pull request のたび
+- ユニットテスト（`tests/unit/`）・統合テスト（`tests/integration/`、`requires_auth` を除く）・契約テスト（`tests/contract/`）・ゴールデンテスト（`tests/golden/`）: main への push と、main への pull request のたび
 - 性能テスト（`tests/performance/`）: CI では走らない
 - E2Eテスト: CI では走らない。開発用アカウントで、開発者が `scripts/run_e2e_dev.sh` から走らせる（[開発用アカウントでの実行](#開発用アカウントでの実行)）
