@@ -11,7 +11,7 @@
 uv pip install git+https://github.com/drillan/note-mcp.git
 
 # Playwrightブラウザのインストール
-playwright install chromium
+uv run playwright install chromium
 ```
 
 ### 開発用インストール
@@ -30,21 +30,20 @@ uv run playwright install chromium
 
 ## 設定
 
-MCPクライアントの設定ファイルに以下を追加します。`cwd` はインストール方法によって異なります。
+MCPクライアントの設定ファイルに以下を追加します。`--directory` に渡すディレクトリはインストール方法によって異なります。絶対パスで指定してください。
 
 ### インストール方法別の設定
 
 #### パッケージインストールの場合
 
-`uv pip install git+...` でインストールした場合、`cwd` は **note-mcpを使用するプロジェクトのディレクトリ** を指定します：
+`uv pip install git+...` でインストールした場合、`--directory` には **note-mcpを使用するプロジェクトのディレクトリ**（インストール先の `.venv` があるディレクトリ）を指定します：
 
 ```json
 {
   "mcpServers": {
     "note-mcp": {
       "command": "uv",
-      "args": ["run", "python", "-m", "note_mcp"],
-      "cwd": "/path/to/your-project"
+      "args": ["--directory", "/path/to/your-project", "run", "python", "-m", "note_mcp"]
     }
   }
 }
@@ -52,15 +51,14 @@ MCPクライアントの設定ファイルに以下を追加します。`cwd` �
 
 #### 開発用インストールの場合
 
-`git clone` + `uv sync` でインストールした場合、`cwd` は **クローンしたリポジトリのディレクトリ** を指定します：
+`git clone` + `uv sync` でインストールした場合、`--directory` には **クローンしたリポジトリのディレクトリ** を指定します：
 
 ```json
 {
   "mcpServers": {
     "note-mcp": {
       "command": "uv",
-      "args": ["run", "python", "-m", "note_mcp"],
-      "cwd": "/path/to/note-mcp"
+      "args": ["--directory", "/path/to/note-mcp", "run", "python", "-m", "note_mcp"]
     }
   }
 }
@@ -71,11 +69,13 @@ MCPクライアントの設定ファイルに以下を追加します。`cwd` �
 | クライアント | 設定ファイル |
 |-------------|-------------|
 | Claude Code | `~/.claude.json` または `.mcp.json` |
-| Claude Desktop | `~/.config/claude-desktop/config.json` (macOS/Linux) |
-| | `%APPDATA%\claude-desktop\config.json` (Windows) |
-| VS Code (Copilot Chat, Cline, Continue等) | `.vscode/mcp.json` |
-| Cursor | `.cursor/mcp.json` |
-| Windsurf | `~/.codeium/windsurf/mcp_config.json` |
+| Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS) |
+| | `%APPDATA%\Claude\claude_desktop_config.json` (Windows) |
+| | `~/.config/Claude/claude_desktop_config.json` (Linux) |
+| VS Code (Copilot) | `~/.copilot/mcp-config.json` または `.mcp.json` |
+| VS Code (Cline) | Cline の画面から開く設定ファイル |
+| Grok Build（旧 Cursor） | `~/.cursor/mcp.json` または `.cursor/mcp.json` |
+| Devin Desktop（旧 Windsurf） | `~/.config/devin/mcp_config.json` または `.devin/mcp_config.json` |
 
 ### Claude Code
 
@@ -86,8 +86,7 @@ MCPクライアントの設定ファイルに以下を追加します。`cwd` �
   "mcpServers": {
     "note-mcp": {
       "command": "uv",
-      "args": ["run", "python", "-m", "note_mcp"],
-      "cwd": "/path/to/note-mcp"
+      "args": ["--directory", "/path/to/note-mcp", "run", "python", "-m", "note_mcp"]
     }
   }
 }
@@ -95,63 +94,79 @@ MCPクライアントの設定ファイルに以下を追加します。`cwd` �
 
 ### Claude Desktop
 
-`~/.config/claude-desktop/config.json`（macOS/Linux）または `%APPDATA%\claude-desktop\config.json`（Windows）に追加：
+設定の「Developer」にある「Edit Config」で `claude_desktop_config.json` を開き、追加：
 
 ```json
 {
   "mcpServers": {
     "note-mcp": {
       "command": "uv",
-      "args": ["run", "python", "-m", "note_mcp"],
-      "cwd": "/path/to/note-mcp"
+      "args": ["--directory", "/path/to/note-mcp", "run", "python", "-m", "note_mcp"]
     }
   }
 }
 ```
 
-### VS Code拡張 (Copilot Chat, Cline, Continue等)
+### VS Code (Copilot)
 
-`.vscode/mcp.json` に追加：
+`~/.copilot/mcp-config.json`（環境変数 `COPILOT_HOME` を設定しているときは `$COPILOT_HOME/mcp-config.json`）またはワークスペース直下の `.mcp.json` に追加：
 
 ```json
 {
-  "servers": {
+  "mcpServers": {
     "note-mcp": {
+      "type": "stdio",
       "command": "uv",
-      "args": ["run", "python", "-m", "note_mcp"],
-      "cwd": "/path/to/note-mcp"
+      "args": ["--directory", "/path/to/note-mcp", "run", "python", "-m", "note_mcp"],
+      "tools": ["*"]
     }
   }
 }
 ```
 
-### Cursor
+`.vscode/mcp.json`（キーは `servers`）は、非推奨になった Local harness 用の形式です。詳細は [VS Code の公式文書](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)を参照してください。
 
-`.cursor/mcp.json` に追加：
+### VS Code (Cline)
+
+Cline の MCP Servers のアイコンから「Configure」タブの「Configure MCP Servers」を選び、開いた設定ファイルに追加：
 
 ```json
 {
   "mcpServers": {
     "note-mcp": {
       "command": "uv",
-      "args": ["run", "python", "-m", "note_mcp"],
-      "cwd": "/path/to/note-mcp"
+      "args": ["--directory", "/path/to/note-mcp", "run", "python", "-m", "note_mcp"]
     }
   }
 }
 ```
 
-### Windsurf
+### Grok Build（旧 Cursor）
 
-`~/.codeium/windsurf/mcp_config.json` に追加：
+Cursor は 2026 年 11 月に Grok Build へ名前が変わりました。設定ファイルの場所には `.cursor` が残っています。`~/.cursor/mcp.json`（全体）または `.cursor/mcp.json`（プロジェクト）に追加：
+
+```json
+{
+  "mcpServers": {
+    "note-mcp": {
+      "type": "stdio",
+      "command": "uv",
+      "args": ["--directory", "/path/to/note-mcp", "run", "python", "-m", "note_mcp"]
+    }
+  }
+}
+```
+
+### Devin Desktop（旧 Windsurf）
+
+Windsurf は 2026 年 6 月に Devin Desktop へ名前が変わりました。`~/.config/devin/mcp_config.json`（ユーザー。Windows では `%APPDATA%\devin\mcp_config.json`）または `.devin/mcp_config.json`（プロジェクト）に追加：
 
 ```json
 {
   "mcpServers": {
     "note-mcp": {
       "command": "uv",
-      "args": ["run", "python", "-m", "note_mcp"],
-      "cwd": "/path/to/note-mcp"
+      "args": ["--directory", "/path/to/note-mcp", "run", "python", "-m", "note_mcp"]
     }
   }
 }
@@ -196,7 +211,7 @@ note-mcpはMarkdown形式をサポートしています。
 すべて自動的にnote.com形式に変換されます。
 ```
 
-記事が作成されると、記事IDとプレビューURLが表示されます。
+記事が作成されると、記事IDと記事キーが表示されます。
 
 ## 次のステップ
 

@@ -302,8 +302,7 @@ def create_draft(title: str, body: str) -> str:
 ### ドキュメントのビルド
 
 ```bash
-cd docs
-make html
+uv run make -C docs html
 ```
 
 ビルドされたドキュメントは`docs/_build/html/`に出力されます。

@@ -14,8 +14,8 @@ note-mcpで発生する可能性のある問題と解決方法を説明します
 ```
 
 **原因**:
-- 認証Cookieの期限切れ
 - セッション情報が保存されていない
+- 保存済みのセッションの有効期限（`expires_at`）が切れている。`note_login` が保存するセッションには有効期限が入らないので、note.com が Cookie を受け付けなくなったときは、この文言ではなく `エラー [not_authenticated]: …` になる
 
 **解決方法**:
 ```
@@ -41,7 +41,7 @@ note_logoutを実行してから、note_loginを実行してください
 
 **症状**:
 ```
-ログインがタイムアウトしました。
+Error calling tool 'note_login': Login not completed within 300 seconds
 ```
 
 **原因**:
@@ -136,13 +136,13 @@ export NOTE_MCP_TEST_HEADLESS=false
 ```
 
 **原因**:
-- 記事IDが間違っている
+- 記事キーが間違っている
 - 記事が削除された
 - アクセス権限がない
 
 **解決方法**:
 ```
-# 記事一覧で正しいIDを確認
+# 記事一覧で正しいキーを確認
 note_list_articles(status="all")
 ```
 
@@ -164,7 +164,7 @@ note_list_articles(status="all")
 
 **症状**:
 ```
-File not found: /path/to/image.jpg
+エラー [invalid_input]: File not found: /path/to/image.jpg
 ```
 
 **原因**:
@@ -177,7 +177,7 @@ File not found: /path/to/image.jpg
 
 **症状**:
 ```
-Invalid file format: .bmp
+エラー [invalid_input]: Invalid file format: .bmp. Allowed formats: .gif, .jpeg, .jpg, .png
 ```
 
 **原因**:
@@ -188,7 +188,7 @@ Invalid file format: .bmp
 
 **症状**:
 ```
-File size exceeds maximum allowed size (10485760 bytes)
+エラー [invalid_input]: File size (15000000 bytes) exceeds maximum allowed size (10485760 bytes)
 ```
 
 **原因**:
@@ -203,7 +203,7 @@ File size exceeds maximum allowed size (10485760 bytes)
 
 **症状**:
 ```
-keyring.errors.NoKeyringError: No recommended backend was available.
+Failed to load session from keyring: No recommended backend was available. …
 ```
 
 **原因**:
@@ -267,7 +267,7 @@ export APP_DATA_DIR=/path/to/captures
 
 **症状**:
 ```
-Address already in use: 8080
+Error: Failed to start capture session: Port 8080 is already accepting connections. Stop the process using it or choose another port.
 ```
 
 **原因**:
@@ -276,7 +276,7 @@ Address already in use: 8080
 **解決方法**:
 ```
 # 別のポートを指定
-investigator_start_capture(domain="api.note.com", port=8081)
+investigator_start_capture(domain="note.com", port=8081)
 ```
 
 ## ログの確認

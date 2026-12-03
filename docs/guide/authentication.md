@@ -113,7 +113,7 @@ except LoginError as e:
 |----|--------|
 | macOS | Keychain |
 | Windows | Credential Manager |
-| Linux | GNOME Keyring / libsecret |
+| Linux | Secret Service（GNOME Keyring など） |
 
 ### 保存される情報
 
@@ -129,9 +129,6 @@ Linuxではkeyring backendが必要です：
 ```bash
 # Ubuntu/Debian
 sudo apt install gnome-keyring
-
-# または
-sudo apt install libsecret-1-0
 ```
 
 ### ファイルベースのセッション
@@ -165,7 +162,7 @@ Investigatorモードはキーリングのセッションを読みません。`U
 
 ## ユーザー名の設定
 
-ログイン時にユーザー名の自動取得に失敗した場合、手動で設定できます：
+ユーザー名はログイン時に自動で取得します。取得に失敗するとログイン自体が失敗し、セッションは保存されません。保存済みのセッションのユーザー名は、手動で書き換えられます：
 
 ```
 ユーザー名を your_username に設定してください
@@ -181,7 +178,7 @@ Investigatorモードはキーリングのセッションを読みません。`U
 1. **タイムアウト**: ログインに5分以上かかった場合、再度実行してください
 2. **ブラウザが起動しない**: Playwrightのインストールを確認してください
    ```bash
-   playwright install chromium
+   uv run playwright install chromium
    ```
 3. **Keyringエラー**: Linuxの場合、上記のkeyring backendをインストールしてください
 

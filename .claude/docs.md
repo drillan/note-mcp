@@ -4,42 +4,26 @@
 
 ## Documentation System
 
-プロジェクトで使用するドキュメンテーションシステムを記載してください。
-
-**例: Sphinx + MyST-Parser**
-
-Documentation is built with **Sphinx** + **MyST-Parser** (Markdown support).
+Documentation is built with **Sphinx** + **MyST-Parser** (Markdown support). 依存は `pyproject.toml` の `docs` グループにあります。
 
 ### Building Docs
 
-例: Sphinxを使用する場合
 ```bash
-cd docs
-make html
+uv sync --all-groups
+uv run make -C docs html
 # Output: docs/_build/html/index.html
-
-# または直接実行
-sphinx-build -M html docs docs/_build
 ```
-
-他のドキュメンテーションシステムを使用する場合は、適切なビルドコマンドを記載してください。
 
 ## Writing Guidelines
 
 ### Markup Syntax
 
-使用するマークアップ構文とその拡張機能を記載してください。
+Write all documentation in [MyST](https://myst-parser.readthedocs.io/en/latest/) format (Markdown for Sphinx).
 
-**例: MyST (Markdown for Sphinx)**
-
-Write all documentation in [MyST](https://mystmd.org/guide) format (Markdown for Sphinx).
-
-**Supported extensions**:
+**Supported extensions** (`docs/conf.py` の `myst_enable_extensions`):
 - `colon_fence` - Directive syntax using `:::`
-- `substitution` - Variable substitution
-- `tasklist` - Task lists with `[ ]` and `[x]`
-- `attrs_inline` - Inline attributes
 - `deflist` - Definition lists
+- `tasklist` - Task lists with `[ ]` and `[x]`
 
 **Common patterns**:
 
@@ -186,27 +170,23 @@ This is a note.
 **使用例:**
 
 このファイル内でもネスト構文を使用しています：
-- Markup Syntax セクション（46-64行）: MyST構文の例
-- Unknown lexers セクション（134-144行）: コードブロックの例
-
-**参考:**
-- [MyST Parser - Nesting Directives](https://myst-parser.readthedocs.io/en/v0.15.1/syntax/syntax.html#nesting-directives)
+- Markup Syntax セクション: MyST構文の例
+- Unknown lexers セクション: コードブロックの例
 
 ## Structure Guidelines
 
 ### File Organization
 
-プロジェクトのドキュメント構造を記載してください。
-
-例:
 ```
 docs/
-├── index.md              # Main landing page
-├── user-guide.md         # Getting started guide
-├── features.md           # Feature-specific docs
-├── how-it-works.md       # Technical details
-├── architecture.md       # System design
-└── conf.py              # Documentation config (e.g., Sphinx)
+├── index.md              # トップページ（toctree）
+├── quickstart.md         # クイックスタート
+├── guide/                # ガイド
+├── api/                  # APIリファレンス
+├── features/             # 機能詳細
+├── development/          # 開発者向け
+├── conf.py               # Sphinx の設定
+└── Makefile              # ビルド
 ```
 
 ### Document Sections
@@ -223,18 +203,16 @@ docs/
 
 ### Cross-References
 
-クロスリファレンスの構文を記載してください。
-
-例: MyST
 ```markdown
-# 別のドキュメントへのリンク
-[Features](features.md)
+# 別のドキュメントへのリンク（書いているページからの相対パス）
+[記事操作](../guide/articles.md)
 
-# セクションへのリンク
-[Installation](#installation)
+# ラベルを付けたセクションへのリンク
+(linked-image)=
+### リンク付きの画像
 
-# カスタムテキストでリンク
-See the [features guide](features.md) for details.
+[リンク付きの画像](#linked-image)
+[リンク付きの画像](../guide/articles.md#linked-image)
 ```
 
 ## Version Documentation
@@ -280,7 +258,7 @@ Advanced dependency injection is supported as an experimental feature.
    [Non-existent file](missing.md)
 
    # ✅ 有効なリンク
-   [Existing file](user-guide.md)
+   [Existing file](quickstart.md)
    ```
 
 2. **Empty sections before transitions**
@@ -318,63 +296,54 @@ Advanced dependency injection is supported as an experimental feature.
 
 ### Before Committing
 
-コミット前にドキュメントをビルドしてください:
+コミット前に、警告をエラーとして扱ってドキュメントをビルドしてください:
 
-例: Sphinx
 ```bash
-sphinx-build -M html docs docs/_build
+uv run make -C docs html SPHINXOPTS="-W --keep-going"
 ```
 
 **Check for**:
 - ❌ Errors (must fix)
-- ⚠️ Warnings (should fix)
+- ⚠️ Warnings (must fix)
 - ✅ Success message
 
 ### Clean Build
 
 キャッシュなしでクリーンビルド:
 
-例: Sphinx
 ```bash
-rm -rf docs/_build
-sphinx-build -M html docs docs/_build
+uv run make -C docs clean
+uv run make -C docs html SPHINXOPTS="-W --keep-going"
 ```
 
 ## Configuration
 
 ### Documentation System Configuration
 
-ドキュメンテーションシステムの設定を記載してください。
-
-**例: Sphinx Configuration (`docs/conf.py`)**
+**Sphinx Configuration (`docs/conf.py`)**
 
 ```python
 # Project info
-project = '{{PROJECT_NAME}}'
-language = 'ja'  # または 'en'
+project = "note-mcp"
 
 # Extensions
-extensions = [
-    'myst_parser',           # Markdown support
-    'sphinx.ext.autodoc',    # Auto-generate docs from docstrings
-    'sphinx.ext.napoleon',   # Google-style docstrings
-]
+extensions = ["myst_parser"]
+
+# HTML output
+html_theme = "sphinx_rtd_theme"
 
 # MyST configuration
 myst_enable_extensions = [
-    'colon_fence',
-    'substitution',
-    'tasklist',
-    'attrs_inline',
-    'deflist',
+    "colon_fence",
+    "deflist",
+    "tasklist",
 ]
 ```
 
+docstring からページを作る拡張（`sphinx.ext.autodoc` など）は使っていません。
+
 ## References
 
-ドキュメンテーションシステムの参考資料を記載してください。
-
-例: Sphinx + MyST
-- [MyST Parser Documentation](https://mystmd.org/guide)
+- [MyST Parser Documentation](https://myst-parser.readthedocs.io/en/latest/)
 - [Sphinx Documentation](https://www.sphinx-doc.org/)
 - [Claude Code Memory System](https://docs.claude.com/ja/docs/claude-code/memory)

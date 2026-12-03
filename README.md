@@ -30,7 +30,7 @@ note.com記事管理用MCPサーバー。AIアシスタント（Claude Code, Cla
 uv pip install git+https://github.com/drillan/note-mcp.git
 
 # Install Playwright browser
-playwright install chromium
+uv run playwright install chromium
 ```
 
 ### 開発用インストール
@@ -58,16 +58,15 @@ MCPクライアントの設定ファイルに以下を追加します。詳細�
   "mcpServers": {
     "note-mcp": {
       "command": "uv",
-      "args": ["run", "python", "-m", "note_mcp"],
-      "cwd": "/path/to/note-mcp"
+      "args": ["--directory", "/path/to/note-mcp", "run", "python", "-m", "note_mcp"]
     }
   }
 }
 ```
 
-> **Note**: `cwd` はインストール方法によって異なります。パッケージインストールの場合はプロジェクトディレクトリ、開発用インストールの場合はクローンしたリポジトリを指定します。詳細は[インストール方法別の設定](docs/quickstart.md#インストール方法別の設定)を参照してください。
+> **Note**: `--directory` に渡すディレクトリはインストール方法によって異なります。パッケージインストールの場合はプロジェクトディレクトリ、開発用インストールの場合はクローンしたリポジトリを指定します。詳細は[インストール方法別の設定](docs/quickstart.md#インストール方法別の設定)を参照してください。
 
-各MCPクライアント（Claude Code, Claude Desktop, VS Code, Cursor, Windsurf）の設定ファイルの場所と詳細は[MCPクライアント別の設定](docs/quickstart.md#mcpクライアント別の設定ファイル)を参照してください。
+各MCPクライアント（Claude Code, Claude Desktop, VS Code, Grok Build（旧 Cursor）, Devin Desktop（旧 Windsurf））の設定ファイルの場所と詳細は[MCPクライアント別の設定](docs/quickstart.md#mcpクライアント別の設定ファイル)を参照してください。
 
 ## Usage
 
@@ -103,7 +102,7 @@ AIアシスタントと一緒に記事を書いてみましょう。
 #### 記事内埋め込み画像
 
 ```
-記事ID 12345678 に /path/to/inline.png を本文用画像としてアップロードし、記事に埋め込んでください
+記事 n1234567890ab に /path/to/inline.png を本文用画像としてアップロードし、記事に埋め込んでください
 ```
 
 本文用画像をアップロードすると、Markdown形式の挿入コードが返されます。これを記事本文に追加することで画像を埋め込めます。
@@ -118,7 +117,7 @@ AIアシスタントと一緒に記事を書いてみましょう。
 
 例:
 ```markdown
-![スクリーンショット](https://example.com/image.png "図1: システム構成図")
+![スクリーンショット](https://assets.st-note.com/... "図1: システム構成図")
 ```
 
 キャプションはnote.comのエディタで画像の下に表示されます。
@@ -209,14 +208,12 @@ note.comの数式記法をMarkdownで使用できます。
 ピタゴラスの定理は $${a^2 + b^2 = c^2}$$ で表されます。
 ```
 
-**ディスプレイ数式**（独立した行に表示）:
+**独立した行の数式**（単独の段落に書く。表示はインラインの大きさ）:
 
 ```markdown
 二次方程式の解の公式：
 
-$$
-x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}
-$$
+$${x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}}$$
 ```
 
 > **Note**: 数式はKaTeX記法に準拠しています。詳細は[数式機能ドキュメント](docs/features/math.md)を参照してください。
@@ -257,7 +254,7 @@ $$
 記事 n1234567890ab のプレビューを表示してください
 ```
 
-ブラウザが起動し、プレビューページが表示されます。API経由でアクセストークンを取得するため、高速に表示されます。
+ブラウザが起動し、プレビューページを開きます。既定では headless で開くため、画面には何も表示されません。ウィンドウを表示するには、サーバーの環境変数に `NOTE_MCP_TEST_HEADLESS=false` を設定します。API経由でアクセストークンを取得するため、高速に表示されます。
 
 **HTMLとして取得**:
 
@@ -267,7 +264,7 @@ $$
 
 プレビューページのHTMLが文字列として返されます。E2Eテストやコンテンツ検証に使用できます。
 
-> **Note**: プレビューは自分の記事のみ表示可能です。認証エラー時は自動的にリトライされます。
+> **Note**: プレビューは自分の記事のみ表示可能です。HTMLの取得では、認証エラー（401・403）のときに1回、502・503・504のときに最大3回、自動でやり直します。ブラウザでの表示ではやり直しません。
 
 ### 11. 外部コンテンツの埋め込み
 
@@ -292,7 +289,7 @@ https://www.python.org/
 | `note_login` | ブラウザでnote.comにログイン |
 | `note_check_auth` | 認証状態を確認 |
 | `note_logout` | ログアウト（セッション削除） |
-| `note_set_username` | ユーザー名を設定（セッション復元時に必要） |
+| `note_set_username` | 保存済みのセッションのユーザー名を設定 |
 | `note_create_draft` | 下書き記事を作成 |
 | `note_create_from_file` | Markdownファイルから下書き記事を作成（ローカル画像・アイキャッチ画像をアップロード） |
 | `note_get_article` | 記事内容を取得（タイトル、本文、タグ、ステータス等） |
@@ -318,7 +315,7 @@ https://www.python.org/
 |----|--------|
 | macOS | Keychain |
 | Windows | Credential Manager |
-| Linux | GNOME Keyring / libsecret |
+| Linux | Secret Service（GNOME Keyring など） |
 
 保存される情報：
 - 認証Cookie（`_note_session_v5`等）
@@ -333,14 +330,11 @@ https://www.python.org/
 
 ### Linux での追加設定
 
-Linuxでは以下のいずれかが必要です：
+Linuxではkeyring backendが必要です：
 
 ```bash
 # Ubuntu/Debian
 sudo apt install gnome-keyring
-
-# または
-sudo apt install libsecret-1-0
 ```
 
 ## Requirements
