@@ -99,6 +99,26 @@ def append_image_to_body(existing_body: str, image_html: str) -> str:
     return existing_body + image_html
 
 
+def unsaved_upload_note(article_key: str, figure: str, *, uploaded: str, added: str, again: str) -> str:
+    """Tell how to put an uploaded file in the body without uploading it again.
+
+    Whether the body was saved is not claimed: a save that timed out may have succeeded.
+
+    Args:
+        article_key: Key of the article
+        figure: HTML of the figure that was to be saved at the end of the body
+        uploaded: What was uploaded (e.g. "ファイル")
+        added: What the figure is in the body (e.g. "添付")
+        again: What uploading again would cause
+    """
+    return (
+        f"{uploaded}はアップロード済みですが、記事（{article_key}）の本文に{added}を保存できていない可能性があります。"
+        f"note_get_article(article_id={article_key!r}) で本文を確認し、次の行が無ければ、"
+        f"前後に空行を置いて本文に足し、note_update_article で保存してください（{again}）。\n"
+        f"{html_to_markdown(figure)}"
+    )
+
+
 async def _save_draft(session: Session, numeric_id: str, payload: dict[str, Any]) -> None:
     """Save a draft body with POST /v1/text_notes/draft_save.
 
@@ -259,13 +279,13 @@ def _created_draft_note(article_key: str) -> str:
     )
 
 
-def _raw_created_key(response: dict[str, Any]) -> str | None:
+def _raw_created_key(response: object) -> str | None:
     """Read data.key of a creation response that did not match CreateNoteResponse.
 
-    Returns None when the response has no non-empty string there; the caller
-    then reports that the draft may exist without a key.
+    Returns None when the response has no non-empty string there, or is no
+    JSON object; the caller then reports that the draft may exist without a key.
     """
-    if "data" not in response:
+    if not isinstance(response, dict) or "data" not in response:
         return None
     data = response["data"]
     if not isinstance(data, dict) or "key" not in data:

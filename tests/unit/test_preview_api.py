@@ -6,8 +6,11 @@ Tests for:
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx2
 import pytest
 
+from note_mcp.api.client import DEFAULT_TIMEOUT
+from note_mcp.api.preview import get_preview_access_token, get_preview_html
 from note_mcp.models import ErrorCode, NoteAPIError, Session
 from tests.api_patch import patch_api_client
 
@@ -157,6 +160,26 @@ class TestGetPreviewHtml:
 
             assert html == mock_html
             mock_get_token.assert_called_once_with(mock_session, "n1234567890ab")
+
+    @pytest.mark.asyncio
+    async def test_page_fetch_uses_the_timeout_and_user_agent_of_the_api_client(self, mock_session: Session) -> None:
+        """The preview page is waited for as long as note.com's API (Issue #474)."""
+        requests: dict[str, httpx2.Request] = {}
+
+        async def send(_client: httpx2.AsyncClient, request: httpx2.Request, **_kwargs: object) -> httpx2.Response:
+            requests[request.method] = request
+            body = {"data": {"preview_access_token": "a1b2c3d4e5f607081920304050600a0b"}}
+            return httpx2.Response(200, json=body, request=request)
+
+        with patch.object(httpx2.AsyncClient, "send", send):
+            await get_preview_html(mock_session, "n1234567890ab")
+
+        expected = httpx2.Timeout(DEFAULT_TIMEOUT).as_dict()
+        assert {method: request.extensions["timeout"] for method, request in requests.items()} == {
+            "POST": expected,
+            "GET": expected,
+        }
+        assert requests["GET"].headers["User-Agent"] == requests["POST"].headers["User-Agent"]
 
     @pytest.mark.asyncio
     async def test_get_preview_html_propagates_token_errors(self, mock_session: Session) -> None:
@@ -780,6 +803,16 @@ class TestGetPreviewAccessToken:
                 "/v2/notes/n1234567890ab/access_tokens",
                 json={"key": "n1234567890ab"},
             )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("article_key", ["12345678", "", "n123/../../x", "n123?a=1"])
+    async def test_wrong_article_key_sends_nothing(self, mock_session: Session, article_key: str) -> None:
+        """The key goes into the URL, so it is checked as for the other endpoints (Issue #474)."""
+        with patch_api_client() as mock_client_class, pytest.raises(NoteAPIError) as exc_info:
+            await get_preview_access_token(mock_session, article_key)
+
+        assert exc_info.value.code == ErrorCode.INVALID_INPUT
+        mock_client_class.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_get_preview_access_token_returns_32_char_hex(self, mock_session: Session) -> None:

@@ -34,8 +34,9 @@ _EXAMPLE_KEY = "n1234567890ab"
 
 
 def is_numeric_id(article_id: str) -> bool:
-    """Return True if article_id is a numeric article ID."""
-    return article_id.isdigit()
+    """Return True if article_id is a numeric article ID (ASCII digits only)."""
+    # isdigit() alone is also true for "１２３" and "²" (Issue #474)
+    return article_id.isascii() and article_id.isdigit()
 
 
 def is_article_key(article_id: str) -> bool:

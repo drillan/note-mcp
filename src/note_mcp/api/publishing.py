@@ -16,6 +16,7 @@ from note_mcp.models import (
     ErrorCode,
     NoteAPIError,
     Session,
+    Tag,
     with_article_key,
 )
 
@@ -91,12 +92,14 @@ async def publish_article(
 
     Raises:
         ValueError: If neither or both article_id and article_input are provided
-        NoteAPIError: INVALID_INPUT if the existing draft has no title (neither
-            in the draft edits nor in the article), API_ERROR if the body has an
-            embed that is not registered (nothing is published or changed; the
-            URLs are in details["failed_embed_urls"] and the key in
-            details["article_key"], Issue #457), if the publish response's status
-            is not published, or if API request fails.
+        NoteAPIError: INVALID_INPUT, before any request, for a tag without a
+            name (empty, whitespace or only "#"); INVALID_INPUT if the existing
+            draft has no title (neither in the draft edits nor in the article),
+            API_ERROR if the body has an embed that is not registered (nothing
+            is published or changed; the URLs are in
+            details["failed_embed_urls"] and the key in details["article_key"],
+            Issue #457), if the publish response's status is not published, or
+            if API request fails.
             A failure after the publish request was sent that does not tell
             whether note.com published the article (a timeout, HTTP 5xx, a
             response of another shape) has details["may_be_published"] and
@@ -116,6 +119,8 @@ async def publish_article(
 
     if article_id is not None and article_input is not None:
         raise ValueError("Cannot provide both article_id and article_input")
+
+    _require_tag_names(tags if article_input is None else article_input.tags)
 
     if article_id is not None:
         await _publish_draft(session, article_id, tags, f"記事（{article_id}）に保存した内容は変えていません。")
@@ -275,6 +280,24 @@ async def _publish_draft(session: Session, article_id: str, tags: list[str] | No
             code=ErrorCode.API_ERROR,
             message=f"記事（{article_id}）を公開できませんでした。公開の応答の status が {published.status} です。",
             details={"article_id": article_id, "status": published.status, "response": response},
+        )
+
+
+def _require_tag_names(tags: list[str] | None) -> None:
+    """Raise for a tag without a name, which would be sent as "#" (Issue #474).
+
+    Raises:
+        NoteAPIError: INVALID_INPUT if a tag is empty, whitespace or only "#"
+    """
+    nameless = [tag for tag in tags or [] if not Tag.normalize(tag).strip()]
+    if nameless:
+        raise NoteAPIError(
+            code=ErrorCode.INVALID_INPUT,
+            message=(
+                f"名前のないタグがあります: {', '.join(repr(tag) for tag in nameless)}。"
+                "何も送信していません。タグの名前を指定するか、そのタグを外してください。"
+            ),
+            details={"tags": tags},
         )
 
 

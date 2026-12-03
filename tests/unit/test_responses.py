@@ -85,6 +85,13 @@ class TestExtractNoteError:
             "ユーザーが見つかりません"
         )
 
+    @pytest.mark.parametrize(
+        "error", [{"code": "invalid_param"}, {"code": "invalid_param", "message": ""}], ids=["no message", "empty"]
+    )
+    def test_returns_code_without_a_message(self, error: dict[str, str]) -> None:
+        # Not recorded: the recorded error objects have a message
+        assert extract_note_error({"error": error}) == "invalid_param"
+
     def test_returns_error_string(self) -> None:
         # Recorded from GET /api/v1/stats/pv without a filter (HTTP 400)
         assert extract_note_error({"error": "filter is missing"}) == "filter is missing"
@@ -93,7 +100,9 @@ class TestExtractNoteError:
         "body",
         [
             {"data": {"id": 1}},
-            {"error": {"code": "x"}},
+            {"error": {}},
+            {"error": {"code": ""}},
+            {"error": {"code": 1}},
             {"error": {"message": ""}},
             {"error": {"message": 1}},
             {"error": ""},
@@ -103,7 +112,7 @@ class TestExtractNoteError:
             [{"error": {"message": "in a list"}}],
         ],
     )
-    def test_returns_none_without_usable_message(self, body: object) -> None:
+    def test_returns_none_without_usable_message_or_code(self, body: object) -> None:
         assert extract_note_error(body) is None
 
 

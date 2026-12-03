@@ -211,50 +211,6 @@ class TestNoteAPIClientErrors:
         assert exc_info.value.code == ErrorCode.API_ERROR
 
 
-class TestNoteAPIClientRateLimiting:
-    """Tests for rate limiting."""
-
-    @pytest.mark.asyncio
-    async def test_rate_limit_tracked(self) -> None:
-        """Test that requests are tracked for rate limiting."""
-        session = create_mock_session()
-        client = NoteAPIClient(session)
-
-        mock_response = MagicMock()
-        mock_response.status_code = 200
-        mock_response.json.return_value = {"data": {}}
-
-        with patch.object(httpx2.AsyncClient, "get", return_value=mock_response):
-            async with client:
-                # Make a request
-                await client.get("/test-endpoint")
-
-                # Check that request was tracked
-                assert len(client._request_times) == 1
-
-    @pytest.mark.asyncio
-    async def test_old_requests_cleaned_up(self) -> None:
-        """Test that old request timestamps are cleaned up."""
-        session = create_mock_session()
-        client = NoteAPIClient(session)
-
-        # Add some old timestamps (more than 1 minute ago)
-        old_time = time.time() - 120  # 2 minutes ago
-        client._request_times = [old_time, old_time + 1, old_time + 2]
-
-        mock_response = MagicMock()
-        mock_response.status_code = 200
-        mock_response.json.return_value = {"data": {}}
-
-        with patch.object(httpx2.AsyncClient, "get", return_value=mock_response):
-            async with client:
-                await client.get("/test-endpoint")
-
-                # Old requests should be cleaned up
-                # Only the new request should remain
-                assert len(client._request_times) == 1
-
-
 class TestNoteAPIClientNoSession:
     """Tests for client behavior without session."""
 

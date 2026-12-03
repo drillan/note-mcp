@@ -15,16 +15,17 @@ from note_mcp.api.articles import (
     append_image_to_body,
     generate_image_html,
     get_article_raw_html,
+    unsaved_upload_note,
     update_article_raw_html,
 )
-from note_mcp.api.client import NoteAPIClient
+from note_mcp.api.client import DEFAULT_TIMEOUT, NoteAPIClient
 from note_mcp.api.note_ids import require_article_key, resolve_numeric_id
 from note_mcp.api.responses import (
     EyecatchUploadResponse,
     PresignedPostResponse,
     parse_response,
 )
-from note_mcp.models import ErrorCode, Image, ImageType, NoteAPIError, Session
+from note_mcp.models import ErrorCode, Image, ImageType, NoteAPIError, Session, with_article_key
 
 logger = logging.getLogger(__name__)
 
@@ -227,7 +228,7 @@ async def upload_body_image(
     # Add file last (S3 requirement)
     files_data["file"] = (image_file.name, image_file.content, image_file.content_type)
 
-    async with httpx2.AsyncClient() as http_client:
+    async with httpx2.AsyncClient(timeout=httpx2.Timeout(DEFAULT_TIMEOUT)) as http_client:
         s3_response = await http_client.post(s3_url, files=files_data)
 
         if not s3_response.is_success:
@@ -286,7 +287,13 @@ async def insert_image_via_api(
         - caption: Caption text (if provided)
 
     Raises:
-        NoteAPIError: If image insertion fails
+        NoteAPIError: INVALID_INPUT for an invalid file or article_id, before
+            any request; the errors of reading the article and uploading, with
+            the body unchanged. A failure to save the body after the upload is
+            raised with the article key in details["article_key"], and the line
+            that puts the image in the body in the message. Nothing is tried again.
+        httpx2.HTTPError: If reading the article or uploading fails in transfer
+        OSError: If the file cannot be read
     """
     # Step 1: Validate file (existence, extension, and size)
     validate_image_file(file_path)
@@ -296,14 +303,7 @@ async def insert_image_via_api(
     require_article_key(article_id)
 
     # Step 3: Get article with raw HTML body
-    try:
-        article = await get_article_raw_html(session, article_id)
-    except NoteAPIError as e:
-        raise NoteAPIError(
-            code=ErrorCode.INVALID_INPUT,
-            message=f"Invalid article ID: {article_id}. Please verify the article exists and you have access.",
-            details={"article_id": article_id, "original_error": str(e)},
-        ) from e
+    article = await get_article_raw_html(session, article_id)
 
     article_key = article.key
     numeric_id = article.id
@@ -325,12 +325,23 @@ async def insert_image_via_api(
     logger.debug(f"New body length: {len(new_body_html)} chars")
 
     # Step 6: Update article via API (draft_save)
-    await update_article_raw_html(
-        session=session,
-        article_id=numeric_id,
-        title=article.title,
-        html_body=new_body_html,
-    )
+    try:
+        await update_article_raw_html(
+            session=session,
+            article_id=numeric_id,
+            title=article.title,
+            html_body=new_body_html,
+        )
+    except Exception as e:
+        # Any failure must tell how to use the uploaded image
+        note = unsaved_upload_note(
+            article_key,
+            image_html,
+            uploaded="画像",
+            added="画像",
+            again="挿入し直すと、画像が 2 つ入る可能性があります",
+        )
+        raise with_article_key(e, article_key, note) from e
     logger.info("Article updated via API")
 
     return {
