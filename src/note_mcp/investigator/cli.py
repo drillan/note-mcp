@@ -106,7 +106,7 @@ def capture(
         typer.Option(
             "--domain",
             "-d",
-            help="Filter traffic by domain (e.g., 'api.note.com')",
+            help="Filter traffic by domain (e.g., 'note.com')",
         ),
     ] = None,
     no_session: Annotated[
@@ -124,7 +124,7 @@ def capture(
     Perform your investigation in the browser, then close it to save the capture.
 
     Example:
-        uv run python -m note_mcp.investigator capture --domain api.note.com
+        uv run python -m note_mcp.investigator capture --domain note.com
     """
     from note_mcp.investigator.core import run_capture_session
 

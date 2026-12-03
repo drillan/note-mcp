@@ -55,7 +55,7 @@ export NOTE_MCP_DATA_DIR=<開発用のデータディレクトリ>  # e2e と同
 uv run python -m note_mcp.investigator capture
 
 # ドメインフィルタ付きキャプチャ
-uv run python -m note_mcp.investigator capture --domain api.note.com
+uv run python -m note_mcp.investigator capture --domain note.com
 
 # 出力ファイル指定
 uv run python -m note_mcp.investigator capture -o my_capture.flow
@@ -77,7 +77,7 @@ uv run python -m note_mcp.investigator analyze traffic.flow
 uv run python -m note_mcp.investigator analyze traffic.flow --pattern citation
 
 # ドメインとメソッドでフィルタ
-uv run python -m note_mcp.investigator analyze traffic.flow --domain api.note.com --method POST
+uv run python -m note_mcp.investigator analyze traffic.flow --domain note.com --method POST
 ```
 
 ### 3. JSONエクスポート
@@ -87,7 +87,7 @@ uv run python -m note_mcp.investigator analyze traffic.flow --domain api.note.co
 uv run python -m note_mcp.investigator export traffic.flow -o api_calls.traffic.json
 
 # ドメインフィルタ付きエクスポート
-uv run python -m note_mcp.investigator export traffic.flow --domain api.note.com
+uv run python -m note_mcp.investigator export traffic.flow --domain note.com
 ```
 
 JSON には cookie が入ります。リポジトリの中に書き出すときは、git の対象外になる `traffic.json`（既定）か `<名前>.traffic.json` の名前にしてください。
@@ -229,7 +229,7 @@ Chromium はサンドボックスを有効にして起動します。サンド�
 | `--method` | `-m` | メソッドが値と同じフローだけを表示（大文字・小文字は区別しない） |
 | `--body` | `-b` | リクエスト/レスポンスのヘッダーとボディを、切らずに表示（mitmproxy の `flow_detail=4`） |
 
-`--domain`・`--method`・`--pattern` を併用すると、すべてに一致するフローだけを表示します。`--domain` は capture・analyze・export で同じ規則です。ホスト名（または `Host` ヘッダー）に文字列がそのまま含まれるフローに一致し、大文字・小文字は区別しません。`.` などの記号はその文字として扱います（`api.note.com` は `apixnotexcom` に一致しません）。値は正規表現の記号を逃がしてから mitmproxy のフィルター式 `~d "<逃がした値>"` にします。
+`--domain`・`--method`・`--pattern` を併用すると、すべてに一致するフローだけを表示します。`--domain` は capture・analyze・export で同じ規則です。ホスト名（または `Host` ヘッダー）に文字列がそのまま含まれるフローに一致し、大文字・小文字は区別しません。`.` などの記号はその文字として扱います（`note.com` は `notexcom` に一致しません）。値は正規表現の記号を逃がしてから mitmproxy のフィルター式 `~d "<逃がした値>"` にします。
 
 `--method` は MCP ツールの `investigator_analyze` の `method` と同じ規則です。値は正規表現ではないので、`GET|POST` のように複数のメソッドは指定できません。
 
@@ -333,7 +333,7 @@ investigator_start_capture(domain: str, port: int = 8080) -> str
 
 | パラメータ | 型 | デフォルト | 説明 |
 |-----------|-----|-----------|------|
-| domain | str | - | キャプチャ対象ドメイン（例: "api.note.com"） |
+| domain | str | - | キャプチャ対象ドメイン（例: "note.com"）。note.com の API は `https://note.com/api/…` なので、`api.note.com` では記録されない |
 | port | int | 8080 | プロキシポート |
 
 **戻り値**: セッション開始のメッセージ。同じ domain と port で動いているセッションがあれば、それを使います。domain か port が違うとき、またはブラウザか mitmdump が終わっているときはエラーを返すので、`investigator_stop_capture` で止めてから開始します

@@ -86,6 +86,14 @@ class TestToolDescriptions:
         assert "記事のキー（例: n1234567890ab）または数字のID" in parameters[parameter]["description"]
 
     @pytest.mark.asyncio
+    async def test_set_username_says_that_it_is_not_normally_used(self) -> None:
+        """A login that cannot get the username fails and saves no session (Issue #504)."""
+        description, _ = await self._tool("note_set_username")
+
+        assert "通常は使いません" in description
+        assert "取得に失敗した場合に使用" not in description
+
+    @pytest.mark.asyncio
     async def test_image_insertion_does_not_claim_to_use_the_editor(self) -> None:
         description, _ = await self._tool("note_insert_body_image")
 

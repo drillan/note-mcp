@@ -13,10 +13,10 @@ def domain_filter_expression(domain: str) -> str:
     domain makes it match hosts that contain the text as is.
 
     Args:
-        domain: The text the host must contain (e.g., "api.note.com").
+        domain: The text the host must contain (e.g., "note.com").
 
     Returns:
-        The filter expression, e.g. `~d "api\\\\.note\\\\.com"`.
+        The filter expression, e.g. `~d "note\\\\.com"`.
     """
     # Quoted because an unquoted word cannot hold ( ) ~ ' " or whitespace; inside quotes
     # mitmproxy's parser (pyparsing's QuotedString) drops a backslash before any character,

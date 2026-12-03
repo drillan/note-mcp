@@ -20,6 +20,15 @@ note-mcp の利用者に影響する変更を記録します。書き方とバ�
 
 - `note_insert_attachment` で 1 日のアップロードの上限に達したとき、エラーが `Server error. Please try again later.` だけになる問題を直しました。note.com が返した文（例:「1日にアップロードできるのは10回までです」）もエラーに出ます。(#500)
 
+#### 認証
+
+- Linux でキーリングを使えないときのエラーの案内から、`libsecret-1-0` を入れる方法をなくしました。keyring の libsecret バックエンドには PyGObject も必要で、このパッケージだけでは使えません。(#504)
+- `note_set_username` の説明を、通常は使わないツールだと分かる文に直しました。以前は、ユーザー名の自動取得に失敗したときに使うと書いていましたが、そのときはログイン自体が失敗します。(#504)
+
+#### Investigator
+
+- `investigator_start_capture` の `domain` の説明と、CLI の `capture` のヘルプにある例を、`api.note.com` から `note.com` に直しました。note.com の API は `https://note.com/api/…` なので、`api.note.com` では記録されません。(#504)
+
 ## [0.2.0] - 2026-12-03
 
 2026-11-30 の #271（画像のアップロードの修正）以降の変更です。それより前の変更は記録していません。

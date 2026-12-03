@@ -94,8 +94,8 @@ def _get_setup_instructions() -> list[str]:
 
     if system == "Linux":
         instructions = [
-            "Install a keyring backend: sudo apt-get install gnome-keyring",
-            "Or install libsecret: sudo apt-get install libsecret-1-0",
+            # Not libsecret-1-0: keyring's libsecret backend also needs PyGObject, which is not a dependency
+            "Install a keyring backend (Ubuntu/Debian): sudo apt install gnome-keyring",
             "Check the backend in use with: python -c 'import keyring; print(keyring.get_keyring())'",
             # Not keyrings.alt: its PlaintextKeyring stores the cookies unencrypted without saying so
             "Where no keyring is available (a headless server), set USE_FILE_SESSION=1 to store the session "

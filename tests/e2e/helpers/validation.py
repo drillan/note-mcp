@@ -421,21 +421,10 @@ class PreviewValidator:
             text: 太字で囲まれるテキスト
 
         Returns:
-            ValidationResult with success=True if <strong> or <b> contains text
+            ValidationResult with success=True if <strong> contains text
         """
-        # strongまたはbタグを検索
-        strong_locator = self.page.locator("strong").filter(has_text=text)
-        strong_count = await strong_locator.count()
-        if strong_count > 0:
-            return await self._validate_element(strong_locator, f"<strong> containing '{text}'")
-
-        # フォールバック: bタグを検索
-        # note.comのHTML出力が変更された場合に検知するため、フォールバック発生を明示
-        b_locator = self.page.locator("b").filter(has_text=text)
-        result = await self._validate_element(b_locator, f"<b> containing '{text}'")
-        if result.success:
-            result.message = f"[FALLBACK] Found <b> instead of <strong>: {result.message}"
-        return result
+        locator = self.page.locator("strong").filter(has_text=text)
+        return await self._validate_element(locator, f"<strong> containing '{text}'")
 
     async def validate_horizontal_line(self) -> ValidationResult:
         """水平線が正しく変換されているか検証。

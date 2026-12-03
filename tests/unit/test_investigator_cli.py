@@ -12,6 +12,7 @@ import stat
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import get_type_hints
 from unittest.mock import patch
 
 import pytest
@@ -22,7 +23,7 @@ from mitmproxy.http import HTTPFlow
 from mitmproxy.test import tflow
 from typer.testing import CliRunner
 
-from note_mcp.investigator.cli import app
+from note_mcp.investigator.cli import app, capture
 from tests.mitmdump import FLOWS, rename_last_key, run_analyze, write_flows
 
 NO_MATCH_MESSAGE = "No matching requests found."
@@ -84,6 +85,17 @@ class TestCaptureRequiresFileSession:
         assert "USE_FILE_SESSION=1 NOTE_MCP_DATA_DIR=<開発用のデータディレクトリ>" in result.output
         proxy_start.assert_not_called()
         async_playwright.assert_not_called()
+
+
+class TestCaptureHelp:
+    def test_domain_examples_are_the_host_of_the_api(self) -> None:
+        """note.com's API is at https://note.com/api/…, which api.note.com does not record (Issue #504)."""
+        # Not the output of --help: rich wraps and styles it depending on the terminal
+        option = get_type_hints(capture, include_extras=True)["domain"].__metadata__[0]
+
+        assert "'note.com'" in option.help
+        assert capture.__doc__ is not None
+        assert "capture --domain note.com" in capture.__doc__
 
 
 class TestAnalyzeMethod:
