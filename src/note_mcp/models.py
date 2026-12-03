@@ -180,36 +180,6 @@ class ArticleListResult(BaseModel):
     has_more: bool
 
 
-class BrowserArticleResult(BaseModel):
-    """Result of browser-based article creation/update.
-
-    Includes the article and optional TOC/alignment/embed/image insertion results for user notification.
-
-    Attributes:
-        article: The created/updated article
-        toc_inserted: True if TOC was successfully inserted, False if failed, None if not attempted
-        toc_error: Error message if TOC insertion failed
-        alignments_applied: Number of text alignments successfully applied, None if not attempted
-        alignment_error: Error message if text alignment application failed
-        embeds_inserted: Number of embeds successfully inserted, None if not attempted
-        embed_error: Error message if embed insertion failed
-        images_inserted: Number of images successfully inserted, None if not attempted
-        image_error: Error message if image insertion failed
-        debug_info: Debug information for troubleshooting (temporary)
-    """
-
-    article: Article
-    toc_inserted: bool | None = None
-    toc_error: str | None = None
-    alignments_applied: int | None = None
-    alignment_error: str | None = None
-    embeds_inserted: int | None = None
-    embed_error: str | None = None
-    images_inserted: int | None = None
-    image_error: str | None = None
-    debug_info: str | None = None
-
-
 class ErrorCode(StrEnum):
     """Error codes for note-mcp API errors."""
 
@@ -467,28 +437,6 @@ class BulkDeleteResult(BaseModel):
     deleted_articles: list[ArticleSummary]
     failed_articles: list[FailedArticle]
     message: str
-
-
-class DeleteDraftInput(BaseModel):
-    """Input for note_delete_draft MCP tool.
-
-    Attributes:
-        article_key: Key of the article to delete (format: nXXXXXXXXXXXX)
-        confirm: Confirmation flag (must be True to execute deletion)
-    """
-
-    article_key: str
-    confirm: bool = False
-
-
-class DeleteAllDraftsInput(BaseModel):
-    """Input for note_delete_all_drafts MCP tool.
-
-    Attributes:
-        confirm: Confirmation flag (must be True to execute deletion)
-    """
-
-    confirm: bool = False
 
 
 def to_api_request(article_input: ArticleInput, html_body: str) -> dict[str, object]:

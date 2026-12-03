@@ -19,8 +19,7 @@ src/note_mcp/
 │   └── file_session.py # ファイルベースセッション
 ├── browser/           # ブラウザ操作（ログイン・プレビュー用）
 │   ├── manager.py     # ブラウザライフサイクル管理
-│   ├── preview.py     # プレビュー表示
-│   └── url_helpers.py # URL操作ヘルパー
+│   └── preview.py     # プレビュー表示
 ├── utils/             # ユーティリティ
 │   ├── cleanup.py     # 複数のリソースを閉じる（1 つの失敗で残りを開いたままにしない）
 │   ├── file_parser.py # Markdownファイル解析（フロントマター・ローカル画像）
@@ -29,6 +28,7 @@ src/note_mcp/
 │   ├── markdown.py    # Markdown共通処理
 │   ├── markdown_to_html.py # Markdown→HTML変換
 │   ├── private_file.py # 権限 600 のファイルへの置き換え（セッション・キャプチャ・export の JSON）
+│   ├── urls.py        # エラーとログに出す URL からクエリとフラグメントを除く
 │   └── whitespace.py  # 変換で落としてよい空白の定義（半角の空白・タブ・改行だけ）
 └── investigator/      # API調査ツール
     ├── __main__.py    # CLIエントリーポイント

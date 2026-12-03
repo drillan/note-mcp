@@ -7,8 +7,6 @@ Tests for the Pydantic models used in the delete draft feature:
 - DeletePreview
 - BulkDeletePreview
 - BulkDeleteResult
-- DeleteDraftInput
-- DeleteAllDraftsInput
 """
 
 import pytest
@@ -19,8 +17,6 @@ from note_mcp.models import (
     ArticleSummary,
     BulkDeletePreview,
     BulkDeleteResult,
-    DeleteAllDraftsInput,
-    DeleteDraftInput,
     DeletePreview,
     DeleteResult,
     FailedArticle,
@@ -253,44 +249,3 @@ class TestBulkDeleteResult:
         assert result.failed_count == 1
         assert len(result.deleted_articles) == 1
         assert len(result.failed_articles) == 1
-
-
-class TestDeleteDraftInput:
-    """T010: Unit tests for DeleteDraftInput model."""
-
-    def test_valid_delete_draft_input(self) -> None:
-        """Test creating a valid DeleteDraftInput."""
-        input_data = DeleteDraftInput(
-            article_key="n1234567890ab",
-            confirm=True,
-        )
-        assert input_data.article_key == "n1234567890ab"
-        assert input_data.confirm is True
-
-    def test_delete_draft_input_default_confirm(self) -> None:
-        """Test that confirm defaults to False."""
-        input_data = DeleteDraftInput(
-            article_key="n1234567890ab",
-        )
-        assert input_data.confirm is False
-
-    def test_delete_draft_input_missing_article_key(self) -> None:
-        """Test that missing article_key raises ValidationError."""
-        with pytest.raises(ValidationError):
-            DeleteDraftInput(confirm=True)  # type: ignore[call-arg]
-
-
-class TestDeleteAllDraftsInput:
-    """T011: Unit tests for DeleteAllDraftsInput model."""
-
-    def test_valid_delete_all_drafts_input(self) -> None:
-        """Test creating a valid DeleteAllDraftsInput."""
-        input_data = DeleteAllDraftsInput(
-            confirm=True,
-        )
-        assert input_data.confirm is True
-
-    def test_delete_all_drafts_input_default_confirm(self) -> None:
-        """Test that confirm defaults to False."""
-        input_data = DeleteAllDraftsInput()
-        assert input_data.confirm is False
