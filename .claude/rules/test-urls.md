@@ -3,6 +3,7 @@ paths:
   - "tests/**/*.py"
   - "docs/**/*.md"
   - "src/note_mcp/api/embeds.py"
+  - ".claude/skills/visual-check/articles/*.md"
 ---
 
 # Test URLs (実在するURL)
@@ -21,6 +22,10 @@ paths:
 | noteマネー（投資信託） | https://money.note.com/investments/0331418A |
 | noteマネー（米国株） | https://money.note.com/us-companies/GOOG |
 | connpass | https://fin-py.connpass.com/event/381982/ |
+| Zenn | https://zenn.dev/zenn/articles/markdown-guide |
+| Qiita | https://qiita.com/driller/items/31c1ff4d0bf5813f624f |
+| Google スライド | https://docs.google.com/presentation/d/1W543BSd-hHANrJOzCPyNf-r3x0s5s7ljc9xA7a7x960/edit |
+| SpeakerDeck | https://speakerdeck.com/tomohisa/introducing-decider-pattern-with-event-sourcing |
 | 一般のサイト（記事カード） | https://www.python.org/ |
 | CodePen | https://codepen.io/valhead/pen/nyQbLO |
 | CodePen（チーム） | https://codepen.io/team/css-tricks/pen/ZGYZBx |
