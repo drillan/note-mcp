@@ -32,12 +32,6 @@ uv run playwright install chromium
 
 MCPクライアントの設定ファイルに以下を追加します。`--directory` に渡すディレクトリはインストール方法によって異なります。絶対パスで指定してください。
 
-### インストール方法別の設定
-
-#### パッケージインストールの場合
-
-`uv pip install git+...` でインストールした場合、`--directory` には **note-mcpを使用するプロジェクトのディレクトリ**（インストール先の `.venv` があるディレクトリ）を指定します：
-
 ```json
 {
   "mcpServers": {
@@ -49,63 +43,37 @@ MCPクライアントの設定ファイルに以下を追加します。`--direc
 }
 ```
 
-#### 開発用インストールの場合
+この例は、多くのクライアントに共通です。設定ファイルの場所と、この例との違いは、下の「MCPクライアント別の設定ファイル」の表に示します。
 
-`git clone` + `uv sync` でインストールした場合、`--directory` には **クローンしたリポジトリのディレクトリ** を指定します：
+### インストール方法別の設定
 
-```json
-{
-  "mcpServers": {
-    "note-mcp": {
-      "command": "uv",
-      "args": ["--directory", "/path/to/note-mcp", "run", "python", "-m", "note_mcp"]
-    }
-  }
-}
-```
+例の `/path/to/your-project` を、次のディレクトリに置き換えます。
+
+| インストール方法 | `--directory` に指定するディレクトリ |
+|-----------------|-------------------------------------|
+| パッケージ（`uv pip install git+...`） | note-mcpを使用するプロジェクトのディレクトリ（インストール先の `.venv` があるディレクトリ） |
+| 開発用（`git clone` + `uv sync`） | クローンしたリポジトリのディレクトリ |
 
 ### MCPクライアント別の設定ファイル
 
-| クライアント | 設定ファイル |
-|-------------|-------------|
-| Claude Code | `~/.claude.json` または `.mcp.json` |
-| Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS) |
-| | `%APPDATA%\Claude\claude_desktop_config.json` (Windows) |
-| | `~/.config/Claude/claude_desktop_config.json` (Linux) |
-| VS Code (Copilot) | `~/.copilot/mcp-config.json` または `.mcp.json` |
-| VS Code (Cline) | Cline の画面から開く設定ファイル |
-| Grok Build（旧 Cursor） | `~/.cursor/mcp.json` または `.cursor/mcp.json` |
-| Devin Desktop（旧 Windsurf） | `~/.config/devin/mcp_config.json` または `.devin/mcp_config.json` |
+| クライアント | 設定ファイル | 共通の例との違い |
+|-------------|-------------|-----------------|
+| Claude Code | `~/.claude.json`（グローバル）または `.mcp.json`（プロジェクト） | なし |
+| Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS) | なし |
+| | `%APPDATA%\Claude\claude_desktop_config.json` (Windows) | |
+| | `~/.config/Claude/claude_desktop_config.json` (Linux) | |
+| VS Code (Copilot) | `~/.copilot/mcp-config.json` または `.mcp.json` | `type` と `tools` を足す（下の例） |
+| VS Code (Cline) | Cline の画面から開く設定ファイル | なし |
+| Grok Build（旧 Cursor） | `~/.cursor/mcp.json`（全体）または `.cursor/mcp.json`（プロジェクト） | `"type": "stdio"` を足す |
+| Devin Desktop（旧 Windsurf） | `~/.config/devin/mcp_config.json`（ユーザー。Windows では `%APPDATA%\devin\mcp_config.json`）または `.devin/mcp_config.json`（プロジェクト） | なし |
+| Codex CLI | `~/.codex/config.toml`（ユーザー）または `.codex/config.toml`（信頼済みのプロジェクト） | TOML で書く（下の例） |
+| Gemini CLI | `~/.gemini/settings.json`（ユーザー）または `.gemini/settings.json`（プロジェクト） | なし |
 
-### Claude Code
-
-グローバル設定（`~/.claude.json`）またはプロジェクト設定（`.mcp.json`）に追加：
-
-```json
-{
-  "mcpServers": {
-    "note-mcp": {
-      "command": "uv",
-      "args": ["--directory", "/path/to/note-mcp", "run", "python", "-m", "note_mcp"]
-    }
-  }
-}
-```
-
-### Claude Desktop
-
-設定の「Developer」にある「Edit Config」で `claude_desktop_config.json` を開き、追加：
-
-```json
-{
-  "mcpServers": {
-    "note-mcp": {
-      "command": "uv",
-      "args": ["--directory", "/path/to/note-mcp", "run", "python", "-m", "note_mcp"]
-    }
-  }
-}
-```
+- Claude Desktop の設定ファイルは、設定の「Developer」にある「Edit Config」で開きます。
+- Cline の設定ファイルは、MCP Servers のアイコンから「Configure」タブの「Configure MCP Servers」を選んで開きます。
+- Cursor は 2026 年 11 月に Grok Build へ名前が変わりました。設定ファイルの場所には `.cursor` が残っています。
+- Windsurf は 2026 年 6 月に Devin Desktop へ名前が変わりました。
+- Gemini CLI は、Gemini Code Assist Standard・Enterprise などの利用者向けです。無料の個人利用と Google AI Pro・Ultra での提供は、2026 年 6 月 18 日に Antigravity CLI へ移りました。詳細は [Gemini CLI の README](https://github.com/google-gemini/gemini-cli#readme)を参照してください。
 
 ### VS Code (Copilot)
 
@@ -117,7 +85,7 @@ MCPクライアントの設定ファイルに以下を追加します。`--direc
     "note-mcp": {
       "type": "stdio",
       "command": "uv",
-      "args": ["--directory", "/path/to/note-mcp", "run", "python", "-m", "note_mcp"],
+      "args": ["--directory", "/path/to/your-project", "run", "python", "-m", "note_mcp"],
       "tools": ["*"]
     }
   }
@@ -126,51 +94,18 @@ MCPクライアントの設定ファイルに以下を追加します。`--direc
 
 `.vscode/mcp.json`（キーは `servers`）は、非推奨になった Local harness 用の形式です。詳細は [VS Code の公式文書](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)を参照してください。
 
-### VS Code (Cline)
+### Codex CLI
 
-Cline の MCP Servers のアイコンから「Configure」タブの「Configure MCP Servers」を選び、開いた設定ファイルに追加：
+`~/.codex/config.toml` または、信頼済みのプロジェクトの `.codex/config.toml` に追加：
 
-```json
-{
-  "mcpServers": {
-    "note-mcp": {
-      "command": "uv",
-      "args": ["--directory", "/path/to/note-mcp", "run", "python", "-m", "note_mcp"]
-    }
-  }
-}
+```toml
+[mcp_servers.note-mcp]
+command = "uv"
+args = ["--directory", "/path/to/your-project", "run", "python", "-m", "note_mcp"]
+tool_timeout_sec = 360
 ```
 
-### Grok Build（旧 Cursor）
-
-Cursor は 2026 年 11 月に Grok Build へ名前が変わりました。設定ファイルの場所には `.cursor` が残っています。`~/.cursor/mcp.json`（全体）または `.cursor/mcp.json`（プロジェクト）に追加：
-
-```json
-{
-  "mcpServers": {
-    "note-mcp": {
-      "type": "stdio",
-      "command": "uv",
-      "args": ["--directory", "/path/to/note-mcp", "run", "python", "-m", "note_mcp"]
-    }
-  }
-}
-```
-
-### Devin Desktop（旧 Windsurf）
-
-Windsurf は 2026 年 6 月に Devin Desktop へ名前が変わりました。`~/.config/devin/mcp_config.json`（ユーザー。Windows では `%APPDATA%\devin\mcp_config.json`）または `.devin/mcp_config.json`（プロジェクト）に追加：
-
-```json
-{
-  "mcpServers": {
-    "note-mcp": {
-      "command": "uv",
-      "args": ["--directory", "/path/to/note-mcp", "run", "python", "-m", "note_mcp"]
-    }
-  }
-}
-```
+`tool_timeout_sec` は、ツールの実行時間の上限（秒）です。Codex の既定値は 60 秒ですが、`note_login` は手動のログインを最長 300 秒（既定値）待つため、それより長くしています。詳細は [Codex の公式文書](https://learn.chatgpt.com/docs/extend/mcp)を参照してください。
 
 ## 最初のログイン
 
