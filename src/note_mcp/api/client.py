@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, Self
 
 import httpx2
 
-from note_mcp.api.responses import extract_note_error
+from note_mcp.api.responses import extract_http_error_message
 from note_mcp.models import XSRF_COOKIE, ErrorCode, NoteAPIError, Session
 
 if TYPE_CHECKING:
@@ -228,7 +228,7 @@ class NoteAPIClient:
         """
         status = response.status_code
         try:
-            note_error = extract_note_error(response.json())
+            note_error = extract_http_error_message(response.json())
         except ValueError:
             # Not JSON (an HTML error page): there is no note.com message to pass on
             note_error = None

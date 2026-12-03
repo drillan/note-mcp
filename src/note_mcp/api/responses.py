@@ -42,7 +42,9 @@ def extract_note_error(body: object) -> str | None:
     note.com reports errors as {"error": {"code": ..., "message": ...}} (also
     with HTTP 200) and sometimes as {"error": "message"}. An error object
     without a message is an error too and is shown by its code (Issue #474);
-    none is recorded.
+    none is recorded. {"data": {"error": "message"}} is not read here, because
+    in a successful body it may be a field of the result: see
+    extract_http_error_message.
 
     Args:
         body: Decoded JSON body of any shape.
@@ -60,6 +62,31 @@ def extract_note_error(body: object) -> str | None:
         if isinstance(message, str) and message:
             return message
     return extract_note_error_code(body) or None
+
+
+def extract_http_error_message(body: object) -> str | None:
+    """Return note.com's message in the body of an HTTP error (4xx, 5xx), or None if it has none.
+
+    Besides the shapes of extract_note_error, note.com reports an error as
+    {"data": {"error": "message"}}: recorded with HTTP 500 from POST
+    /v2/attachments/upload at the daily limit (dev account, 2026-12-03, Issue #500).
+
+    Args:
+        body: Decoded JSON body of any shape.
+
+    Returns:
+        The non-empty message or code, or None.
+    """
+    note_error = extract_note_error(body)
+    if note_error is not None:
+        return note_error
+    if not isinstance(body, dict):
+        return None
+    data = body.get("data")
+    if not isinstance(data, dict):
+        return None
+    error = data.get("error")
+    return error if isinstance(error, str) and error else None
 
 
 def extract_note_error_code(body: object) -> str | None:
@@ -498,6 +525,7 @@ __all__ = [
     "NoteListResponse",
     "PresignedPostResponse",
     "PublishUpdateResponse",
+    "extract_http_error_message",
     "extract_note_error",
     "extract_note_error_code",
     "parse_response",
