@@ -754,8 +754,10 @@ def _refuse_deep_nesting(state: StateBlock, start_line: int, end_line: int, sile
         raise NoteAPIError(
             code=ErrorCode.CONVERSION_FAILED,
             message=(
-                f"リストや引用の入れ子が深すぎるため変換できません（上限 {_MAX_NESTING_LEVEL} 段、"
-                f"リストは 1 階層で 2 段、引用は 1 段）。{start_line + 1} 行目: {line[-_ERROR_FRAGMENT_LENGTH:]}"
+                f"リストや引用の入れ子が深すぎるため変換できません"
+                f"（リストだけなら {(_MAX_NESTING_LEVEL - 1) // 2} 階層、"
+                f"引用だけなら {_MAX_NESTING_LEVEL - 1} 階層まで）。"
+                f"{start_line + 1} 行目: {line[-_ERROR_FRAGMENT_LENGTH:]}"
             ),
             details={"line": start_line + 1, "max_nesting_level": _MAX_NESTING_LEVEL},
         )

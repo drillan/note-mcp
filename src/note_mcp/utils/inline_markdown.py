@@ -253,7 +253,7 @@ def _parse(content: str) -> "list[str | _Element]":
             if len(stack) - 1 > _MAX_FORMATTING_LEVEL:
                 raise NoteAPIError(
                     code=ErrorCode.CONVERSION_FAILED,
-                    message=f"書式のタグの入れ子が深すぎるため変換できません（上限 {_MAX_FORMATTING_LEVEL} 段）",
+                    message=f"書式のタグの入れ子が深すぎるため変換できません（{_MAX_FORMATTING_LEVEL} 階層まで）",
                     details={"max_formatting_level": _MAX_FORMATTING_LEVEL},
                 )
     add_text(html.unescape(content[position:]))

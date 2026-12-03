@@ -335,26 +335,56 @@ Body content.
 class TestYAMLFrontmatterEdgeCases:
     """Tests for edge cases in YAML frontmatter parsing."""
 
-    def test_malformed_yaml_fallback_to_h1(self, tmp_path: Path) -> None:
-        """Should fallback to H1 title when YAML is malformed."""
+    @pytest.mark.parametrize(
+        ("frontmatter", "reason"),
+        [
+            ("title: [unclosed bracket\ninvalid: yaml: here", "YAML として読めません"),
+            ("title: a: b\ntags: [x]", "YAML として読めません"),
+            ("important text", "「キー: 値」の形ではありません"),
+            ("- a\n- b", "「キー: 値」の形ではありません"),
+            ("false", "「キー: 値」の形ではありません"),
+        ],
+    )
+    def test_invalid_frontmatter_is_an_error(self, tmp_path: Path, frontmatter: str, reason: str) -> None:
+        """It was dropped with its text, and the article went on without it (Issue #475)."""
         from note_mcp.utils.file_parser import parse_markdown_file
 
-        content = """---
-title: [unclosed bracket
-invalid: yaml: here
----
-
-# Fallback Title
-
-Body content.
-"""
         md_file = tmp_path / "test.md"
-        md_file.write_text(content, encoding="utf-8")
+        md_file.write_text(f"---\n{frontmatter}\n---\n\n# Title\n\nBody content.\n", encoding="utf-8")
+
+        with pytest.raises(ValueError, match=reason):
+            parse_markdown_file(md_file)
+
+    @pytest.mark.parametrize("frontmatter", ["---\n---\n", "---\n\n---\n", "---\n# comment\n---\n", "---\n{}\n---\n"])
+    def test_empty_frontmatter_is_dropped(self, tmp_path: Path, frontmatter: str) -> None:
+        from note_mcp.utils.file_parser import parse_markdown_file
+
+        md_file = tmp_path / "test.md"
+        md_file.write_text(f"{frontmatter}# Title\n\na\n\n---\n\nb\n", encoding="utf-8")
 
         result = parse_markdown_file(md_file)
 
-        assert result.title == "Fallback Title"
-        assert result.tags == []
+        assert (result.title, result.body) == ("Title", "a\n\n---\n\nb")
+
+    def test_frontmatter_ends_at_a_line_of_three_hyphens(self, tmp_path: Path) -> None:
+        from note_mcp.utils.file_parser import parse_markdown_file
+
+        md_file = tmp_path / "test.md"
+        md_file.write_text("---\ntitle: |\n  a\n  ---\n  b\ntags: [x]\n--- \nbody\n", encoding="utf-8")
+
+        result = parse_markdown_file(md_file)
+
+        assert (result.title, result.tags, result.body) == ("a\n---\nb", ["x"], "body")
+
+    def test_byte_order_mark_is_dropped(self, tmp_path: Path) -> None:
+        from note_mcp.utils.file_parser import parse_markdown_file
+
+        md_file = tmp_path / "test.md"
+        md_file.write_text("---\ntitle: T\ntags: [x]\n---\nbody", encoding="utf-8-sig")
+
+        result = parse_markdown_file(md_file)
+
+        assert (result.title, result.tags, result.body) == ("T", ["x"], "body")
 
     def test_yaml_with_single_tag_as_string(self, tmp_path: Path) -> None:
         """Should handle tags as single string in YAML."""
@@ -577,6 +607,151 @@ Body content.
         )
 
         assert article.eyecatch == eyecatch_path
+
+
+class TestTitleOutsideCode:
+    """A line in a code block or HTML block is not the title (Issue #475)."""
+
+    @pytest.mark.parametrize(
+        "block",
+        [
+            "```sh\npip x\n# install\n```",
+            "~~~\n# install\n~~~",
+            "- a\n\n  ```\n  # in the item\n  ```",
+            "<!--\n# hidden\n-->",
+        ],
+    )
+    @pytest.mark.parametrize("marker", ["#", "##"])
+    def test_code_is_kept(self, tmp_path: Path, block: str, marker: str) -> None:
+        from note_mcp.utils.file_parser import parse_markdown_file
+
+        md_file = tmp_path / "test.md"
+        md_file.write_text(f"{block}\n\n{marker} Real\n\nbody\n", encoding="utf-8")
+
+        result = parse_markdown_file(md_file)
+
+        assert (result.title, result.body) == ("Real", f"{block}\n\nbody")
+
+    def test_the_heading_is_removed_not_the_same_line_in_code(self, tmp_path: Path) -> None:
+        from note_mcp.utils.file_parser import parse_markdown_file
+
+        md_file = tmp_path / "test.md"
+        md_file.write_text("```\n# T\n```\n\n# T\n\nbody\n", encoding="utf-8")
+
+        assert parse_markdown_file(md_file).body == "```\n# T\n```\n\nbody"
+
+    def test_only_code_has_no_title(self, tmp_path: Path) -> None:
+        from note_mcp.utils.file_parser import parse_markdown_file
+
+        md_file = tmp_path / "test.md"
+        md_file.write_text("```\n# install\n```\n", encoding="utf-8")
+
+        with pytest.raises(ValueError, match="タイトルが見つかりません"):
+            parse_markdown_file(md_file)
+
+    def test_full_width_space_after_the_marker(self, tmp_path: Path) -> None:
+        from note_mcp.utils.file_parser import parse_markdown_file
+
+        md_file = tmp_path / "test.md"
+        md_file.write_text("#　題\n\nbody\n", encoding="utf-8")
+
+        result = parse_markdown_file(md_file)
+
+        assert (result.title, result.body) == ("題", "body")
+
+
+_UPLOADED = "https://assets.st-note.com/x.png"
+
+
+class TestLocalImagesAsTheConversionReadsThem:
+    """Local images are the ones markdown_to_html makes images of (Issue #475)."""
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "```\n![a](./a.png)\n```",
+            "~~~md\n![a](./a.png)\n~~~",
+            "    ![a](./a.png)",
+            "`![a](./a.png)`",
+            "`` ` ![a](./a.png) ``",
+            r"\![a](./a.png)",
+            r"!\[a](./a.png)",
+            "<!-- ![a](./a.png) -->",
+            "![a]()",
+        ],
+    )
+    def test_text_is_no_image(self, text: str) -> None:
+        from note_mcp.utils.file_parser import _detect_local_images, replace_local_image_path
+
+        body = f"b\n\n{text}\n\n![c](./c.png)"
+
+        assert [image.markdown_path for image in _detect_local_images(body, Path("/d"))] == ["./c.png"]
+        assert replace_local_image_path(body, "./a.png", _UPLOADED) == body
+
+    def test_same_path_in_code_is_not_replaced(self) -> None:
+        from note_mcp.utils.file_parser import replace_local_image_path
+
+        body = "`![a](./a.png)` ![a](./a.png)\n\n```\n![a](./a.png)\n```"
+
+        expected = f"`![a](./a.png)` ![a]({_UPLOADED})\n\n```\n![a](./a.png)\n```"
+        assert replace_local_image_path(body, "./a.png", _UPLOADED) == expected
+
+    @pytest.mark.parametrize(
+        ("image", "path", "replaced"),
+        [
+            ("![a](a(1).png)", "a(1).png", "![a]({})"),
+            ('![a](a(1).png "b")', "a(1).png", '![a]({} "b")'),
+            ("![a](<my file.png>)", "my file.png", "![a]({})"),
+            ("![a](<my file.png> 'b')", "my file.png", "![a]({} 'b')"),
+            (r"![a](a\(1.png)", "a(1.png", "![a]({})"),
+            ("![a](a&amp;b.png)", "a&b.png", "![a]({})"),
+            ("![a](my file (1).png)", "my file (1).png", "![a]({})"),
+            ("![a](my file (1).png (b))", "my file (1).png", "![a]({} (b))"),
+            ("![a](my (file.png)", "my (file.png", "![a]({})"),
+            ("![a [b] c](a.png)", "a.png", "![a [b] c]({})"),
+            ("[![a](a.png)](https://www.python.org/)", "a.png", "[![a]({})](https://www.python.org/)"),
+            ("![a][r]", "r.png", '![a]({} "t\\"")'),
+            ("![r][]", "r.png", '![r]({} "t\\"")'),
+            ("![r]", "r.png", '![r]({} "t\\"")'),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "context",
+        [
+            "{}",
+            "b\n{} c\nd",
+            "## {} ##",
+            "{}\n===",
+            "->{}<-",
+            "- b\n\n  1. c\n     {}\n- d",
+            "-\t{}",
+            "> b\n> > {}\nlazy {}",
+            "**b {}** c  \n{}",
+        ],
+    )
+    def test_path_and_replacement(self, image: str, path: str, replaced: str, context: str) -> None:
+        from note_mcp.utils.file_parser import _detect_local_images, replace_local_image_path
+
+        references = '\n\n[r]: r.png "t\\""\n'
+        body = context.replace("{}", image) + references
+
+        images = _detect_local_images(body, Path("/d"))
+
+        assert [image.markdown_path for image in images] == [path] * context.count("{}")
+        assert {image.absolute_path for image in images} == {Path("/d") / path}
+        expected = context.replace("{}", replaced.replace("{}", _UPLOADED)) + references
+        assert replace_local_image_path(body, path, _UPLOADED) == expected
+
+    def test_percent_encoded_path(self, tmp_path: Path) -> None:
+        """Decoded, unless a file has the name as it is written."""
+        from note_mcp.utils.file_parser import _detect_local_images
+
+        (tmp_path / "b%20c.png").touch()
+
+        images = _detect_local_images("![a](my%20file.png) ![b](b%20c.png) ![c](100%.png)", tmp_path)
+
+        assert [image.markdown_path for image in images] == ["my%20file.png", "b%20c.png", "100%.png"]
+        assert [image.absolute_path.name for image in images] == ["my file.png", "b%20c.png", "100%.png"]
 
 
 class TestLocalImageCaption:
