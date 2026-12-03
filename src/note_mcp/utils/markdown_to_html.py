@@ -9,6 +9,7 @@ import uuid
 from collections.abc import Callable
 
 from markdown_it import MarkdownIt
+from markdown_it.common.normalize_url import normalizeLink, validateLink
 from markdown_it.common.utils import escapeHtml, isStrSpace, unescapeAll
 from markdown_it.renderer import RendererHTML
 from markdown_it.rules_block import StateBlock, heading, lheading, paragraph
@@ -21,6 +22,7 @@ from note_mcp.api.embeds import (
     get_embed_service,
     has_dedicated_pattern,
 )
+from note_mcp.models import ErrorCode, NoteAPIError
 from note_mcp.utils.cjk_emphasis import tokenize_emphasis, tokenize_strikethrough
 from note_mcp.utils.inline_markdown import escape_all
 from note_mcp.utils.whitespace import DROPPED_CLASS, trim
@@ -88,25 +90,41 @@ _BLOCKQUOTE_PATTERN = re.compile(
     r"(<blockquote[^>]*>)(.*?)(</blockquote>)",
     re.DOTALL | re.IGNORECASE,
 )
-# Pattern to detect citation line: em-dash followed by space at start of line or after <br>
-# Matches: "— Text" or "<br>— Text" at the end of content
-# Any whitespace may follow the dash, the full-width space too, but only as
-# much as needed: the rest is the citation's text (Issue #454). Without the
-# lookahead a line of the dash and one full-width space would take "</p>" as its text.
-_CITATION_PATTERN = re.compile(
-    r"(?:^|<br>)(—\s+?(?!</p>).+?)(?:</p>|$)",
-    re.IGNORECASE,
+# The last paragraph of a quote, also when it ends a list or quote inside the quote
+_LAST_PARAGRAPH_PATTERN = re.compile(
+    r"<p(?:\s[^>]*)?>(?P<content>(?:(?!</?p[\s>]).)*)</p>(?:\s*</[a-z]+>)*\s*\Z", re.DOTALL | re.IGNORECASE
 )
+# A line break inside a paragraph, as note.com's editor sends it for Enter and
+# Shift+Enter alike (Issue #335). No newline after it: the citation pattern
+# looks for "<br>— " before newlines are removed.
+_LINE_BREAK = "<br>"
+# The break between two lines of the Markdown source, until the citation is
+# extracted: a citation may hold a "<br>" of its own (Issue #475)
+_SOURCE_LINE_BREAK = "<br source-line>"
+# The citation's text in the last line of a quote: an em-dash and whitespace,
+# after a line break. Any whitespace may follow the dash, the full-width space
+# too, but only as much as needed: the rest is the citation's text (Issue #454).
+_CITATION_PATTERN = re.compile(r"(?:<br source-line>|<br>)—\s+?(?P<text>.+)\Z", re.DOTALL | re.IGNORECASE)
+# The same in the Markdown source, where the line break is a newline
+_CITATION_SOURCE_PATTERN = re.compile(r"(?:\n|<br>)—\s+?(?P<text>[^\n]+)\Z", re.IGNORECASE)
 # Pattern to extract URL from citation: "Text (URL)"
 # The whitespace before the parenthesis is the separator. When it is space or
 # tab, a full-width space before it is part of the text; the one after the
 # parenthesis follows the link (Issue #454).
 _CITATION_URL_PATTERN = re.compile(rf"^(.+?)(?:{DROPPED_CLASS}+|(?:(?!{DROPPED_CLASS})\s)+)\((\S+)\)(\s*)$")
 
-# A line break inside a paragraph, as note.com's editor sends it for Enter and
-# Shift+Enter alike (Issue #335). No newline after it: the citation pattern
-# looks for "<br>— " before newlines are removed.
-_LINE_BREAK = "<br>"
+# A tag, whose quoted attribute values may hold ">"
+_WHOLE_TAG_PATTERN = re.compile(r"""</?[a-zA-Z](?:[^>"']|"[^"]*"|'[^']*')*>""")
+
+# The level at which nested content is refused; a list adds two levels, a quote
+# one. markdown-it drops the content at its own limit (20 in the commonmark
+# preset) without a word (Issue #475). 100 is the limit of its "default" preset:
+# with 400, "[" repeated 1000 times raised RecursionError (measured, 2026-12-03).
+_MAX_NESTING_LEVEL = 100
+# markdown-it's own limit, which applies before any rule is called
+_PARSER_MAX_NESTING = _MAX_NESTING_LEVEL + 2
+# Characters of the refused line shown in the error
+_ERROR_FRAGMENT_LENGTH = 50
 
 
 def html_transformer(
@@ -197,10 +215,16 @@ def _generate_uuid() -> str:
     return str(uuid.uuid4())
 
 
+def _is_link_url(url: str) -> bool:
+    """Whether a citation's URL may be a link: the check of Markdown links, and no tag in it."""
+    return "<" not in url and validateLink(normalizeLink(url))
+
+
 def _extract_citation(blockquote_content: str) -> tuple[str, str]:
     """Extract citation from blockquote content.
 
-    Detects citation lines starting with em-dash (—) followed by space.
+    Only the last line of the quote is a citation, when it starts with em-dash
+    (—) followed by space and another line of the paragraph comes before it.
     Supports optional URL in parentheses: "— Source (https://example.com)"
 
     Args:
@@ -217,27 +241,27 @@ def _extract_citation(blockquote_content: str) -> tuple[str, str]:
         >>> _extract_citation("<p>Quote<br>— Source (https://example.com)</p>")
         ('<p>Quote</p>', '<a href="https://example.com">Source</a>')
     """
-    # Look for citation pattern: "<br>— text" or "— text" at end of content
-    # The pattern searches within <p> tags
-    match = _CITATION_PATTERN.search(blockquote_content)
+    paragraph = _LAST_PARAGRAPH_PATTERN.search(blockquote_content)
+    if not paragraph:
+        return blockquote_content, ""
+
+    content = paragraph["content"]
+    last_line = max(content.rfind(_SOURCE_LINE_BREAK), 0)
+    match = _CITATION_PATTERN.search(content, last_line)
     if not match:
         return blockquote_content, ""
 
-    citation_with_dash = match.group(1)  # "— Text" or "— Text (URL)"
-    citation_text = trim(citation_with_dash[2:])  # Remove "— " prefix
-
-    # Empty citation text
+    citation_text = trim(match["text"])
     if not citation_text:
         return blockquote_content, ""
 
-    # Remove the citation line from blockquote content
-    # Handle both "<br>— text" and standalone "— text"
-    full_match = match.group(0)
-    modified_content = blockquote_content.replace(full_match, "</p>")
+    # Cut by position: the same line may stand elsewhere in the quote (Issue #475)
+    offset = paragraph.start("content")
+    modified_content = blockquote_content[: offset + match.start()] + blockquote_content[paragraph.end("content") :]
 
     # Check for URL pattern: "Text (URL)"
     url_match = _CITATION_URL_PATTERN.match(citation_text)
-    if url_match:
+    if url_match and _is_link_url(html_entities.unescape(url_match.group(2))):
         text = trim(url_match.group(1))
         url = url_match.group(2)
         figcaption_html = f'<a href="{url}">{text}</a>{url_match.group(3)}'
@@ -457,7 +481,9 @@ def _convert_code_blocks_to_note_format(html: str) -> str:
     # Replace pre blocks with placeholders
     result = _PRE_PATTERN.sub(convert_pre_block, html)
 
-    # Remove newlines from the rest of the HTML
+    # Remove newlines from the rest of the HTML. Inside a tag a newline separates
+    # the attributes, so it becomes a space (Issue #475)
+    result = _WHOLE_TAG_PATTERN.sub(lambda tag: tag.group().replace("\n", " "), result)
     result = result.replace("\n", "")
 
     # Restore pre blocks with their preserved newlines
@@ -589,6 +615,8 @@ def _embed_url_of_paragraph(inline: Token) -> str | None:
 def _embed_paragraphs(state: StateCore) -> None:
     """markdown-it core rule replacing a top-level paragraph of a URL alone by an embed token.
 
+    An aligned paragraph keeps its alignment, so its URL stays text (Issue #475).
+
     Decided on the tokens, not on the HTML, because list items and HTML
     blocks cannot be told apart there (Issue #262). A paragraph between raw
     <blockquote> tags stays text like one in a quote (Issue #336).
@@ -601,7 +629,7 @@ def _embed_paragraphs(state: StateCore) -> None:
         if token.type == "html_block":
             for tag in _BLOCKQUOTE_TAG_SPLIT_PATTERN.findall(token.content):
                 raw_quote_depth += -1 if tag.startswith("</") else 1
-        if token.type == "paragraph_open" and token.level == 0 and raw_quote_depth == 0:
+        if token.type == "paragraph_open" and token.level == 0 and raw_quote_depth == 0 and not token.attrs:
             # paragraph_open, inline, paragraph_close
             url = _embed_url_of_paragraph(state.tokens[position + 1])
             if url is not None:
@@ -681,6 +709,58 @@ def _render_line_break(
     return _LINE_BREAK
 
 
+def _render_source_line_break(
+    renderer: RendererHTML, tokens: list[Token], idx: int, options: OptionsDict, env: EnvType
+) -> str:
+    """Render a soft or hard break so that _extract_citation can tell it from a <br> written as a tag."""
+    return _SOURCE_LINE_BREAK
+
+
+def _escape_citation_urls(state: StateCore) -> None:
+    """markdown-it core rule, before the inline content is read: the URL of a citation is no formatting (Issue #475).
+
+    The line is the last one of an outermost quote, where _extract_citation
+    makes "text (URL)" a link. A URL in angle brackets is an autolink.
+    """
+    for position, token in enumerate(state.tokens):
+        if token.type != "blockquote_close" or token.level != 0:
+            continue
+        while state.tokens[position].nesting == -1 and state.tokens[position].type != "paragraph_close":
+            position -= 1
+        if state.tokens[position].type != "paragraph_close":
+            continue
+        inline = state.tokens[position - 1]
+        # The last source line with the newline before it, if any
+        last_line = max(inline.content.rfind("\n"), 0)
+        citation = _CITATION_SOURCE_PATTERN.search(inline.content, last_line)
+        url_match = _CITATION_URL_PATTERN.match(citation["text"]) if citation else None
+        if citation is None or url_match is None or url_match.group(2).startswith("<"):
+            continue
+        url = unescapeAll(url_match.group(2))
+        if _is_link_url(url):
+            start, end = (citation.start("text") + offset for offset in url_match.span(2))
+            inline.content = inline.content[:start] + escape_all(url) + inline.content[end:]
+
+
+def _refuse_deep_nesting(state: StateBlock, start_line: int, end_line: int, silent: bool) -> bool:
+    """markdown-it block rule that matches nothing, and raises for a block nested too deeply (Issue #475).
+
+    Raises:
+        NoteAPIError: CONVERSION_FAILED, instead of dropping the block as markdown-it does.
+    """
+    if state.level >= _MAX_NESTING_LEVEL:
+        line = state.getLines(start_line, start_line + 1, 0, False).strip()
+        raise NoteAPIError(
+            code=ErrorCode.CONVERSION_FAILED,
+            message=(
+                f"リストや引用の入れ子が深すぎるため変換できません（上限 {_MAX_NESTING_LEVEL} 段、"
+                f"リストは 1 階層で 2 段、引用は 1 段）。{start_line + 1} 行目: {line[-_ERROR_FRAGMENT_LENGTH:]}"
+            ),
+            details={"line": start_line + 1, "max_nesting_level": _MAX_NESTING_LEVEL},
+        )
+    return False
+
+
 # markdown-it-py's paragraph and heading rules drop every Unicode space around
 # the text, while CommonMark drops spaces and tabs only (Issue #454). The rules
 # below run them and set the content of the inline token they pushed, the one
@@ -723,7 +803,8 @@ def _atx_heading(state: StateBlock, start_line: int, end_line: int, silent: bool
 
 def _create_markdown_parser() -> MarkdownIt:
     """CommonMark parser with strikethrough, line breaks as <br>, the [TOC] and alignment notations and embed lines."""
-    md = MarkdownIt().enable("strikethrough")
+    md = MarkdownIt(options_update={"maxNesting": _PARSER_MAX_NESTING}).enable("strikethrough")
+    md.block.ruler.before("code", "refuse_deep_nesting", _refuse_deep_nesting)
     md.block.ruler.at("paragraph", _paragraph)
     md.block.ruler.at("lheading", _setext_heading)
     md.block.ruler.at("heading", _atx_heading, {"alt": _HEADING_TERMINATES})
@@ -770,6 +851,9 @@ def markdown_to_html(content: str) -> str:
     # markdown-it renders it, without the figure's random ID
     parser.core.ruler.after("embed_paragraphs", "linked_image_paragraphs", _linked_image_paragraphs)
     parser.add_render_rule(_LINKED_IMAGE_TOKEN_TYPE, _render_linked_image)
+    parser.core.ruler.before("inline", "escape_citation_urls", _escape_citation_urls)
+    parser.add_render_rule("softbreak", _render_source_line_break)
+    parser.add_render_rule("hardbreak", _render_source_line_break)
     result: str = parser.render(content)
 
     # Convert images to note.com format
@@ -787,6 +871,7 @@ def markdown_to_html(content: str) -> str:
     # Convert blockquotes to note.com figure format
     # This is required for the API to preserve <br> tags inside blockquotes
     result = _convert_blockquotes_to_note_format(result)
+    result = result.replace(_SOURCE_LINE_BREAK, _LINE_BREAK)
 
     # Convert the dedicated services' URLs left in list items and HTML blocks (Issue #116)
     result = _convert_standalone_embed_urls(result)

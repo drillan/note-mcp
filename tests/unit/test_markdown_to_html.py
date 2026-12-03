@@ -1375,3 +1375,33 @@ class TestNestedBlockquote:
     )
     def test_only_outermost_quote_is_wrapped(self, markdown: str, expected: str) -> None:
         assert _strip_ids(markdown_to_html(markdown)) == expected
+
+
+class TestAlignedUrl:
+    """A URL in an aligned line stays text, so its alignment is kept (Issue #475)."""
+
+    @pytest.mark.parametrize("url", ["https://example.com/a", "https://www.youtube.com/watch?v=NMHcEDcympM"])
+    @pytest.mark.parametrize(
+        ("notation", "alignment"), [("->{}<-", "center"), ("->{}", "right"), ("<-{}", "left")], ids=str
+    )
+    def test_alignment_is_kept(self, url: str, notation: str, alignment: str) -> None:
+        html = re.sub(r'\s(?:name|id)="[^"]*"', "", markdown_to_html(notation.format(url)))
+
+        assert html == f'<p style="text-align: {alignment}">{url}</p>'
+        assert html_to_markdown(html) == notation.format(url)
+
+
+class TestNewlineInTag:
+    """A newline between a tag's name and attributes separates them (Issue #475)."""
+
+    @pytest.mark.parametrize(
+        ("markdown", "expected"),
+        [
+            ('a <span\nclass="x">b</span>', '<p>a <span class="x">b</span></p>'),
+            ('<div\nclass="x"\n>\nb\n</div>', '<div class="x" >b</div>'),
+            ('<div title="a > b\nc">d</div>', '<div title="a > b c">d</div>'),
+            ("<div title='a > b\nc'>d</div>", "<div title='a > b c'>d</div>"),
+        ],
+    )
+    def test_becomes_a_space(self, markdown: str, expected: str) -> None:
+        assert re.sub(r'\s(?:name|id)="[^"]*"', "", markdown_to_html(markdown)) == expected
