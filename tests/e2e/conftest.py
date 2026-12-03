@@ -23,11 +23,6 @@ from note_mcp.browser.config import get_headless_mode
 from note_mcp.browser.manager import BrowserManager
 from note_mcp.models import Article, ArticleInput, Session
 from tests.e2e.helpers.cleanup import delete_draft_with_retry
-from tests.e2e.helpers.constants import (
-    DEFAULT_ELEMENT_WAIT_TIMEOUT_MS,
-    DEFAULT_NAVIGATION_TIMEOUT_MS,
-    NOTE_EDITOR_URL,
-)
 from tests.e2e.helpers.dev_account import (
     E2E_REFUSED_EXIT_CODE,
     DevAccountError,
@@ -65,7 +60,7 @@ async def cleanup_browser_manager() -> AsyncGenerator[None]:
     test_show_preview (test_mcp_tools.py) opens its browser through
     BrowserManager.get_instance(), and so does the login of real_session when
     there is no valid saved session. The other browser tests launch their own
-    Playwright browser (preview_page, editor_page, preview_page_context).
+    Playwright browser (preview_page, preview_page_context).
     Without cleanup, the singleton persists and can cause hangs in
     subsequent tests that use different browser fixtures.
     """
@@ -307,58 +302,6 @@ async def preview_page(
 
     finally:
         # Clean up all browser resources
-        await context.close()
-        await browser.close()
-        await playwright.stop()
-
-
-@pytest_asyncio.fixture
-async def editor_page(
-    real_session: Session,
-    draft_article: Article,
-) -> AsyncGenerator[Page]:
-    """エディタページを開いた状態のブラウザページ。
-
-    既存の下書き記事をエディタで開き、ProseMirrorが表示された状態を提供。
-    ネイティブHTML変換テスト用にエディタへの直接入力を可能にする。
-    Supports headless mode via NOTE_MCP_TEST_HEADLESS environment variable.
-
-    Args:
-        real_session: 認証済みセッション
-        draft_article: テスト用下書き記事
-
-    Yields:
-        Page: ProseMirrorエディタが表示されたページ
-    """
-    from playwright.async_api import async_playwright
-
-    playwright = await async_playwright().start()
-    headless = _is_headless_test()
-    browser = await playwright.chromium.launch(headless=headless)
-    context = await browser.new_context()
-    page = await context.new_page()
-
-    try:
-        # セッションCookie注入
-        await _inject_session_cookies(page, real_session)
-
-        # エディタページへ移動
-        editor_url = f"{NOTE_EDITOR_URL}/{draft_article.key}/edit/"
-        await page.goto(
-            editor_url,
-            wait_until="domcontentloaded",
-            timeout=DEFAULT_NAVIGATION_TIMEOUT_MS,
-        )
-
-        # ProseMirrorエディタ要素を待機
-        await page.locator(".ProseMirror").wait_for(
-            state="visible",
-            timeout=DEFAULT_ELEMENT_WAIT_TIMEOUT_MS,
-        )
-
-        yield page
-
-    finally:
         await context.close()
         await browser.close()
         await playwright.stop()
