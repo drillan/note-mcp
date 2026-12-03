@@ -220,11 +220,11 @@ NOTE_MCP_E2E_DEV_USER=<開発用アカウントのユーザー名> scripts/run_e
 
 E2Eテストは以下のパターンで記事を管理します：
 
-1. **作成**: テスト開始時に、題が`[E2E-TEST-{timestamp}] <ラベル>`の下書きを作成
+1. **作成**: テスト開始時に、タイトルが`[E2E-TEST-{timestamp}] <ラベル>`の下書きを作成
 2. **検証**: ツールが返す文字列、note.com に保存された本文の HTML（`tests/e2e/helpers/article_helpers.py` の `get_article_html`）、プレビューの HTML のどれかで確かめる（どれを見るかはテストによって異なる）
 3. **削除**: テスト終了後に自動クリーンアップ（ベストエフォート）
 
-e2e が作る下書きの題は、すべて `tests/e2e/helpers/titles.py` の `e2e_title(label)` で作ります（Markdown ファイルの front matter や H1 に書く題も同じ）。そのため、題が `[E2E-TEST-`（`E2E_TEST_PREFIX`）で始まる下書きが、e2e の作った下書きのすべてです。`tests/e2e/` で `[E2E-TEST` を含む文字列を直接書くと、ast-grep の規則 `rules/no-literal-e2e-title.yml` が `uv run ast-grep scan` を失敗させます。
+e2e が作る下書きのタイトルは、すべて `tests/e2e/helpers/titles.py` の `e2e_title(label)` で作ります（Markdown ファイルの front matter や H1 に書くタイトルも同じ）。そのため、タイトルが `[E2E-TEST-`（`E2E_TEST_PREFIX`）で始まる下書きが、e2e の作った下書きのすべてです。`tests/e2e/` で `[E2E-TEST` を含む文字列を直接書くと、ast-grep の規則 `rules/no-literal-e2e-title.yml` が `uv run ast-grep scan` を失敗させます。
 
 ### Markdown変換テスト
 
@@ -373,7 +373,9 @@ scripts/run_e2e_dev.sh <開発用のデータディレクトリ> -v -k 'test_mcp
 
 ```python
 # tests/e2e/conftest.py で定義
-test_image_path = Path(__file__).parent / "assets" / "test_image.png"  # 100x100 PNG画像
+@pytest.fixture
+def test_image_path() -> Path:
+    return _asset_path("test_image.png")  # 100x100 PNG画像
 ```
 
 ### 技術詳細
@@ -418,8 +420,8 @@ tools = await mcp.list_tools()
 
 | クラス | テストケース | 検証内容 |
 |---|---|---|
-| `TestCreateFromFile` | `test_create_from_frontmatter_file` | YAML フロントマターの `title` を題にして下書きを作る。返す文字列に題・記事 ID・記事キーがある |
-| | `test_create_from_h1_only_file` | H1 を題にして下書きを作る。返す文字列に題と記事 ID があり、note.com に保存された本文の HTML に題が無く、残りの本文がある |
+| `TestCreateFromFile` | `test_create_from_frontmatter_file` | YAML フロントマターの `title` をタイトルにして下書きを作る。返す文字列にタイトル・記事 ID・記事キーがある |
+| | `test_create_from_h1_only_file` | H1 をタイトルにして下書きを作る。返す文字列にタイトルと記事 ID があり、note.com に保存された本文の HTML にタイトルが無く、残りの本文がある |
 | | `test_create_from_toc_file` | `[TOC]` を含むファイル。プレビューの目次に 3 つの見出しが並ぶ |
 | | `test_create_from_math_file` | `$${...}$$` の数式を含むファイル。プレビューに KaTeX の要素があり、`E = mc` を含む数式がある |
 | | `test_create_with_local_image_upload` | ローカル画像 1 枚を `upload_images=True` でアップロード。返す文字列に `アップロードした画像: 1件` があり、プレビューに画像が 1 枚以上あって、`src` が `assets.st-note.com` を含む |
@@ -428,7 +430,7 @@ tools = await mcp.list_tools()
 | | `test_create_from_toc_and_image_file` | `[TOC]` と画像 1 枚を含むファイル。目次と画像の両方を、上の 2 つのテストと同じように確かめる |
 | | `test_create_with_eyecatch_image` | フロントマターの `eyecatch` にローカル画像。返す文字列に `アイキャッチ画像: アップロード完了` がある |
 | `TestCreateFromFileErrors` | `test_file_not_found` | 存在しないパス。`ToolError` の文言が `ファイルが見つかりません: <パス>` と一致する |
-| | `test_file_without_title` | フロントマターにも H1 にも題が無いファイル。`ToolError` の文言が `ファイル解析エラー: タイトルが見つかりません: <パス>` と一致する |
+| | `test_file_without_title` | フロントマターにも H1 にもタイトルが無いファイル。`ToolError` の文言が `ファイル解析エラー: タイトルが見つかりません: <パス>` と一致する |
 | | `test_missing_local_image` | 存在しない画像を参照し、`upload_images=True` で。下書きは作られ、返す文字列に `画像アップロード失敗: 1件` と、その画像の `ファイルが見つかりません` がある |
 | `TestCreateFromFileNotAuthenticated` | `test_not_authenticated` | セッションを消した状態で呼ぶ。`ToolError` の文言が `セッションが無効です。note_loginでログインしてください。` と一致する。終わると元のセッションを保存し直す |
 

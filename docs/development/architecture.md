@@ -6,7 +6,7 @@ note-mcpの内部アーキテクチャと主要コンポーネントについて
 
 ```
 src/note_mcp/
-├── __main__.py        # 起動（stdio・HTTP）と信号の処理
+├── __main__.py        # 起動（stdio・HTTP）とシグナルの処理
 ├── server.py          # MCPサーバーとツールの定義
 ├── decorators.py      # セッションの確認と、失敗の ToolError への変換
 ├── models.py          # データモデル定義
@@ -143,7 +143,7 @@ note.com の応答は、読む前に `api/responses.py` のモデルで検証し
 
 ### ブラウザ操作
 
-Playwrightを使用したブラウザ操作は、**ログイン**と**プレビュー表示**に限定されています。
+Playwrightを使用したブラウザ操作は、**ログイン**、**プレビュー表示**、**Investigatorモード**に限定されています。
 コンテンツ操作（記事作成・更新・画像挿入等）はすべてAPI経由で行われます。
 
 ```
@@ -156,7 +156,7 @@ close_resources_on_exit (server.py の lifespan)
 └── サーバーの停止時に BrowserManager.close() と CaptureSessionManager.close() を await
 
 _close_on_signal (__main__.py)
-└── SIGTERM か SIGINT を受けたら、lifespan と同じ exit_close_steps() を close_all で実行し、同じ信号で終わる
+└── SIGTERM か SIGINT を受けたら、lifespan と同じ exit_close_steps() を close_all で実行し、同じシグナルで終わる
 ```
 
 シングルトンパターンにより、複数の操作間でブラウザインスタンスを再利用します。
@@ -164,7 +164,7 @@ _close_on_signal (__main__.py)
 
 SIGTERM と SIGINT は lifespan を通さずに扱います。`main()`（`__main__.py`）は `mcp.run()` の代わりに自前の `anyio.run` でサーバーを動かし、シグナルを受けるタスクを並行して動かします。シグナルを受けたらそのシグナルの処理を `SIG_DFL` にし、lifespan と同じ `exit_close_steps()` を `close_all` で実行してから、`signal.raise_signal` で同じシグナルを送り直して終わります（終了コードは SIGTERM で 143、SIGINT で 130）。閉じる処理の失敗はログに残し、そのままシグナルで終わります。サーバーのキャンセルで lifespan の終わりまで進める形にしないのは、stdio ではキャンセルが stdin を読むスレッドの戻りを待ち、クライアントが stdin を閉じるまで lifespan の終わりに届かないためです。asyncio の `Runner` による SIGINT の扱い（メインタスクのキャンセル）はこの形で、stdio のサーバーは Ctrl-C で終わりませんでした（Issue #369）。HTTP では、uvicorn が停止の後に SIGTERM を送り直し、受けるタスクが無ければ既定の処理で lifespan の終わりの前にプロセスが終わります。
 
-- `SIG_DFL` は受信器に任せずに明示的に入れます。受信器を抜けると asyncio は SIGINT の処理を `signal.default_int_handler` に戻し、送り直した SIGINT が KeyboardInterrupt になって、`Runner` の後始末が stdin を読むスレッドを待つためです
+- `SIG_DFL` は、シグナルを受ける `anyio.open_signal_receiver` の後始末に任せずに明示的に入れます。`open_signal_receiver` の `with` を抜けると asyncio は SIGINT の処理を `signal.default_int_handler` に戻し、送り直した SIGINT が KeyboardInterrupt になって、`Runner` の後始末が stdin を読むスレッドを待つためです
 - 送り直す直前にも `SIG_DFL` を入れ直します。HTTP では uvicorn が `serve()` の間 SIGTERM・SIGINT を自分の処理に替え、`serve()` が終わると元の処理（asyncio の何もしない処理）に戻します。閉じる処理が uvicorn の停止より長くかかると、入れ直さなければ送り直したシグナルが捨てられ、終了コード 0 で終わります
 - 閉じる処理が止まっても 2 回目のシグナルで終わります。ただし HTTP では、uvicorn の `serve()` が終わって元の処理に戻ったあとの 2 回目のシグナルは捨てられるので、効きません
 - HTTP では uvicorn もシグナルで停止し、lifespan の終わりとシグナルのタスクの両方が閉じる処理を呼びます。`BrowserManager.close()` と `CaptureSessionManager.close()` はロックの中で参照を捨ててから閉じるので、後から呼ばれた方は何もしません
