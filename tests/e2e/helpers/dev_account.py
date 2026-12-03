@@ -45,14 +45,14 @@ def require_dev_environment(environ: Mapping[str, str]) -> str:
     """
     if environ.get("USE_FILE_SESSION") != FILE_SESSION_ENABLED:
         raise DevAccountError(
-            "e2e は開発用アカウントのファイルのセッションでだけ走らせます。"
-            f"USE_FILE_SESSION={FILE_SESSION_ENABLED} がありません。scripts/run_e2e_dev.sh から走らせてください"
+            "開発用アカウントのファイルのセッションでだけ走らせます。"
+            f"USE_FILE_SESSION={FILE_SESSION_ENABLED} がありません。e2e は scripts/run_e2e_dev.sh から走らせてください"
         )
     dev_user = environ.get(DEV_USER_ENV)
     if not dev_user:
         raise DevAccountError(
             f"開発用アカウントのユーザー名を {DEV_USER_ENV} で指定してください。"
-            "scripts/run_e2e_dev.sh から走らせてください"
+            "e2e は scripts/run_e2e_dev.sh から走らせてください"
         )
     return dev_user
 

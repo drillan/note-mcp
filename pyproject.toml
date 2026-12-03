@@ -78,6 +78,8 @@ warn_return_any = true
 warn_unused_ignores = true
 disallow_untyped_defs = true
 exclude = ["^debug/", "^tests/manual/"]
+# "mypy ." skips hidden directories; the script is checked because its test imports it
+mypy_path = [".claude/skills/visual-check/scripts"]
 
 [[tool.mypy.overrides]]
 module = "mitmproxy.*"
@@ -91,6 +93,8 @@ asyncio_mode = "auto"
 # behavior, where an async fixture's loop scope follows the fixture's own scope
 asyncio_default_fixture_loop_scope = "fixture-scope"
 testpaths = ["tests"]
+# tests/unit/test_visual_check.py imports the skill's script
+pythonpath = [".claude/skills/visual-check/scripts"]
 markers = [
     "requires_auth: tests requiring real authentication",
     "e2e: end-to-end tests",
