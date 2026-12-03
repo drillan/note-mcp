@@ -7,6 +7,7 @@ The browser, Playwright and the proxy are fakes; nothing is started.
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Awaitable, Callable, Generator
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -193,6 +194,46 @@ class TestCancelledLogin:
         assert events == _BROWSER_CLOSED
 
     @pytest.mark.asyncio
+    async def test_login_cancelled_while_playwright_starts_stops_the_driver(self, events: list[str]) -> None:
+        """The driver process runs before start() returns the object that stops it."""
+        async_playwright = _playwright(events, MagicMock())
+        playwright: MagicMock = async_playwright.return_value.start.return_value
+
+        async def launch(**_: object) -> None:
+            # Awaits as the real one does, so the cancellation kept during the start is raised here
+            await anyio.sleep_forever()
+
+        playwright.chromium.launch = launch
+
+        async def start() -> MagicMock:
+            scope.cancel()
+            await _recording(events, "driver", 0.01)()
+            return playwright
+
+        async_playwright.return_value.start = start
+        with patch("note_mcp.browser.manager.async_playwright", async_playwright), anyio.CancelScope() as scope:
+            await login_with_browser(timeout=300)
+
+        assert scope.cancelled_caught
+        assert events[:2] == ["driver start", "driver done"]
+        assert events[-2:] == ["playwright start", "playwright done"]
+
+    @pytest.mark.asyncio
+    async def test_playwright_that_does_not_start_is_an_error(
+        self, events: list[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr("note_mcp.browser.manager.PLAYWRIGHT_START_TIMEOUT_SEC", 0.05)
+        async_playwright = _playwright(events, MagicMock())
+        async_playwright.return_value.start = anyio.sleep_forever
+
+        with (
+            patch("note_mcp.browser.manager.async_playwright", async_playwright),
+            pytest.raises(TimeoutError, match="Playwright did not start within 0.05 seconds"),
+        ):
+            async with asyncio.timeout(2):
+                await BrowserManager.get_instance().get_page(headless=True)
+
+    @pytest.mark.asyncio
     async def test_login_cancelled_while_closing_returns_no_session(self, events: list[str]) -> None:
         manager = MagicMock()
 
@@ -236,6 +277,60 @@ class TestCancelledCapture:
 
         assert events == [*_BROWSER_CLOSED, "proxy.stop"]
         assert CaptureSessionManager.get_status() == {"active": False}
+
+    @staticmethod
+    async def _capture_with_slow_stop(events: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
+        """Start a capture whose mitmdump takes 0.1 seconds to end, in the thread that waits for it."""
+
+        def stop(_: object) -> None:
+            events.append("proxy.stop start")
+            time.sleep(0.1)
+            events.append("proxy.stop done")
+
+        monkeypatch.setattr("note_mcp.investigator.core.ProxyManager.stop", stop)
+        with patch("playwright.async_api.async_playwright", _playwright(events, MagicMock())):
+            await CaptureSessionManager.get_or_create("note.com")
+        events.clear()
+
+    @pytest.mark.asyncio
+    async def test_cancelled_stop_waits_for_a_slow_proxy(
+        self, events: list[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        await self._capture_with_slow_stop(events, monkeypatch)
+
+        with anyio.CancelScope() as scope:
+            scope.cancel()
+            await CaptureSessionManager.close()
+
+        assert events == [*_BROWSER_CLOSED, "proxy.stop start", "proxy.stop done"]
+
+    @pytest.mark.asyncio
+    async def test_task_cancelled_while_the_proxy_stops_waits_for_it(
+        self, events: list[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        await self._capture_with_slow_stop(events, monkeypatch)
+        task = asyncio.create_task(CaptureSessionManager.close())
+        async with asyncio.timeout(5):
+            while "proxy.stop start" not in events:
+                await asyncio.sleep(0.005)
+        task.cancel()
+
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        assert events[-1] == "proxy.stop done"
+
+    @pytest.mark.asyncio
+    async def test_step_limit_does_not_abandon_the_thread_stopping_the_proxy(
+        self, events: list[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """ProxyManager.stop has its own limit, after which it kills mitmdump."""
+        await self._capture_with_slow_stop(events, monkeypatch)
+        monkeypatch.setattr(cleanup, "CLOSE_STEP_TIMEOUT_SEC", 0.03)
+
+        await CaptureSessionManager.close()
+
+        assert events[-1] == "proxy.stop done"
 
     @pytest.mark.asyncio
     async def test_cancelled_start_also_stops_the_proxy(self, events: list[str]) -> None:

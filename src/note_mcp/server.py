@@ -184,10 +184,13 @@ async def note_logout() -> str:
     """note.comからログアウトします。
 
     保存されているセッション情報を削除します。
+    ログイン中は何も削除せず、エラー（login_in_progress）を返します。
 
     Returns:
         ログアウト結果のメッセージ
     """
+    # The login would save its session right after the logout
+    BrowserManager.require_no_login()
     _session_manager.clear()
     return "ログアウトしました。"
 

@@ -10,6 +10,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, ClassVar
 
+import anyio
 from playwright.async_api import Page, async_playwright
 
 from note_mcp.models import ErrorCode, NoteAPIError
@@ -17,6 +18,11 @@ from note_mcp.utils.cleanup import CloseStep, close_all
 
 if TYPE_CHECKING:
     from playwright.async_api import Browser, BrowserContext, Playwright
+
+
+# Limit of starting Playwright's driver, since a cancellation does not end it. Chosen here, not
+# measured: Playwright has no limit for this step (its 3 minutes are for launching a browser)
+PLAYWRIGHT_START_TIMEOUT_SEC = 30.0
 
 
 def _login_in_progress_error() -> NoteAPIError:
@@ -40,6 +46,7 @@ class BrowserManager:
         _page: Reusable page instance
         _lock: Async lock for thread-safe access
         _login_task: The task logging in, which has the browser to itself
+        _page_crashed: Whether the reusable page has crashed; Playwright does not call it closed
     """
 
     _instance: ClassVar[BrowserManager | None] = None
@@ -49,6 +56,7 @@ class BrowserManager:
     _page: Page | None = None
     _lock: asyncio.Lock | None = None
     _login_task: asyncio.Task[Any] | None = None
+    _page_crashed: bool = False
 
     def __init__(self) -> None:
         """Initialize browser manager.
@@ -90,6 +98,22 @@ class BrowserManager:
             cls._login_task = None
 
     @classmethod
+    def require_no_login(cls) -> None:
+        """Raise if another task is logging in.
+
+        Raises:
+            NoteAPIError: LOGIN_IN_PROGRESS if so
+        """
+        if cls._login_task is not None and cls._login_task is not asyncio.current_task():
+            raise _login_in_progress_error()
+
+    @classmethod
+    def _on_page_crash(cls, page: Page) -> None:
+        # The notice of a page replaced meanwhile says nothing about the current one
+        if page is cls._page:
+            cls._page_crashed = True
+
+    @classmethod
     async def _async_cleanup(cls) -> None:
         """Close the browser and stop Playwright, raising the first failure.
 
@@ -106,6 +130,7 @@ class BrowserManager:
         cls._playwright = None
         cls._context = None
         cls._page = None
+        cls._page_crashed = False
 
         steps: list[CloseStep] = []
         if browser is not None:
@@ -120,9 +145,17 @@ class BrowserManager:
         Args:
             headless: If True, run in headless mode. If False, show browser window.
                      If None, use the default from config (NOTE_MCP_TEST_HEADLESS env var).
+
+        Raises:
+            TimeoutError: If Playwright does not start within PLAYWRIGHT_START_TIMEOUT_SEC
         """
         if self._playwright is None:
-            self.__class__._playwright = await async_playwright().start()
+            # Shielded: cut in the middle, the driver would run on with nothing left to stop it.
+            # A cancellation is raised by the next await, when close() can stop it
+            with anyio.move_on_after(PLAYWRIGHT_START_TIMEOUT_SEC, shield=True) as limit:
+                self.__class__._playwright = await async_playwright().start()
+            if limit.cancelled_caught:
+                raise TimeoutError(f"Playwright did not start within {PLAYWRIGHT_START_TIMEOUT_SEC} seconds")
         playwright = self._playwright
         assert playwright is not None
 
@@ -141,7 +174,9 @@ class BrowserManager:
         assert context is not None
 
         if self._page is None or self._page.is_closed():
-            self.__class__._page = await context.new_page()
+            page = await context.new_page()
+            page.on("crash", self._on_page_crash)
+            self.__class__._page = page
 
     async def get_page(self, headless: bool | None = None) -> Page:
         """Get a browser page, creating if necessary.
@@ -172,11 +207,11 @@ class BrowserManager:
 
         async with lock:
             # Checked with the lock held: a preview waiting for it could otherwise open the browser the login gets
-            if self._login_task is not None and self._login_task is not asyncio.current_task():
-                raise _login_in_progress_error()
+            self.require_no_login()
 
-            # A crashed browser opens no page any more, so it is dropped with its context
-            if self._browser is not None and not self._browser.is_connected():
+            # A crashed browser opens no page any more, so it is dropped with its context. After a crash
+            # of the page only, it is replaced as well, so that the crashed page is not left open in it
+            if self._browser is not None and (self._page_crashed or not self._browser.is_connected()):
                 await self._async_cleanup()
 
             # Check if existing page is still valid

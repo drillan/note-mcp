@@ -86,6 +86,8 @@ note.comからログアウトします。
 ログアウトしました。
 ```
 
+ログイン中は何も削除せず、`エラー [login_in_progress]: ...` を返します。
+
 ---
 
 ### note_set_username

@@ -17,6 +17,7 @@ from note_mcp.auth.browser import login_with_browser
 from note_mcp.browser.manager import BrowserManager
 from note_mcp.browser.preview import show_preview
 from note_mcp.models import ErrorCode, NoteAPIError, Session
+from note_mcp.server import note_logout
 
 _SESSION = Session(cookies={"_note_session_v5": "s"}, user_id="1", username="u", created_at=1)
 
@@ -48,6 +49,14 @@ class _Chromium:
         self.pages.append(page)
         return browser
 
+    def crash_page(self, index: int) -> None:
+        """Crash a page as Playwright reports it: an event, with the page still open."""
+        page = self.pages[index]
+        page.goto.side_effect = PlaywrightError("Page.goto: Page crashed")
+        for event, handler in (call.args for call in page.on.call_args_list):
+            if event == "crash":
+                handler(page)
+
     def crash(self) -> None:
         self.browsers[-1].is_connected.return_value = False
         self.pages[-1].is_closed.return_value = True
@@ -65,6 +74,7 @@ def chromium() -> Generator[_Chromium]:
         BrowserManager._page = None
         BrowserManager._lock = None
         BrowserManager._login_task = None
+        BrowserManager._page_crashed = False
 
     reset()
     launcher = _Chromium()
@@ -106,6 +116,32 @@ class TestCrashedBrowser:
         chromium.pages[0].is_closed.return_value = False
 
         await show_preview(_SESSION, "n2")
+
+        assert len(chromium.browsers) == 2
+
+    @pytest.mark.asyncio
+    async def test_preview_after_only_the_page_crashed_opens_a_new_browser(self, chromium: _Chromium) -> None:
+        """A crashed page is neither closed nor disconnected, but every navigation on it fails."""
+        await show_preview(_SESSION, "n1")
+        chromium.crash_page(0)
+
+        await show_preview(_SESSION, "n2")
+
+        assert "n2" in chromium.pages[1].goto.await_args.args[0]
+        chromium.browsers[0].close.assert_awaited_once()
+
+        # The notice was for the first page only
+        await show_preview(_SESSION, "n3")
+        assert len(chromium.browsers) == 2
+
+    @pytest.mark.asyncio
+    async def test_crash_of_a_replaced_page_is_ignored(self, chromium: _Chromium) -> None:
+        await show_preview(_SESSION, "n1")
+        await BrowserManager.get_instance().close()
+        await show_preview(_SESSION, "n2")
+        chromium.crash_page(0)
+
+        await show_preview(_SESSION, "n3")
 
         assert len(chromium.browsers) == 2
 
@@ -160,6 +196,22 @@ class TestLoginInProgress:
         chromium.browsers[0].close.assert_not_awaited()
         done.set()
         assert (await login).username == "u"
+
+    @pytest.mark.asyncio
+    async def test_logout_is_refused_and_deletes_nothing(self, chromium: _Chromium) -> None:
+        """Logged out meanwhile, the login would save a session right after."""
+        login, done = await self._start_login(chromium)
+
+        with patch("note_mcp.server._session_manager") as manager:
+            result = await note_logout()
+
+            assert result.startswith("エラー [login_in_progress]: ログイン中")
+            manager.clear.assert_not_called()
+
+            done.set()
+            await login
+            assert await note_logout() == "ログアウトしました。"
+            manager.clear.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_preview_works_after_a_failed_login(self, chromium: _Chromium) -> None:
