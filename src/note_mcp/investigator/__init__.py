@@ -1,7 +1,8 @@
 """HTTP traffic investigation module for note.com API analysis.
 
 This module provides tools for capturing and analyzing HTTP traffic
-to understand note.com API behavior.
+to understand note.com API behavior. It is used from a clone of the
+repository: typer and mitmproxy are in the dev dependency group.
 
 Usage:
     # Interactive capture
@@ -15,7 +16,6 @@ Usage:
 """
 
 from note_mcp.investigator.core import (
-    CapturedRequest,
     CaptureSession,
     CaptureSessionManager,
     ProxyManager,
@@ -24,7 +24,6 @@ from note_mcp.investigator.core import (
 from note_mcp.investigator.mcp_tools import register_investigator_tools
 
 __all__ = [
-    "CapturedRequest",
     "CaptureSession",
     "CaptureSessionManager",
     "ProxyManager",

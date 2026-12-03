@@ -10,7 +10,7 @@ import pytest
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
-from note_mcp.investigator.core import CaptureSessionManager
+from note_mcp.investigator.core import CaptureSession, CaptureSessionManager
 from note_mcp.investigator.mcp_tools import register_investigator_tools
 
 
@@ -144,6 +144,37 @@ SESSION_TOOLS: list[tuple[str, dict[str, str], str]] = [
 ]
 
 
+class TestWithoutSession:
+    """Every tool that needs a session says that there is none."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("tool", "arguments", "method"), SESSION_TOOLS)
+    async def test_returns_error(self, tool: str, arguments: dict[str, str], method: str) -> None:
+        with patch.object(CaptureSessionManager, "get_active_session", AsyncMock(return_value=None)):
+            result = await _registered_tools()[tool](**arguments)
+
+        assert result == "Error: No active capture session. Start one first."
+
+
+class TestScreenshotDescription:
+    """The description names the part of the page that is taken (Issue #477)."""
+
+    @pytest.mark.asyncio
+    async def test_says_the_visible_part(self) -> None:
+        page = MagicMock(screenshot=AsyncMock(return_value=b"png"))
+        session = CaptureSession()
+        session._page = page
+        await session.screenshot()
+        # full_page is off by default in Playwright
+        page.screenshot.assert_awaited_once_with()
+
+        description = _registered_tools()["investigator_screenshot"].__doc__
+
+        assert description is not None
+        assert "表示中の範囲" in description
+        assert "ページ全体の" not in description
+
+
 class TestUnexpectedErrors:
     """Unexpected exceptions leave the tools and fastmcp reports them as tool errors."""
 
@@ -252,16 +283,6 @@ class TestKeyboardTools:
 
         assert await _registered_tools()[tool](**arguments) == "done"
         getattr(active_session, method).assert_awaited_once_with(argument)
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        ("tool", "arguments"), [("investigator_press_key", {"key": "Enter"}), ("investigator_type_keys", {"text": "x"})]
-    )
-    async def test_without_session_returns_error(self, tool: str, arguments: dict[str, str]) -> None:
-        with patch.object(CaptureSessionManager, "get_active_session", AsyncMock(return_value=None)):
-            result = await _registered_tools()[tool](**arguments)
-
-        assert result == "Error: No active capture session. Start one first."
 
     @pytest.mark.asyncio
     async def test_unknown_key_is_reported_as_tool_error(self, active_session: MagicMock) -> None:

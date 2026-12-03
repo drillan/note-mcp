@@ -1,10 +1,21 @@
 # Investigatorツールリファレンス
 
-note-mcpのInvestigatorモードが提供する11のMCPツールのリファレンスです。
+note-mcpのInvestigatorモードが提供する13のMCPツールのリファレンスです。
 
 ## 概要
 
 InvestigatorツールはAIエージェントによるnote.com APIの調査を支援します。mitmproxyとPlaywrightを使用してHTTPトラフィックをキャプチャ・分析します。
+
+### 必要な環境
+
+Investigator は、このリポジトリを clone した環境から使う機能です。`typer` と `mitmproxy` は依存の dev グループにあるので、note-mcp をパッケージとしてインストールしただけでは動きません。
+
+```bash
+uv sync --group dev
+uv run playwright install chromium
+```
+
+mitmdump は、note-mcp を動かしている Python と同じ環境に入っているコマンドを直接起動します（`uv run` は通しません）。無ければ `mitmproxy is not installed. Run: uv sync --group dev` のエラーになります。
 
 ### 有効化
 
@@ -40,6 +51,14 @@ uv run python -m note_mcp
 `--http` を付けて起動するときの待ち受けるアドレスと注意は、[HTTPで起動する](../guide/http.md)を参照してください。
 
 CLI の `capture`（`uv run python -m note_mcp.investigator capture`）も、`--no-session` を付けない限り同じ 2 つの変数を求めます。足りなければ、プロキシもブラウザも起動せずに `❌ Error: ...` を出して終了コード 1 で終わります。
+
+### Chromium のサンドボックス
+
+キャプチャのブラウザは、Chromium のサンドボックスを有効にして起動します。任意の URL を開けるので、悪意のあるページから手元の PC を守るためです。WSL2 などでサンドボックスが使えず、ブラウザが起動しないときだけ、次の環境変数で無効にしてください。`1` 以外の値では無効になりません。MCP サーバーと CLI の `capture` の両方に効きます。
+
+```bash
+export NOTE_MCP_INVESTIGATOR_NO_SANDBOX=1
+```
 
 ### 用途
 
@@ -98,7 +117,20 @@ Error: Failed to start capture session: APP_DATA_DIR が設定されていませ
 Error: Failed to start capture session: investigator はキーリングのセッションを読みません（本番のアカウントのセッションとの取り違えを防ぐため）。ファイルのセッションの置き場所を指定してください。未設定: USE_FILE_SESSION。例: USE_FILE_SESSION=1 NOTE_MCP_DATA_DIR=<開発用のデータディレクトリ>
 ```
 
-プロキシやブラウザの起動、保存済みのセッションの復元が途中で失敗したときは、それまでに起動したプロキシとブラウザを終了してからエラーを返します。復元の失敗には、セッションのファイルを読めない、保存済みのセッションが壊れている、ブラウザに Cookie を設定できない、があります。失敗したセッションは残らないので、次の `investigator_start_capture` で新しく開始できます。エラーの形は例外の種類で変わり、`RuntimeError`（プロキシがポートで接続を受け付けない、など）は `Error: Failed to start capture session: <内容>`、それ以外はツールのエラー `Error calling tool 'investigator_start_capture': <内容>` です（[エラーレスポンス](#エラーレスポンス)）。保存済みのセッションが壊れているときは、`note_login` でログインし直すとセッションが保存し直されます。
+プロキシやブラウザの起動、保存済みのセッションの復元が途中で失敗したときは、それまでに起動したプロキシとブラウザを終了してからエラーを返します。復元の失敗には、セッションのファイルを読めない、保存済みのセッションが壊れている、ブラウザに Cookie を設定できない、があります。失敗したセッションは残らないので、次の `investigator_start_capture` で新しく開始できます。エラーの形は例外の種類で変わり、`RuntimeError`（プロキシがポートで接続を受け付けない、など）は `Error: Failed to start capture session: <内容>`、それ以外はツールのエラー `Error calling tool 'investigator_start_capture': <内容>` です（[エラーレスポンス](#エラーレスポンス)）。保存済みのセッションが壊れているときは、`note_logout` で削除してから `note_login` でログインし直してください（`note_login` だけでは同じエラーで止まります）。
+
+既にキャプチャのセッションがあるときは、次のようになります。
+
+- 同じ `domain` と `port` で動いていれば、そのセッションをそのまま使い、上と同じ文言を返します
+- `domain` か `port` が違えば、セッションを変えずにエラーを返します
+- mitmdump が途中で終了している、ブラウザが閉じている、ツールが操作するタブ（最初のタブ）が閉じている、のどれかなら、その理由をエラーで返します
+
+```
+Error: Failed to start capture session: A capture session is already running for domain: note.com, port: 8080. Call investigator_stop_capture before starting another one.
+Error: Failed to start capture session: The existing capture session is not running: The browser is closed. Call investigator_stop_capture, then start again.
+```
+
+どちらのエラーでも、`investigator_stop_capture` で止めてから開始し直してください。
 
 プロキシ（mitmdump）は、起動してからポートで接続を受け付けるまで最大 8 秒待ちます。起動できなかったときは、次のどれかを返します。
 
@@ -127,7 +159,7 @@ Error: Failed to start capture session: mitmdump did not accept connections on p
 **動作**
 
 1. ブラウザを閉じる
-2. プロキシを停止
+2. プロキシを停止（SIGTERM から 5 秒以内に終わらなければ SIGKILL で止める）
 3. セッションを終了
 
 記録はキャプチャ中にプロキシが `$APP_DATA_DIR/capture_<UNIX 時刻>.flow` へ書き込んでおり、停止後もこのファイルは残ります。停止するとセッションが無くなるので、`investigator_get_traffic`・`investigator_analyze`・`investigator_export` などは `Error: No active capture session. Start one first.` を返します。トラフィックの取得や書き出しは停止する前に行ってください。
@@ -164,10 +196,12 @@ Capture session stopped
 {
   "active": true,
   "domain": "api.note.com",
-  "port": 8080,
-  "captured_requests": 42
+  "output_file": "/path/to/captures/capture_1796215476.flow",
+  "proxy_running": true
 }
 ```
+
+`output_file` はキャプチャのファイル、`proxy_running` は mitmdump が動いているかです。`active` はセッションがあるかを表し、ブラウザや mitmdump が終わっていても、`investigator_stop_capture` で止めるまでは `true` です。セッションが無いときは `{"active": false}` の形だけを返します。
 
 ---
 
@@ -320,7 +354,7 @@ Typed 5 character(s) key by key
 
 **戻り値**
 
-base64エンコードされたPNG画像データを返します。
+base64エンコードされたPNG画像データを返します。撮るのは表示中の範囲だけで、スクロールしないと見えない部分は含みません。
 
 ---
 
@@ -388,6 +422,7 @@ base64エンコードされたPNG画像データを返します。
 
 キャプチャしたトラフィックが無いときは `[]` を返します。次のどれかのときは、空のリストや途中までの一覧ではなく `Error: <内容>` を返します。
 
+- mitmdump がキャプチャの途中で終了した（`Error: mitmdump exited with exit code <終了コード> during the capture: ...`）。終了するまでの通信は、エラーに書かれたファイルに残っています。CLI の `analyze` と `export` で読めます
 - キャプチャのファイルが無い（`Error: Capture file not found: <ファイル>`）
 - ファイルを開けない、または途中で壊れている（`Error: Failed reading <ファイル>: <例外の型>: <理由>`）
 - URL に UTF-8 として読めないバイトがある（`Error: A URL in <ファイル> is not valid UTF-8: <URL>`）
@@ -449,7 +484,9 @@ Requests by URL:
 Exported 42 requests to /tmp/capture.json
 ```
 
-書き出すのは `investigator_get_traffic` と同じ `method`・`url`・`status` です。このファイルの権限は umask に従います。ヘッダーと本文も書き出す CLI の `export` は、JSON を 600 で保存します。
+書き出すのは `investigator_get_traffic` と同じ `method`・`url`・`status` です。URL にトークンが入ることがあるので、ファイルは umask にかかわらず 600 で保存します。同じディレクトリの一時ファイルに書いてから置き換えるので、シンボリックリンクは通常のファイルに置き換わり、`/dev/stdout` は指定できません。ヘッダーと本文も書き出すには、CLI の `export` を使います。
+
+リポジトリの中に書き出すときは、git の対象外になる `traffic.json` か `<名前>.traffic.json` の名前にしてください。
 
 ---
 
@@ -457,14 +494,16 @@ Exported 42 requests to /tmp/capture.json
 
 ### APIエンドポイント調査
 
-1. セッション開始：
-   ```
-   api.note.comのキャプチャを開始してください
-   ```
-
-2. 認証（必要な場合）：
+1. 認証（保存済みのセッションが無い場合）：
    ```
    note_loginでログインしてください
+   ```
+
+   `note_login` は別のブラウザを使うので、キャプチャを開始した後に実行しても、開いているキャプチャのブラウザはログインしません。開始した後でログインが必要になったら、`investigator_stop_capture` で止め、`note_login` の後に開始し直してください。
+
+2. セッション開始：
+   ```
+   api.note.comのキャプチャを開始してください
    ```
 
 3. 対象ページに移動：
@@ -484,7 +523,7 @@ Exported 42 requests to /tmp/capture.json
 
 6. 結果をエクスポート：
    ```
-   トラフィックを ./api_investigation.json にエクスポートしてください
+   トラフィックを ./notes.traffic.json にエクスポートしてください
    ```
 
 7. セッション停止：

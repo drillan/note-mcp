@@ -221,8 +221,17 @@ __marimo__/
 # MCP configuration (user-specific)
 .mcp.json
 
-# mitmproxy capture files
+# mitmproxy capture files, which hold login cookies, and the JSON exported from them
 *.flow
+*.flow.*
+traffic.json
+traffic.json.*
+*.traffic.json
+*.traffic.json.*
+# Names the investigator examples used before 0.2.0
+/api_calls.json
+/citation_api.json
+/api_investigation.json
 
 # working directories
 /ai_working

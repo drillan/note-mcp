@@ -351,7 +351,7 @@ sudo apt install libsecret-1-0
 
 ## API調査（Investigator）
 
-note.com の API を調べる Investigator モードは、手元の PC で直接動かします（Docker の構成は廃止しました）。mitmproxy（`uv sync --group dev` で入る）と Playwright の Chromium を使い、ブラウザのウィンドウは手元のデスクトップに開きます。
+note.com の API を調べる Investigator モードは、手元の PC で直接動かします（Docker の構成は廃止しました）。このリポジトリを clone した環境から使う機能で、パッケージとしてインストールしただけでは動きません。mitmproxy（`uv sync --group dev` で入る）と Playwright の Chromium を使い、ブラウザのウィンドウは手元のデスクトップに開きます。
 
 ```bash
 INVESTIGATOR_MODE=1 \

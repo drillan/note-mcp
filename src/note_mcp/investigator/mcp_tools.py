@@ -15,7 +15,23 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 if TYPE_CHECKING:
     from fastmcp import FastMCP
 
-from note_mcp.investigator.core import CaptureSessionManager
+from note_mcp.investigator.core import CaptureSession, CaptureSessionManager
+
+
+async def _active_session() -> CaptureSession:
+    """Return the active capture session.
+
+    Returns:
+        The session.
+
+    Raises:
+        RuntimeError: If no session is active. The tools return its message as
+            "Error: ...", as for the session's own RuntimeErrors.
+    """
+    session = await CaptureSessionManager.get_active_session()
+    if session is None:
+        raise RuntimeError("No active capture session. Start one first.")
+    return session
 
 
 def register_investigator_tools(mcp: FastMCP) -> None:
@@ -37,7 +53,10 @@ def register_investigator_tools(mcp: FastMCP) -> None:
         """キャプチャセッションを開始します。
 
         ブラウザとプロキシを起動し、指定ドメインのHTTPトラフィックを
-        キャプチャ可能な状態にします。
+        キャプチャ可能な状態にします。同じドメインとポートのセッションが動いていれば、
+        それをそのまま使います。ドメインかポートが違うとき、またはブラウザかプロキシが
+        終わっているときはエラーを返すので、investigator_stop_capture で止めてから
+        開始してください。
         """
         try:
             await CaptureSessionManager.get_or_create(domain, port)
@@ -74,10 +93,8 @@ def register_investigator_tools(mcp: FastMCP) -> None:
         ブラウザを指定URLに移動させ、ページタイトルを返します。
         トラフィックは自動的にキャプチャされます。
         """
-        session = await CaptureSessionManager.get_active_session()
-        if not session:
-            return "Error: No active capture session. Start one first."
         try:
+            session = await _active_session()
             return await session.navigate(url)
         except PlaywrightTimeoutError:
             return f"Error: Navigation to {url} timed out."
@@ -93,10 +110,8 @@ def register_investigator_tools(mcp: FastMCP) -> None:
         CSSセレクタを使用してページ上の要素を特定し、クリックします。
         クリックにより発生するHTTPリクエストはキャプチャされます。
         """
-        session = await CaptureSessionManager.get_active_session()
-        if not session:
-            return "Error: No active capture session. Start one first."
         try:
+            session = await _active_session()
             return await session.click(selector)
         except PlaywrightTimeoutError:
             return f"Error: Click on '{selector}' timed out."
@@ -114,10 +129,8 @@ def register_investigator_tools(mcp: FastMCP) -> None:
         題の textarea などに使えます。キーごとの入力が要る場面（ProseMirror のエディタなど）では
         investigator_type_keys を使ってください。
         """
-        session = await CaptureSessionManager.get_active_session()
-        if not session:
-            return "Error: No active capture session. Start one first."
         try:
+            session = await _active_session()
             return await session.type_text(selector, text)
         except PlaywrightTimeoutError:
             return f"Error: Typing into '{selector}' timed out."
@@ -135,10 +148,8 @@ def register_investigator_tools(mcp: FastMCP) -> None:
         キーの書き方は Playwright の keyboard.press に従います。
         押したことで発生するHTTPリクエストはキャプチャされます。
         """
-        session = await CaptureSessionManager.get_active_session()
-        if not session:
-            return "Error: No active capture session. Start one first."
         try:
+            session = await _active_session()
             return await session.press_key(key)
         except RuntimeError as e:
             return f"Error: {e}"
@@ -153,10 +164,8 @@ def register_investigator_tools(mcp: FastMCP) -> None:
         キーごとの入力が要る要素に使います。先に investigator_click で要素にフォーカスを
         移してください。
         """
-        session = await CaptureSessionManager.get_active_session()
-        if not session:
-            return "Error: No active capture session. Start one first."
         try:
+            session = await _active_session()
             return await session.type_keys(text)
         except RuntimeError as e:
             return f"Error: {e}"
@@ -165,12 +174,11 @@ def register_investigator_tools(mcp: FastMCP) -> None:
     async def investigator_screenshot() -> str:
         """現在のページのスクリーンショットを取得します。
 
-        ページ全体のスクリーンショットをbase64エンコードされたPNG形式で返します。
+        表示中の範囲だけを撮り、base64エンコードされたPNG形式で返します。
+        スクロールしないと見えない部分は含みません。
         """
-        session = await CaptureSessionManager.get_active_session()
-        if not session:
-            return "Error: No active capture session. Start one first."
         try:
+            session = await _active_session()
             return await session.screenshot()
         except RuntimeError as e:
             return f"Error: {e}"
@@ -181,10 +189,8 @@ def register_investigator_tools(mcp: FastMCP) -> None:
 
         ページの完全なHTMLソースを返します。
         """
-        session = await CaptureSessionManager.get_active_session()
-        if not session:
-            return "Error: No active capture session. Start one first."
         try:
+            session = await _active_session()
             return await session.get_page_content()
         except RuntimeError as e:
             return f"Error: {e}"
@@ -198,10 +204,8 @@ def register_investigator_tools(mcp: FastMCP) -> None:
         これまでにキャプチャしたHTTPリクエストの一覧をJSON形式で返します。
         パターンを指定すると、URLが一致するリクエストのみ返します。
         """
-        session = await CaptureSessionManager.get_active_session()
-        if not session:
-            return "Error: No active capture session. Start one first."
         try:
+            session = await _active_session()
             traffic = session.get_traffic(pattern)
         except RuntimeError as e:
             return f"Error: {e}"
@@ -217,10 +221,8 @@ def register_investigator_tools(mcp: FastMCP) -> None:
         指定したURLパターンに一致するリクエストを集計・分析し、
         レポート形式で返します。
         """
-        session = await CaptureSessionManager.get_active_session()
-        if not session:
-            return "Error: No active capture session. Start one first."
         try:
+            session = await _active_session()
             return session.analyze_traffic(pattern, method)
         except RuntimeError as e:
             return f"Error: {e}"
@@ -231,12 +233,11 @@ def register_investigator_tools(mcp: FastMCP) -> None:
     ) -> str:
         """キャプチャデータをJSONファイルにエクスポートします。
 
-        これまでにキャプチャした全トラフィックをJSONファイルに保存します。
+        これまでにキャプチャした全トラフィックの method・url・status を、
+        自分だけが読み書きできる（権限 600 の）JSONファイルに保存します。
         """
-        session = await CaptureSessionManager.get_active_session()
-        if not session:
-            return "Error: No active capture session. Start one first."
         try:
+            session = await _active_session()
             return session.export_traffic(output_path)
         except OSError as e:
             return f"Error: Failed to write file: {e}"

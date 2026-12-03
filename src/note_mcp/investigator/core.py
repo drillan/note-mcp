@@ -11,13 +11,18 @@ import json
 import logging
 import os
 import re
+import shutil
 import socket
 import subprocess
+import sysconfig
 import tempfile
 import time
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, ClassVar
+
+import anyio
 
 from note_mcp.auth.file_session import DATA_DIR_ENV
 from note_mcp.auth.session import USE_FILE_SESSION_ENV
@@ -33,7 +38,7 @@ logger = logging.getLogger(__name__)
 
 # Timeout constants (Article 6: named constants for all timeouts)
 PROXY_STOP_TIMEOUT_SEC: int = 5  # Timeout for stopping proxy process
-PAGE_CLOSE_WAIT_TIMEOUT_MS: int = 0  # Immediate timeout for page close check
+PAGE_CLOSE_WAIT_TIMEOUT_MS: int = 0  # No time limit (Playwright's meaning of 0): the user closes the page
 PAGE_NAVIGATION_TIMEOUT_MS: int = 30000  # Timeout for page navigation
 PROXY_START_TIMEOUT_SEC: float = 8.0  # Time mitmdump has to accept connections after it is started
 PROXY_START_POLL_INTERVAL_SEC: float = 0.5  # Wait between checks while mitmdump starts
@@ -41,6 +46,9 @@ PROXY_CONNECT_TIMEOUT_SEC: float = 1.0  # Timeout for one connection attempt to 
 
 # Environment variable naming the directory where capture files are saved
 APP_DATA_DIR_ENV: str = "APP_DATA_DIR"
+
+# Environment variable that turns Chromium's sandbox off when it is "1", for machines where it does not start
+NO_SANDBOX_ENV: str = "NOTE_MCP_INVESTIGATOR_NO_SANDBOX"
 
 # The address mitmdump listens on, the port check connects to and the browser uses as its proxy.
 # Loopback only: on every interface, other machines on the LAN could use the proxy (Issue #405)
@@ -98,17 +106,51 @@ def _port_accepts_connections(port: int) -> bool:
         return sock.connect_ex((PROXY_HOST, port)) == 0
 
 
-@dataclass
-class CapturedRequest:
-    """Represents a captured HTTP request/response pair."""
+def _mitmdump_path() -> str:
+    """Return the mitmdump installed in the running interpreter's environment.
 
-    method: str
-    url: str
-    headers: dict[str, str] = field(default_factory=dict)
-    body: str | None = None
-    response_status: int = 0
-    response_headers: dict[str, str] = field(default_factory=dict)
-    response_body: str | None = None
+    Started directly, not through `uv run`: a SIGKILL would end only uv and
+    leave mitmdump holding the port (Issue #477).
+
+    Returns:
+        Path to the mitmdump command.
+
+    Raises:
+        RuntimeError: If mitmproxy is not installed in this environment.
+    """
+    path = shutil.which("mitmdump", path=sysconfig.get_path("scripts"))
+    if path is None:
+        raise RuntimeError("mitmproxy is not installed. Run: uv sync --group dev")
+    return path
+
+
+async def _run_in_thread(blocking: Callable[[], None]) -> None:
+    """Run a blocking function in a thread, and always wait for it to end.
+
+    Not asyncio.to_thread or anyio.to_thread.run_sync: a task's cancel() would
+    abandon the thread, and a close that follows a cancelled start could run
+    before mitmdump is started and leave it running.
+
+    Args:
+        blocking: The function to run.
+
+    Raises:
+        asyncio.CancelledError: If cancelled meanwhile, once the function has
+            ended; its own exception is then the cause.
+        Exception: Whatever the function raised.
+    """
+    future = asyncio.get_running_loop().run_in_executor(None, blocking)
+    cancelled: asyncio.CancelledError | None = None
+    # The scope holds back anyio's cancellation, which is otherwise repeated at every await
+    with anyio.CancelScope(shield=True):
+        while not future.done():
+            try:
+                await asyncio.wait([future])
+            except asyncio.CancelledError as e:
+                cancelled = e
+    if cancelled is not None:
+        raise cancelled from future.exception()
+    future.result()
 
 
 class ProxyManager:
@@ -145,12 +187,14 @@ class ProxyManager:
                 (see filters.domain_filter_expression)
 
         Raises:
-            RuntimeError: If the port already accepts connections before
-                mitmdump is started, if the capture file cannot be created with
+            RuntimeError: If mitmproxy is not installed, if the port already accepts
+                connections before mitmdump is started, if the capture file cannot be created with
                 mode 600, if mitmdump exits while starting (the message has its
                 exit code and stderr), or if it does not accept connections
                 within PROXY_START_TIMEOUT_SEC.
         """
+        mitmdump = _mitmdump_path()
+
         # Without this check a process already listening on the port would pass the readiness check below
         if _port_accepts_connections(self.port):
             msg = (
@@ -168,11 +212,8 @@ class ProxyManager:
             msg = f"Could not create the capture file {output}: {e}"
             raise RuntimeError(msg) from e
 
-        # Use uv run to execute mitmdump within the project's virtual environment
         cmd = [
-            "uv",
-            "run",
-            "mitmdump",
+            mitmdump,
             "--mode",
             f"regular@{self.port}",
             # The mode spec names no host, so mitmproxy listens on listen_host (its default '' is every interface)
@@ -196,6 +237,8 @@ class ProxyManager:
         try:
             self.process = subprocess.Popen(
                 cmd,
+                # Not inherited: in a stdio server it is the pipe the MCP messages come through
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=self._log_handle,
             )
@@ -274,6 +317,35 @@ class ProxyManager:
         """
         return self.process is not None and self.process.poll() is None
 
+    def exit_report(self) -> str | None:
+        """Describe how mitmdump ended, if it ended without stop being called.
+
+        Returns:
+            The exit code, mitmdump's stderr and the capture file, which holds
+            the traffic up to then; None if mitmdump is running, not started or
+            stopped.
+        """
+        if self.process is None or self.process.poll() is None:
+            return None
+        return (
+            f"mitmdump exited with exit code {self.process.returncode} during the capture: {self._read_log()} "
+            f"(traffic after that is not recorded; {self.output_file} holds the traffic before it)"
+        )
+
+
+def _require_not_exited(proxy: ProxyManager) -> None:
+    """Raise if mitmdump ended during the capture.
+
+    Args:
+        proxy: The capture's proxy.
+
+    Raises:
+        RuntimeError: With ProxyManager.exit_report's text.
+    """
+    exit_report = proxy.exit_report()
+    if exit_report is not None:
+        raise RuntimeError(exit_report)
+
 
 class CaptureSession:
     """Manages a traffic capture session with browser.
@@ -321,7 +393,7 @@ class CaptureSession:
             require_file_session()
 
         # Start proxy first; it returns once the proxy accepts connections
-        self.proxy.start(output, domain_filter)
+        await _run_in_thread(partial(self.proxy.start, output, domain_filter))
 
         # Start browser with proxy settings
         from playwright.async_api import async_playwright
@@ -332,8 +404,9 @@ class CaptureSession:
         self._browser = await self._playwright.chromium.launch(
             headless=False,
             proxy={"server": f"http://{PROXY_HOST}:{self.proxy_port}"},
+            # Given explicitly: Playwright's documentation says that it defaults to false
+            chromium_sandbox=os.environ.get(NO_SANDBOX_ENV) != "1",
             args=[
-                "--no-sandbox",  # Required for some WSL2 configurations
                 "--ignore-certificate-errors",  # Bypass all certificate validation
                 "--allow-insecure-localhost",  # Allow insecure localhost connections
             ],
@@ -384,16 +457,41 @@ class CaptureSession:
         return True
 
     async def wait_for_close(self) -> None:
-        """Wait for browser to be closed by user."""
-        if self._page:
-            from playwright.async_api import Error as PlaywrightError
+        """Wait until the user has closed every tab.
 
+        Raises:
+            RuntimeError: If the session is not started.
+            playwright.async_api.Error: If a tab fails while it is open.
+        """
+        from playwright.async_api import Error as PlaywrightError
+
+        if self._context is None:
+            raise RuntimeError("Session not started")
+        # Read again after each close: the user may have opened more tabs
+        while open_pages := [page for page in self._context.pages if not page.is_closed()]:
+            page = open_pages[0]
             try:
-                await self._page.wait_for_event("close", timeout=PAGE_CLOSE_WAIT_TIMEOUT_MS)
+                await page.wait_for_event("close", timeout=PAGE_CLOSE_WAIT_TIMEOUT_MS)
             except PlaywrightError:
                 # TargetClosedError is not exported by playwright.async_api, so closing is read from the page
-                if not self._page.is_closed():
+                if not page.is_closed():
                     raise
+
+    def stopped_reason(self) -> str | None:
+        """Say why the session can no longer capture what the tools do.
+
+        Returns:
+            The reason, or None while mitmdump, the browser and the page the
+            tools act on are running.
+        """
+        exit_report = self.proxy.exit_report()
+        if exit_report is not None:
+            return exit_report
+        if self._browser is None or not self._browser.is_connected():
+            return "The browser is closed"
+        if self._page is None or self._page.is_closed():
+            return "The browser tab the tools act on is closed"
+        return None
 
     async def close(self) -> None:
         """Close the browser, stop Playwright and stop the proxy.
@@ -421,7 +519,7 @@ class CaptureSession:
 
     async def _stop_proxy(self) -> None:
         """Stop the proxy, as a close step for close_all."""
-        self.proxy.stop()
+        await _run_in_thread(self.proxy.stop)
 
     # =========================================================================
     # Browser operation methods for MCP tools
@@ -519,7 +617,7 @@ class CaptureSession:
         return f"Typed {len(text)} character(s) key by key"
 
     async def screenshot(self) -> str:
-        """Take screenshot of current page.
+        """Take screenshot of the visible part of the current page.
 
         Returns:
             Base64-encoded PNG screenshot
@@ -565,13 +663,15 @@ class CaptureSession:
             Empty only when the capture holds no matching traffic.
 
         Raises:
-            RuntimeError: If the session is not started, the capture file is
-                missing or cannot be read to its end, a URL is not valid UTF-8,
-                or mitmproxy is not installed
+            RuntimeError: If the session is not started, mitmdump exited during
+                the capture, the capture file is missing or cannot be read to its
+                end, a URL is not valid UTF-8, or mitmproxy is not installed
         """
         flow_file = self.proxy.output_file
         if not flow_file:
             raise RuntimeError("Session not started")
+        # Not the list up to the exit: what was done after it would look as if it sent nothing
+        _require_not_exited(self.proxy)
         if not flow_file.exists():
             # ProxyManager.start creates the file, so a started session always has one
             raise RuntimeError(f"Capture file not found: {flow_file}")
@@ -643,19 +743,24 @@ class CaptureSession:
         return "\n".join(lines)
 
     def export_traffic(self, output_path: str) -> str:
-        """Export captured traffic to JSON file.
+        """Export captured traffic to a JSON file of mode 600.
 
         Args:
             output_path: Path to output JSON file
 
         Returns:
             Export result message
+
+        Raises:
+            RuntimeError: As get_traffic
+            OSError: If the file cannot be written
         """
         traffic = self.get_traffic()
         output = Path(output_path)
         output.parent.mkdir(parents=True, exist_ok=True)
 
-        with open(output, "w", encoding="utf-8") as f:
+        # URLs may hold tokens, so only the owner may read the file
+        with replace_with_private_file(output) as f:
             json.dump(traffic, f, ensure_ascii=False, indent=2)
 
         return f"Exported {len(traffic)} requests to {output_path}"
@@ -697,7 +802,7 @@ class CaptureSessionManager:
         domain: str,
         port: int = 8080,
     ) -> CaptureSession:
-        """Get existing session or create new one.
+        """Get the running session if it has the same arguments, or create a new one.
 
         Args:
             domain: Domain filter for traffic capture
@@ -707,7 +812,9 @@ class CaptureSessionManager:
             Active CaptureSession instance
 
         Raises:
-            RuntimeError: If APP_DATA_DIR is not set or is empty.
+            RuntimeError: If APP_DATA_DIR is not set or is empty, or if a session
+                exists that has another domain or port or is no longer running.
+                That session is kept until close is called.
             BaseException: Whatever CaptureSession.start raised, after the
                 partly started session is closed. Nothing is kept, so the
                 next call creates a new session.
@@ -731,6 +838,20 @@ class CaptureSessionManager:
                 cls._instance = session
                 cls._domain = domain
                 cls._output_file = output_file
+                return session
+
+            stopped_reason = cls._instance.stopped_reason()
+            if stopped_reason is not None:
+                raise RuntimeError(
+                    f"The existing capture session is not running: {stopped_reason}. "
+                    "Call investigator_stop_capture, then start again."
+                )
+            if (domain, port) != (cls._domain, cls._instance.proxy_port):
+                raise RuntimeError(
+                    "A capture session is already running for "
+                    f"domain: {cls._domain}, port: {cls._instance.proxy_port}. "
+                    "Call investigator_stop_capture before starting another one."
+                )
             return cls._instance
 
     @classmethod
@@ -787,7 +908,7 @@ async def run_capture_session(
     """Run an interactive capture session.
 
     Starts proxy and browser, navigates to initial URL,
-    then waits for user to close browser.
+    then waits for user to close every tab.
 
     Args:
         output: Path to save captured traffic
@@ -795,6 +916,10 @@ async def run_capture_session(
         proxy_port: Port for proxy server
         domain_filter: Optional domain to filter traffic
         restore_session: Whether to restore saved session cookies
+
+    Raises:
+        RuntimeError: If mitmdump exited before the tabs were closed, or if the
+            session cannot be started.
     """
     session = CaptureSession(proxy_port)
 
@@ -810,8 +935,12 @@ async def run_capture_session(
             logger.warning("Auto-navigation failed: %s", nav_error)
             logger.info("Please navigate manually in the browser")
 
-        # Wait for user to close browser
         await session.wait_for_close()
 
-    finally:
-        await session.close()
+        # Before the close, which ends mitmdump itself
+        _require_not_exited(session.proxy)
+    except BaseException as capture_error:
+        # Includes the cancellation of Ctrl-C and SIGTERM, which a close failure must not replace
+        await close_all([("Closing the capture session", session.close)], error=capture_error)
+        raise
+    await session.close()
