@@ -4,7 +4,7 @@ note.com記事管理用MCPサーバーのドキュメントです。
 
 ## 概要
 
-note-mcpは、AIアシスタント（Claude Code、Claude Desktop等）からnote.comの記事を直接作成・編集・公開するためのMCPサーバーです。
+note-mcpは、AIアシスタント（Claude Code、Claude Desktop、Antigravity CLI等）からnote.comの記事を直接作成・編集・公開するためのMCPサーバーです。
 
 ### 主な機能
 
@@ -75,7 +75,7 @@ uv run playwright install chromium
 
 ### MCPクライアントの設定
 
-MCPクライアントの設定ファイルに追加します。`--directory` には note-mcp をインストールしたプロジェクトのディレクトリ（開発用インストールではクローンしたリポジトリ）を絶対パスで指定します：
+MCPクライアントの設定ファイルに以下を追加します。`--directory` には note-mcp をインストールしたプロジェクトのディレクトリ（開発用インストールではクローンしたリポジトリ）を絶対パスで指定します：
 
 ```json
 {
