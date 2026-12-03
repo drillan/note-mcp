@@ -162,14 +162,14 @@ _close_on_signal (__main__.py)
 シングルトンパターンにより、複数の操作間でブラウザインスタンスを再利用します。
 ブラウザと、API 調査用のツールのキャプチャのセッション（mitmdump とそのブラウザ）は、MCP サーバーの lifespan の終わりで閉じます。Playwright のオブジェクトはサーバーのイベントループに属し、atexit の時点ではそのループが閉じているため、atexit では閉じません。キャプチャのセッションについては、investigator モードかどうかに関係なく `CaptureSessionManager.close()` を呼び、セッションが無ければ何もしません。
 
-SIGTERM と SIGINT は lifespan を通さずに扱います。`main()`（`__main__.py`）は `mcp.run()` の代わりに自前の `anyio.run` でサーバーを動かし、信号を受けるタスクを並行して動かします。信号を受けたらその信号の処理を `SIG_DFL` にし、lifespan と同じ `exit_close_steps()` を `close_all` で実行してから、`signal.raise_signal` で同じ信号を送り直して終わります（終了コードは SIGTERM で 143、SIGINT で 130）。閉じる処理の失敗はログに残し、そのまま信号で終わります。サーバーのキャンセルで lifespan の終わりまで進める形にしないのは、stdio ではキャンセルが stdin を読むスレッドの戻りを待ち、クライアントが stdin を閉じるまで lifespan の終わりに届かないためです。asyncio の `Runner` による SIGINT の扱い（メインタスクのキャンセル）はこの形で、stdio のサーバーは Ctrl-C で終わりませんでした（Issue #369）。HTTP では、uvicorn が停止の後に SIGTERM を送り直し、受けるタスクが無ければ既定の処理で lifespan の終わりの前にプロセスが終わります。
+SIGTERM と SIGINT は lifespan を通さずに扱います。`main()`（`__main__.py`）は `mcp.run()` の代わりに自前の `anyio.run` でサーバーを動かし、シグナルを受けるタスクを並行して動かします。シグナルを受けたらそのシグナルの処理を `SIG_DFL` にし、lifespan と同じ `exit_close_steps()` を `close_all` で実行してから、`signal.raise_signal` で同じシグナルを送り直して終わります（終了コードは SIGTERM で 143、SIGINT で 130）。閉じる処理の失敗はログに残し、そのままシグナルで終わります。サーバーのキャンセルで lifespan の終わりまで進める形にしないのは、stdio ではキャンセルが stdin を読むスレッドの戻りを待ち、クライアントが stdin を閉じるまで lifespan の終わりに届かないためです。asyncio の `Runner` による SIGINT の扱い（メインタスクのキャンセル）はこの形で、stdio のサーバーは Ctrl-C で終わりませんでした（Issue #369）。HTTP では、uvicorn が停止の後に SIGTERM を送り直し、受けるタスクが無ければ既定の処理で lifespan の終わりの前にプロセスが終わります。
 
 - `SIG_DFL` は受信器に任せずに明示的に入れます。受信器を抜けると asyncio は SIGINT の処理を `signal.default_int_handler` に戻し、送り直した SIGINT が KeyboardInterrupt になって、`Runner` の後始末が stdin を読むスレッドを待つためです
-- 送り直す直前にも `SIG_DFL` を入れ直します。HTTP では uvicorn が `serve()` の間 SIGTERM・SIGINT を自分の処理に替え、`serve()` が終わると元の処理（asyncio の何もしない処理）に戻します。閉じる処理が uvicorn の停止より長くかかると、入れ直さなければ送り直した信号が捨てられ、終了コード 0 で終わります
-- 閉じる処理が止まっても 2 回目の信号で終わります。ただし HTTP では、uvicorn の `serve()` が終わって元の処理に戻ったあとの 2 回目の信号は捨てられるので、効きません
-- HTTP では uvicorn も信号で停止し、lifespan の終わりと信号のタスクの両方が閉じる処理を呼びます。`BrowserManager.close()` と `CaptureSessionManager.close()` はロックの中で参照を捨ててから閉じるので、後から呼ばれた方は何もしません
-- Windows では信号を受けるタスクを置きません。ほかのプロセスからの終了は `TerminateProcess` で捕まえられず、asyncio のループも信号の処理を入れられないためです
-- `fastmcp run src/note_mcp/server.py:mcp` で起動したときは `main()` を通らないので、信号では閉じません
+- 送り直す直前にも `SIG_DFL` を入れ直します。HTTP では uvicorn が `serve()` の間 SIGTERM・SIGINT を自分の処理に替え、`serve()` が終わると元の処理（asyncio の何もしない処理）に戻します。閉じる処理が uvicorn の停止より長くかかると、入れ直さなければ送り直したシグナルが捨てられ、終了コード 0 で終わります
+- 閉じる処理が止まっても 2 回目のシグナルで終わります。ただし HTTP では、uvicorn の `serve()` が終わって元の処理に戻ったあとの 2 回目のシグナルは捨てられるので、効きません
+- HTTP では uvicorn もシグナルで停止し、lifespan の終わりとシグナルのタスクの両方が閉じる処理を呼びます。`BrowserManager.close()` と `CaptureSessionManager.close()` はロックの中で参照を捨ててから閉じるので、後から呼ばれた方は何もしません
+- Windows ではシグナルを受けるタスクを置きません。ほかのプロセスからの終了は `TerminateProcess` で捕まえられず、asyncio のループもシグナルの処理を入れられないためです
+- `fastmcp run src/note_mcp/server.py:mcp` で起動したときは `main()` を通らないので、シグナルでは閉じません
 
 閉じる処理は `utils/cleanup.py` の `close_all` で順に実行します。途中で失敗しても残りを閉じ、最初の失敗を送出し、2 つ目以降はその例外の note に足します。サーバー自体が例外で止まったときは、その例外を送出し、閉じる処理の失敗はすべてその例外の note に足します。
 
