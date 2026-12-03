@@ -60,6 +60,24 @@ def extract_note_error(body: object) -> str | None:
     return None
 
 
+def extract_note_error_code(body: object) -> str | None:
+    """Return the code of a note.com error body, or None if body has none.
+
+    Args:
+        body: Decoded JSON body of any shape.
+
+    Returns:
+        error.code of {"error": {"code": ..., "message": ...}}, or None.
+    """
+    if not isinstance(body, dict):
+        return None
+    error = body.get("error")
+    if not isinstance(error, dict):
+        return None
+    code = error.get("code")
+    return code if isinstance(code, str) else None
+
+
 def raise_for_note_error(body: object, operation: str) -> None:
     """Raise if a successful (HTTP 2xx) body is a note.com error.
 
@@ -479,6 +497,7 @@ __all__ = [
     "PresignedPostResponse",
     "PublishUpdateResponse",
     "extract_note_error",
+    "extract_note_error_code",
     "parse_response",
     "raise_for_note_error",
     "require_result_true",

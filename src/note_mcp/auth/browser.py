@@ -9,13 +9,21 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from functools import partial
+from operator import ne
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit, urlunsplit
 
 import httpx2
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
-from note_mcp.api.responses import CurrentUser, CurrentUserResponse, extract_note_error, parse_response
+from note_mcp.api.responses import (
+    CurrentUser,
+    CurrentUserResponse,
+    extract_note_error,
+    extract_note_error_code,
+    parse_response,
+)
 from note_mcp.auth.session import SessionManager
 from note_mcp.browser.manager import BrowserManager
 from note_mcp.models import XSRF_COOKIE, ErrorCode, LoginError, NoteAPIError, Session
@@ -32,6 +40,9 @@ NOTE_HOME_URL = "https://note.com/"
 NOTE_ACCOUNT_SETTINGS_URL = "https://note.com/settings/account"
 NOTE_CURRENT_USER_URL = "https://note.com/api/v1/current_user"
 _OP_CURRENT_USER = "ユーザー情報の取得"
+# error.code of current_user, with HTTP 2xx, when the cookies belong to no logged-in user
+# (tests/fixtures/note_responses/current_user_unauthenticated.json)
+_NOT_LOGGED_IN_ERROR_CODE = "not_found"
 
 # Required cookie names (note_gql_auth_token is optional, set on-demand by note.com)
 REQUIRED_COOKIES = ["_note_session_v5"]
@@ -39,6 +50,9 @@ OPTIONAL_COOKIES = ["note_gql_auth_token", XSRF_COOKIE]
 
 # Default timeout for login (5 minutes)
 DEFAULT_LOGIN_TIMEOUT = 300
+
+# How long a logged-out page outside the login pages may stay unchanged before note.com is asked again
+SAME_PAGE_RECHECK_SEC = 30
 
 # Login form selectors
 LOGIN_EMAIL_SELECTOR = 'input[name="email"]'
@@ -106,7 +120,9 @@ async def get_current_user(cookies: dict[str, str], xsrf_token: str | None = Non
         The user's numeric id and urlname
 
     Raises:
-        NoteAPIError: If the request fails or the response lacks id or urlname
+        NoteAPIError: NOT_AUTHENTICATED if note.com answers that the cookies belong to no
+            logged-in user; API_ERROR for any other error or a response without id or urlname
+        httpx2.HTTPError: If the transfer fails
     """
     headers: dict[str, str] = {
         "Cookie": "; ".join(f"{k}={v}" for k, v in cookies.items()),
@@ -136,7 +152,131 @@ async def get_current_user(cookies: dict[str, str], xsrf_token: str | None = Non
             details={"status_code": response.status_code, "response": body},
         )
 
+    # Not decided for HTTP error statuses: a 404 may as well mean that the endpoint is gone
+    if extract_note_error_code(body) == _NOT_LOGGED_IN_ERROR_CODE:
+        raise NoteAPIError(
+            code=ErrorCode.NOT_AUTHENTICATED,
+            message=f"{_OP_CURRENT_USER}に失敗しました: {extract_note_error(body)}",
+            details={"status_code": response.status_code, "response": body},
+        )
+
     return parse_response(CurrentUserResponse, body, _OP_CURRENT_USER).data
+
+
+async def _read_user(cookies: dict[str, str]) -> CurrentUser:
+    """Get the user the extracted browser cookies belong to.
+
+    Args:
+        cookies: Cookies from extract_session_cookies
+
+    Returns:
+        The logged-in user
+
+    Raises:
+        NoteAPIError: As get_current_user
+        httpx2.HTTPError: If the transfer fails
+    """
+    # XSRF-TOKEN is one of OPTIONAL_COOKIES, and its absence is not an error: on the dev account
+    # (2026-12-02) the browser had no XSRF-TOKEN cookie after logging in (two logins), and the 165
+    # e2e tests, including creating, updating and deleting drafts, passed with a session without it.
+    # Requiring it (Issue #349) made every login fail and was reverted (Issue #392).
+    xsrf_token: str | None = None
+    if XSRF_COOKIE in cookies:
+        xsrf_token = cookies[XSRF_COOKIE]
+    return await get_current_user(cookies, xsrf_token=xsrf_token)
+
+
+async def _read_browser_cookies(page: Page) -> list[dict[str, Any]]:
+    """Return the name and value of every cookie in the page's browser context."""
+    return [{"name": c["name"], "value": c["value"]} for c in await page.context.cookies()]
+
+
+async def _is_logged_in(page: Page) -> bool:
+    """Ask note.com whether the browser's cookies belong to a logged-in user.
+
+    The URL does not tell: https://note.com/ opens logged out as well (Issue #469).
+
+    Args:
+        page: A page of the browser
+
+    Returns:
+        False if the browser has no session cookie or note.com answers that nobody is logged in
+
+    Raises:
+        NoteAPIError: If note.com answers with any other error
+        httpx2.HTTPError: If the transfer fails
+    """
+    browser_cookies = await _read_browser_cookies(page)
+    names = {cookie["name"] for cookie in browser_cookies}
+    if not names.issuperset(REQUIRED_COOKIES):
+        logger.info("The browser has no session cookie")
+        return False
+    try:
+        await _read_user(extract_session_cookies(browser_cookies))
+    except NoteAPIError as e:
+        if e.code != ErrorCode.NOT_AUTHENTICATED:
+            raise
+        logger.info("note.com does not accept the browser's cookies as logged in")
+        return False
+    return True
+
+
+def _is_outside_login_pages(url: str) -> bool:
+    """Whether the URL is a note.com page other than the login-related ones.
+
+    Tells only when a login may have ended, not that it did.
+    """
+    if not url.startswith(NOTE_HOME_URL):
+        return False
+    login_paths = ["/login", "/signup", "/auth", "/oauth"]
+    result = all(f"note.com{path}" not in url for path in login_paths)
+    logger.debug("_is_outside_login_pages(%s) = %s", _url_for_log(url), result)
+    return result
+
+
+async def _wait_for_manual_login(page: Page, timeout: int) -> None:
+    """Wait until the user has logged in through the browser.
+
+    note.com is asked when the page is outside the login pages: once after each change of the
+    URL, and every SAME_PAGE_RECHECK_SEC while it stays the same.
+
+    Args:
+        page: The page showing the login page
+        timeout: Maximum time to wait (seconds)
+
+    Raises:
+        TimeoutError: If the user has not logged in within timeout
+        NoteAPIError: If note.com answers with an error other than not being logged in
+        httpx2.HTTPError: If the transfer fails
+    """
+    deadline = time.monotonic() + timeout
+
+    def remaining_ms() -> float:
+        remaining = deadline - time.monotonic()
+        # Not passed on to Playwright, which reads a timeout of 0 as no timeout
+        if remaining <= 0:
+            raise TimeoutError(f"Login not completed within {timeout} seconds")
+        return remaining * 1000
+
+    while True:
+        try:
+            await page.wait_for_url(_is_outside_login_pages, timeout=remaining_ms())
+        except PlaywrightTimeout as e:
+            raise TimeoutError(f"Login not completed within {timeout} seconds") from e
+
+        checked_url = page.url
+        if await _is_logged_in(page):
+            return
+        logger.info("Not logged in at %s, waiting on", _url_for_log(checked_url))
+
+        try:
+            await page.wait_for_url(
+                partial(ne, checked_url),
+                timeout=min(remaining_ms(), SAME_PAGE_RECHECK_SEC * 1000),
+            )
+        except PlaywrightTimeout:
+            # Not an error: a login that ends on the same URL is noticed only by asking again
+            logger.debug("The URL did not change, asking note.com again")
 
 
 async def _check_login_obstacles(page: Page) -> None:
@@ -225,8 +365,10 @@ async def login_with_browser(
     """Open browser for login and extract session.
 
     If credentials are provided, performs automatic login.
-    If a saved session exists, injects cookies into browser to restore session.
-    Otherwise, opens the note.com login page for manual login.
+    If a saved session exists, injects cookies into browser to restore session; when
+    note.com answers that they are not logged in, clears them and logs in as without one.
+    Otherwise, opens the note.com login page for manual login, which ends when note.com
+    accepts the browser's cookies.
 
     Does not save the session. The caller saves it with SessionManager.save
     after checking it, as note_login does.
@@ -246,6 +388,8 @@ async def login_with_browser(
         TimeoutError: If login is not completed within timeout
         ValueError: If required cookies are not found
         LoginError: If automatic login encounters obstacles (reCAPTCHA, 2FA, invalid credentials)
+        NoteAPIError: If reading the logged-in user fails
+        httpx2.HTTPError: If the transfer fails while reading the logged-in user
         Exception: If closing the browser fails. After a failed login the login's
             exception is raised instead, with the close failure in its notes; after
             a successful login the close failure is raised and no session is returned.
@@ -313,30 +457,22 @@ async def _login_in_new_browser(
         await page.context.add_cookies(playwright_cookies)  # type: ignore[arg-type]
         logger.info(f"Injected {len(playwright_cookies)} cookies")
 
-        # Navigate to home page to check if session is valid
         logger.info(f"Navigating to {NOTE_HOME_URL} to verify session...")
         await page.goto(NOTE_HOME_URL, wait_until="domcontentloaded")
+        logged_in = await _is_logged_in(page)
+        if not logged_in:
+            logger.info("The saved session is no longer accepted, clearing its cookies...")
+            await page.context.clear_cookies()
     else:
-        logger.info("No saved session or session expired, navigating to login page...")
-        # Navigate to login page
+        logger.info("No saved session or session expired")
+        logged_in = False
+
+    if not logged_in:
+        logger.info("Navigating to login page...")
         await page.goto(NOTE_LOGIN_URL, wait_until="domcontentloaded")
+        logger.info("Current URL after navigation: %s", _url_for_log(page.url))
 
-    current_url = page.url
-    logger.info("Current URL after navigation: %s", _url_for_log(current_url))
-
-    # Define what a logged-in URL looks like
-    def is_logged_in(url: str) -> bool:
-        # Must be on note.com but NOT on login-related pages
-        if not url.startswith(NOTE_HOME_URL):
-            return False
-        # Exclude login and auth pages
-        login_paths = ["/login", "/signup", "/auth", "/oauth"]
-        result = all(f"note.com{path}" not in url for path in login_paths)
-        logger.debug("is_logged_in(%s) = %s", _url_for_log(url), result)
-        return result
-
-    # Check if already logged in (URL changed during navigation)
-    if is_logged_in(current_url):
+    if logged_in:
         logger.info("Already logged in, extracting cookies...")
     elif credentials:
         # Automatic login with provided credentials
@@ -346,13 +482,12 @@ async def _login_in_new_browser(
         await _perform_auto_login(page, username, password)
         logger.info("Automatic login completed, verifying...")
 
-        # Verify login succeeded by checking URL
-        current_url = page.url
-        if not is_logged_in(current_url):
+        # The URL only tells that the form is done; get_current_user below decides
+        if not _is_outside_login_pages(page.url):
             # Wait for redirect after login
             try:
                 await page.wait_for_url(
-                    is_logged_in,
+                    _is_outside_login_pages,
                     timeout=REDIRECT_TIMEOUT_MS,
                 )
                 logger.info("Login redirect detected!")
@@ -363,17 +498,9 @@ async def _login_in_new_browser(
                     resolution="認証情報を確認するか、手動でログインしてください",
                 ) from e
     else:
-        # Wait for user to complete login (redirected away from login page)
-        # This will block until user manually logs in via the browser
         logger.info("Waiting for user to complete login...")
-        try:
-            await page.wait_for_url(
-                is_logged_in,
-                timeout=timeout * 1000,  # Convert to milliseconds
-            )
-            logger.info("Login detected!")
-        except PlaywrightTimeout as e:
-            raise TimeoutError(f"Login not completed within {timeout} seconds") from e
+        await _wait_for_manual_login(page, timeout)
+        logger.info("Login detected!")
 
     # Navigate to account settings page to ensure all cookies are set
     logger.info(f"Navigating to account settings to extract user info: {NOTE_ACCOUNT_SETTINGS_URL}")
@@ -384,27 +511,18 @@ async def _login_in_new_browser(
 
     # Extract cookies from browser context
     logger.info("Extracting cookies from browser context...")
-    final_cookies = await page.context.cookies()
+    final_cookies = await _read_browser_cookies(page)
     logger.info(f"Found {len(final_cookies)} cookies")
 
     # Log cookie names for debugging
     cookie_names = [c["name"] for c in final_cookies]
     logger.info(f"Cookie names: {cookie_names}")
 
-    # Convert Cookie objects to dicts for extraction
-    final_cookie_dicts: list[dict[str, Any]] = [{"name": c["name"], "value": c["value"]} for c in final_cookies]
-    cookies = extract_session_cookies(final_cookie_dicts)
+    cookies = extract_session_cookies(final_cookies)
 
-    # XSRF-TOKEN is one of OPTIONAL_COOKIES, and its absence is not an error: on the dev account
-    # (2026-12-02) the browser had no XSRF-TOKEN cookie after logging in (two logins), and the 165
-    # e2e tests, including creating, updating and deleting drafts, passed with a session without it.
-    # Requiring it (Issue #349) made every login fail and was reverted (Issue #392).
-    xsrf_token: str | None = None
-    if XSRF_COOKIE in cookies:
-        xsrf_token = cookies[XSRF_COOKIE]
-
-    # Article 6: a single source for the user; a failure stops the login
-    user = await get_current_user(cookies, xsrf_token=xsrf_token)
+    # Article 6: a single source for the user; a failure stops the login.
+    # Asked again after _is_logged_in, because the account settings page may have changed the cookies
+    user = await _read_user(cookies)
     user_id = str(user.id)
     username = user.urlname
     logger.info(f"User info from API: {username} (ID: {user_id})")
