@@ -69,11 +69,13 @@ issue対応時は以下のワークフローに従う。
 |------|---------|--------------|
 | 1 | issueを作成 | GitHub上で手動作成 |
 | 2 | issueを読み込み、ブランチ作成、計画立案 | `/start-issue <issue番号>` |
-| 3 | 計画承認後、TDDワークフローに従って実装 | TDD実装 |
-| 4 | PR作成 | `/commit-commands:commit-push-pr` |
-| 5 | PRレビュー | `/pr-review-toolkit:review-pr` |
-| 6 | レビューコメント対応 | `/review-pr-comments` |
-| 7 | PRマージ | `/merge-pr <PR番号>` |
+| 3 | 計画承認後、TDDワークフローに従って実装 | `superpowers:test-driven-development` |
+| 4 | PR作成 | `/ship`（人が入力したときだけ動く）か `gh pr create` |
+| 5 | PRレビュー | `/code-review --comment <PR番号>` |
+| 6 | レビューコメント対応 | `superpowers:receiving-code-review`。修正を push してから、各スレッドに返信する |
+| 7 | PRマージ | `/merge-pr <PR番号>`（人が入力したときだけ動く） |
+
+`superpowers` はプラグインです。導入方法: `docs/development/contributing.md`
 
 **ブランチ・コミット・worktree命名規則:** ブランチ・コミット・worktree を作る前に、`.claude/git-conventions.md` を読む。
 
