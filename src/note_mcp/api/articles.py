@@ -39,6 +39,7 @@ from note_mcp.models import (
 # is imported first, the function does not exist yet at this point (Issue #451)
 from note_mcp.utils import markdown_to_html
 from note_mcp.utils.html_to_markdown import html_to_markdown
+from note_mcp.utils.table_of_contents import has_table_of_contents
 
 logger = logging.getLogger(__name__)
 
@@ -152,7 +153,7 @@ def _draft_payload(title: str, html_body: str | None) -> dict[str, Any]:
     """
     payload: dict[str, Any] = {
         "name": title,
-        "index": False,
+        "index": html_body is not None and has_table_of_contents(html_body),
         "is_lead_form": False,
     }
     if html_body is not None:

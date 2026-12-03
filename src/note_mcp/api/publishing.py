@@ -19,6 +19,7 @@ from note_mcp.models import (
     Tag,
     with_article_key,
 )
+from note_mcp.utils.table_of_contents import has_table_of_contents
 
 _OP_PUBLISH = "記事の公開"
 
@@ -244,7 +245,7 @@ async def _publish_draft(session: Session, article_id: str, tags: list[str] | No
         "free_body": article_body,
         "body_length": len(article_body),
         "status": "published",
-        "index": False,
+        "index": has_table_of_contents(article_body),
     }
 
     # Add tags if provided (using publish format with # prefix)

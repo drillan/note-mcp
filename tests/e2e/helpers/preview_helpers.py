@@ -197,7 +197,7 @@ async def preview_page_context(
     Example:
         async with preview_page_context(session, article_key) as preview_page:
             validator = PreviewValidator(preview_page)
-            result = await validator.validate_toc()
+            result = await validator.validate_toc(["見出し1", "見出し2"])
     """
     if headless is None:
         headless = _get_headless_default()

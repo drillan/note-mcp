@@ -239,7 +239,7 @@ Markdown変換テストは以下の要素を検証します：
 | コードブロック | ` ```code``` ` | `<pre><code>`要素として変換される |
 | 中央配置 | `->text<-` | `text-align: center`スタイルが適用される |
 | 右配置 | `->text` | `text-align: right`スタイルが適用される |
-| 目次 | `[TOC]` | 目次HTMLとして変換される |
+| 目次 | `[TOC]` | プレビューの目次に、記事の見出しへのリンクが並ぶ |
 | 引用 | `> text` | `<blockquote>`要素として変換される |
 | 箇条書き | `- text` | `<ul><li>`要素として変換される |
 | 番号付き | `1. text` | `<ol><li>`要素として変換される |
@@ -416,7 +416,7 @@ tools = await mcp.list_tools()
 |---|---|---|
 | `TestCreateFromFile` | `test_create_from_frontmatter_file` | YAML フロントマターの `title` を題にして下書きを作る。返す文字列に題・記事 ID・記事キーがある |
 | | `test_create_from_h1_only_file` | H1 を題にして下書きを作る。返す文字列に題と記事 ID があり、note.com に保存された本文の HTML に題が無く、残りの本文がある |
-| | `test_create_from_toc_file` | `[TOC]` を含むファイル。プレビューに目次がある |
+| | `test_create_from_toc_file` | `[TOC]` を含むファイル。プレビューの目次に 3 つの見出しが並ぶ |
 | | `test_create_from_math_file` | `$${...}$$` の数式を含むファイル。プレビューに KaTeX の要素があり、`E = mc` を含む数式がある |
 | | `test_create_with_local_image_upload` | ローカル画像 1 枚を `upload_images=True` でアップロード。返す文字列に `アップロードした画像: 1件` があり、プレビューに画像が 1 枚以上あって、`src` が `assets.st-note.com` を含む |
 | | `test_create_with_linked_image` | リンクとキャプションの付いたローカル画像 1 枚を `upload_images=True` で。note.com に保存された本文の HTML が `figure > a > img` の形で、リンク先・キャプションと `assets.st-note.com` の `src` があり、`note_get_article` の Markdown に画像とリンク先が残る |
@@ -439,8 +439,8 @@ from tests.e2e.helpers import PreviewValidator, open_preview_for_article_key
 preview_page = await open_preview_for_article_key(page, article_key)
 validator = PreviewValidator(preview_page)
 
-# TOC検証
-toc_result = await validator.validate_toc()
+# TOC検証（目次に並ぶはずの見出しを、記事に出る順に渡す）
+toc_result = await validator.validate_toc(["Section 1", "Section 2", "Section 3"])
 assert toc_result.success, f"TOC validation failed: {toc_result.message}"
 
 # 数式検証（KaTeXレンダリング）

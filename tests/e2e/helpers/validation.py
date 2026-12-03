@@ -6,16 +6,32 @@ on note.com's preview pages.
 
 from __future__ import annotations
 
-import logging
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from bs4 import BeautifulSoup
 from playwright.async_api import Error as PlaywrightError
 
 if TYPE_CHECKING:
     from playwright.async_api import Locator, Page
 
-logger = logging.getLogger(__name__)
+_HEADING_TAGS = ["h1", "h2", "h3", "h4", "h5", "h6"]
+# An in-page link at the top of the page, which is no part of the TOC
+_SKIP_LINK_TEXT = "メインコンテンツへスキップ"
+_TOC_POLL_INTERVAL_MS = 200
+
+
+def _toc_link_texts(page_html: str) -> list[str]:
+    """Return the texts of the in-page links, without the skip link and links inside headings.
+
+    note.com shows the TOC inside the article body, as links to "#" and the
+    name of each heading (measured on 2026-12-03). The links are not looked up
+    by class name, because class names can change.
+    """
+    links = BeautifulSoup(page_html, "html.parser").select('a[href^="#"]')
+    texts = [" ".join(link.get_text().split()) for link in links if link.find_parent(_HEADING_TAGS) is None]
+    return [text for text in texts if text != _SKIP_LINK_TEXT]
 
 
 @dataclass
@@ -153,62 +169,46 @@ class PreviewValidator:
         locator = self.page.locator(selector).filter(has_text=text)
         return await self._validate_element(locator, f"Element with text-align: {alignment} containing '{text}'")
 
-    async def validate_toc(self, timeout_ms: int = 5000) -> ValidationResult:
-        """目次（TOC）がプレビューに表示されているか検証。
+    async def validate_toc(self, headings: list[str], timeout_ms: int = 5000) -> ValidationResult:
+        """目次（TOC）に見出しが並んでいるか検証。
 
-        note.comのTOC要素は以下のいずれかで検出:
-        1. <table-of-contents> カスタム要素（note.com固有）
-        2. nav要素（記事本文内）
-        3. TableOfContentsを含むクラス名を持つ要素
-
-        プレビューページのロード完了を待機してから検証を行う。
+        表示された目次は、見出しの文字を持つページ内リンクの並びになる
+        （2026-12-03に確認、Issue #486）。<table-of-contents> 要素は、目次が
+        表示されないときに空のまま残るので、あっても成功にしない。
 
         Args:
-            timeout_ms: 要素出現待機のタイムアウト（ミリ秒）
+            headings: 目次に並ぶはずの見出しの文字（記事に出る順）
+            timeout_ms: 記事本文と目次の、それぞれの出現を待つ上限（ミリ秒）
 
         Returns:
-            ValidationResult with success=True if TOC element exists
+            ValidationResult with success=True if the TOC links are exactly the headings
+
+        Raises:
+            ValueError: If headings is empty, which a page without a TOC would match
         """
-        # まず記事本文がロードされるのを待機
+        if not headings:
+            raise ValueError("headings must not be empty")
+
         failure = await self._wait_for_article_body(timeout_ms)
         if failure:
             return failure
 
-        article_body = self.page.locator(".note-common-styles__textnote-body, .p-noteBody")
-
-        # note.com固有: <table-of-contents> カスタム要素を検索
-        toc_custom_locator = article_body.locator("table-of-contents")
-        toc_custom_count = await toc_custom_locator.count()
-        if toc_custom_count > 0:
-            return ValidationResult(
-                success=True,
-                expected="<table-of-contents> custom element",
-                actual=f"Found {toc_custom_count} table-of-contents element(s)",
-                message=f"Found {toc_custom_count} <table-of-contents> element(s) in article body",
-            )
-
-        # nav要素を検索（記事本文内のTOC）
-        nav_locator = article_body.locator("nav")
+        expected = f"TOC links {headings}"
+        deadline = time.monotonic() + timeout_ms / 1000
         try:
-            # nav要素の出現を待機（TOCが存在する場合）
-            await nav_locator.first.wait_for(state="visible", timeout=timeout_ms)
-            return await self._validate_element(
-                nav_locator,
-                "TOC nav element in article body",
-            )
+            # 目次は本文より後に描画されることがあるので、並ぶまで読み直す
+            while (links := _toc_link_texts(await self.page.content())) != headings:
+                if time.monotonic() >= deadline:
+                    return ValidationResult(
+                        success=False,
+                        expected=expected,
+                        actual=str(links),
+                        message=f"Expected {expected}, found {links}",
+                    )
+                await self.page.wait_for_timeout(_TOC_POLL_INTERVAL_MS)
         except PlaywrightError as e:
-            # ログ出力: nav要素が見つからなかった場合、フォールバックを試行
-            logger.debug(
-                "TOC nav element not found within timeout, falling back to TableOfContents class search: %s",
-                e,
-            )
-
-        # フォールバック: TableOfContentsクラスを検索
-        toc_class_locator = self.page.locator("[class*='TableOfContents']")
-        return await self._validate_element(
-            toc_class_locator,
-            "TOC element with class containing 'TableOfContents'",
-        )
+            return ValidationResult(success=False, expected=expected, actual=None, message=f"Playwright error: {e}")
+        return ValidationResult(success=True, expected=expected, actual=str(links), message=f"Found {expected}")
 
     async def validate_math(
         self,

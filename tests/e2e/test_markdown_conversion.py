@@ -449,7 +449,7 @@ class TestTocConversion:
         draft_article: Article,
         preview_page: Page,
     ) -> None:
-        """[TOC] with headings → TOC element."""
+        """[TOC] with headings → a TOC that lists the headings."""
         # Arrange: Update article with TOC marker and headings
         article_input = ArticleInput(
             title=draft_article.title,
@@ -463,37 +463,7 @@ class TestTocConversion:
 
         # Act: Validate TOC
         validator = PreviewValidator(preview_page)
-        result = await validator.validate_toc()
+        result = await validator.validate_toc(["見出し1", "見出し2"])
 
         # Assert
         assert result.success, f"TOC conversion failed: {result.message}"
-
-    async def test_toc_without_headings_generates_empty_toc(
-        self,
-        real_session: Session,
-        draft_article: Article,
-        preview_page: Page,
-    ) -> None:
-        """[TOC] without headings → TOC element is still generated.
-
-        note.com generates a <table-of-contents> element even when there are no headings.
-        This test verifies that the element exists (not that it's empty).
-        """
-        # Arrange: Update article with TOC marker but no headings
-        article_input = ArticleInput(
-            title=draft_article.title,
-            body="[TOC]\n\n本文テキストのみ、見出しなし",
-        )
-        await update_article(real_session, draft_article.id, article_input)
-
-        # Refresh preview
-        await preview_page.reload()
-        await preview_page.wait_for_load_state("domcontentloaded")
-
-        # Act: Validate TOC (element exists even without headings)
-        validator = PreviewValidator(preview_page)
-        result = await validator.validate_toc()
-
-        # Assert: TOC element is generated even without headings
-        # (note.com generates empty <table-of-contents> element)
-        assert result.success, f"TOC element should exist: {result.message}"
