@@ -92,7 +92,7 @@ class TestHtmlToMarkdown:
                 f'[![a > b]({_IMAGE} "CAP")]({_LINK})',
             ),
             (
-                f'<figure><a href="{_LINK}"><img src="{_IMAGE}"></a><figcaption></figcaption></figure>',
+                f'<figure><a href="{_LINK}"><img src="{_IMAGE}" width="620"></a><figcaption></figcaption></figure>',
                 f"[![]({_IMAGE})]({_LINK})",
             ),
             # What markdown_to_html wrote before
@@ -120,7 +120,7 @@ class TestHtmlToMarkdown:
 
     def test_formatting_in_the_caption_is_written_as_for_other_images(self) -> None:
         caption = f'<strong>b</strong> <a href="{_LINK}">c</a>'
-        image = f'<img src="{_IMAGE}" alt="a">'
+        image = f'<img src="{_IMAGE}" alt="a" {_IMAGE_SIZE}>'
         plain = html_to_markdown(f"<figure>{image}<figcaption>{caption}</figcaption></figure>")
 
         linked = html_to_markdown(_figure(caption=caption))

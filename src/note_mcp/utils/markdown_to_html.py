@@ -24,7 +24,7 @@ from note_mcp.api.embeds import (
 )
 from note_mcp.models import ErrorCode, NoteAPIError
 from note_mcp.utils.cjk_emphasis import tokenize_emphasis, tokenize_strikethrough
-from note_mcp.utils.inline_markdown import escape_all
+from note_mcp.utils.inline_markdown import NOTE_IMAGE_HEIGHT, NOTE_IMAGE_WIDTH, escape_all
 from note_mcp.utils.whitespace import DROPPED_CLASS, trim
 
 # Block notations: a whole source line starting at column 0, matched by the
@@ -416,7 +416,8 @@ def _image_figure(src: str, alt: str, caption: str, href: str | None = None) -> 
     The arguments are HTML text.
     """
     element_id = _generate_uuid()
-    image = f'<img src="{src}" alt="{alt}" width="620" height="457" contenteditable="false" draggable="false">'
+    size = f'width="{NOTE_IMAGE_WIDTH}" height="{NOTE_IMAGE_HEIGHT}"'
+    image = f'<img src="{src}" alt="{alt}" {size} contenteditable="false" draggable="false">'
     if href is not None:
         image = f'<a href="{href}" target="_blank" rel="noopener">{image}</a>'
     # note.com requires both 'name' and 'id' attributes for proper content handling

@@ -43,3 +43,31 @@ class TestMarkdownToHtml:
         markdown = _nested_list(49)
 
         assert html_to_markdown(markdown_to_html(markdown)) == markdown
+
+    def test_deepest_quotes_come_back(self) -> None:
+        markdown = _nested_quote(99)
+
+        assert html_to_markdown(markdown_to_html(markdown)) == markdown
+
+
+def _formatting(depth: int) -> str:
+    pairs = depth // 2
+    return "<strong><em>" * pairs + "a" + "</em></strong>" * pairs
+
+
+class TestHtmlToMarkdown:
+    """Formatting nested too deeply ended in a RecursionError."""
+
+    @pytest.mark.parametrize("block", ["<p>{}</p>", "<h2>{}</h2>", "<ul><li><p>{}</p></li></ul>"])
+    def test_deep_formatting_is_an_error(self, block: str) -> None:
+        with pytest.raises(NoteAPIError, match="入れ子が深すぎる") as error:
+            html_to_markdown(block.format(_formatting(1200)))
+
+        assert error.value.code == ErrorCode.CONVERSION_FAILED
+
+    def test_formatting_up_to_the_limit_is_converted(self) -> None:
+        assert "a" in html_to_markdown(f"<p>{_formatting(100)}</p>")
+
+    def test_unclosed_tags_count(self) -> None:
+        with pytest.raises(NoteAPIError, match="入れ子が深すぎる"):
+            html_to_markdown(f"<p>{'<strong>' * 1200}a</p>")
