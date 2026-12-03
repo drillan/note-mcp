@@ -598,6 +598,6 @@ open htmlcov/index.html
 
 GitHub Actionsでは以下の構成でテストが実行されます：
 
-- ユニットテスト（`tests/unit/`）・統合テスト（`tests/integration/`、`requires_auth` を除く）・契約テスト（`tests/contract/`）・ゴールデンテスト（`tests/golden/`）: main・`001-*` ブランチへの push と、main への pull request のたび
+- ユニットテスト（`tests/unit/`）・統合テスト（`tests/integration/`、`requires_auth` を除く）・契約テスト（`tests/contract/`）・ゴールデンテスト（`tests/golden/`）: main への push と、main への pull request のたび
 - 性能テスト（`tests/performance/`）: CI では走らない
 - E2Eテスト: CI では走らない。開発用アカウントで、開発者が `scripts/run_e2e_dev.sh` から走らせる（[開発用アカウントでの実行](#開発用アカウントでの実行)）

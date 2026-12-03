@@ -134,8 +134,10 @@ class NoteAPIClient:
 |---|---|---|
 | GET `/api/v1/stats/pv` | ユーザー情報の取得 | HTTP 400（`filter is missing`、2026-11-30） |
 | GET `/api/v2/self` | ユーザー情報の取得 | HTTP 404（2026-11-30） |
-| DELETE `/v3/notes/{id}` | 記事の削除 | HTTP 404（2026-01-13） |
-| DELETE `/v1/text_notes/{id}` | 記事の削除 | HTTP 405（2026-01-13） |
+| DELETE `/api/v3/notes/{id}` | 記事の削除 | HTTP 404（測定の記録なし） |
+| DELETE `/api/v1/text_notes/{id}` | 記事の削除 | HTTP 405（測定の記録なし） |
+
+「測定の記録なし」の 2 件は、2026-01-13 に作った調査メモの記載です。測定の日時と方法は残っていません。
 
 ユーザー情報は、GET `/api/v1/current_user` から取得します。`/api/v2/current_user` も使えますが、メールアドレスも返すので使いません。
 
