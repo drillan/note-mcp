@@ -68,10 +68,7 @@ grep -rn '= "default"\|= "none"' --include="*.py" src/
 - [ ] 戻り値に型アノテーションがあるか
 - [ ] `Any` 型の使用が最小限か
 
-```bash
-# 型アノテーションなし関数の検出
-grep -rn "def .*(" --include="*.py" src/ | grep -v ":"
-```
+型アノテーションの欠落は `uv run mypy .`（Article 5 のチェック）が検出します。
 
 #### Article 11: Naming Convention Compliance
 
