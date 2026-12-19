@@ -32,8 +32,7 @@ allowed-tools: Read Edit Write Glob Grep Bash
 
 プロジェクトのドキュメント構成を分析し、更新が必要なファイルを特定：
 - `docs/index.md` または `README.md`: クイックスタート、概要
-- `docs/architecture.md`: アーキテクチャ設計
-- `docs/how-it-works.md`: 動作原理
+- `docs/development/architecture.md`: アーキテクチャ設計
 - 機能固有のドキュメント: 各機能の詳細説明
 - 新規ページの必要性判断
 
@@ -95,9 +94,8 @@ class StreamingModel:
 ```
 
 **スキルの動作**:
-1. `docs/architecture.md`にストリーミングモデルのセクションを追加
-2. `docs/how-it-works.md`にストリーミングの仕組みを説明
-3. `docs/index.md`のクイックスタートにストリーミングの使用例を追加
+1. `docs/development/architecture.md`にストリーミングモデルのセクションを追加
+2. `docs/index.md`のクイックスタートにストリーミングの使用例を追加
 
 ### 例2: APIシグネチャの変更
 
@@ -124,7 +122,7 @@ def __init__(self, model_name: str, timeout: int = 30, max_retries: int = 3):
 - 新しい`ToolExecutor`クラスを導入
 
 **スキルの動作**:
-1. `docs/architecture.md`のアーキテクチャ図を更新
+1. `docs/development/architecture.md`のアーキテクチャ図を更新
 2. 新しいコンポーネントの説明を追加
 3. 関連するドキュメントのTool実行フローを更新
 

@@ -44,9 +44,8 @@ Claude Codeを使用してコードを変更すると、このスキルが自動
 claude "StreamingModelクラスにストリーミング機能を追加してください"
 
 # スキルが自動的に起動し、以下を提案：
-# - docs/architecture.md にストリーミングの説明を追加
+# - docs/development/architecture.md にストリーミングの説明を追加
 # - docs/index.md のクイックスタートを更新
-# - docs/how-it-works.md にストリーミングの仕組みを追加
 ```
 
 ### 明示的な起動
